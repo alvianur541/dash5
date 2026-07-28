@@ -2,11 +2,10 @@
 import { useEffect, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
 import { Message, UnitModel } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { Copy, ThumbsUp, ThumbsDown, RotateCcw, Check, ListChecks, Search, Sparkles, ChevronDown } from 'lucide-react';
+import { Copy, ThumbsUp, ThumbsDown, RotateCcw, Check, Lightbulb, Search, Sparkles, ChevronDown, ArrowRight } from 'lucide-react';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { getGreeting } from '../lib/greeting';
-import { hasProceduralContent } from '../lib/checklist';
 import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
 import type { AgentEvent } from '../services/ai';
@@ -47,6 +46,16 @@ const SANITIZE_SCHEMA = {
   protocols: { href: ['http', 'https', 'mailto', 'tel'] },
 };
 
+// Ekstrak teks polos dari node hast — untuk deteksi blockquote "catatan lapangan"
+// (biar bisa dikasih shading beda dari data manual resmi).
+function hastText(node: unknown): string {
+  const n = node as { type?: string; value?: string; children?: unknown[] } | null;
+  if (!n) return '';
+  if (n.type === 'text') return n.value ?? '';
+  if (Array.isArray(n.children)) return n.children.map(hastText).join('');
+  return '';
+}
+
 interface ChatWindowProps {
   messages: Message[];
   isTyping: boolean;
@@ -56,7 +65,7 @@ interface ChatWindowProps {
   onRetry: (assistantMessageId: string) => void;
   userName?: string;
   hasHistory?: boolean;
-  onOpenChecklist?: (messageId: string, content: string) => void;
+  onOpenFieldNote?: (messageId: string) => void;
   agentEvents?: AgentEvent[];
 }
 
@@ -68,38 +77,41 @@ interface ChatWindowProps {
 //   contoh real ZX200: 11006-2 (engine controller), 16606 (EC angle sensor)
 //   contoh real ZX138: 11302-4 (boom raise pilot pressure), 11307 (sensor)
 // KCM 60ZV: WM only — no fault code structure. Topic: brake/hydraulic/power groups
+// 2 chip per model — chip 1 diagnosa (fault code / symptom), chip 2 nilai tambah
+// yang beda per model (spec HCD, prosedur WM, estimasi biaya CPM+promo) supaya
+// cakupan kemampuan terlihat. Semua menembak jalur RAG yang terverifikasi
+// (lihat Quick Reference: Test Cases di CLAUDE.md) — demo tidak boleh zonk.
 const SUGGESTION_CHIPS_BY_MODEL: Record<UnitModel, Array<{ icon: string; text: string }>> = {
   'ZX48U-5A': [
-    { icon: '⚠️', text: 'Analisa fault code ENG:00436-04' },
-    { icon: '🩺', text: 'Swing lambat saat warm-up, akar masalah?' },
-    { icon: '📊', text: 'Relief pressure swing motor' },
+    { icon: '⚠️', text: 'Diagnosa fault code ENG:00436-04 dan langkah pengecekannya' },
+    { icon: '📐', text: 'Relief pressure main pump beserta cara pengukurannya' },
   ],
   'ZX65USB-5A': [
-    { icon: '⚠️', text: 'Analisa fault code ENG:0001D-02' },
-    { icon: '🩺', text: 'Engine susah start, urutan diagnosa?' },
-    { icon: '📊', text: 'Spec engine Yanmar 4TNV88' },
+    { icon: '⚠️', text: 'Diagnosa fault code ENG:0001D-02 dan langkah pengecekannya' },
+    { icon: '🔍', text: 'Engine susah start — urutan pengecekan sistematis' },
   ],
   'ZX138MF-5G': [
-    { icon: '⚠️', text: 'Analisa fault code 11302-4 boom raise' },
-    { icon: '🩺', text: 'Boom angkat lambat, cek dari mana?' },
-    { icon: '📊', text: 'Parts & biaya service 1000 jam' },
+    { icon: '⚠️', text: 'Diagnosa fault code 11302-4 pada sistem boom raise' },
+    { icon: '🔍', text: 'Boom angkat lambat — analisa penyebab dan pengecekan' },
   ],
   'ZX200-5G': [
-    { icon: '⚠️', text: 'Analisa fault code 11006-2' },
-    { icon: '🩺', text: 'Hydraulic power lemah, diagnosa penyebab' },
-    { icon: '📊', text: 'Parts & biaya service 2000 jam' },
+    { icon: '⚠️', text: 'Diagnosa fault code 11006-2 dan dampaknya ke unit' },
+    { icon: '🔍', text: 'Hydraulic power lemah — diagnosa penyebab dan langkah cek' },
   ],
   'KCM 60ZV': [
-    { icon: '🩺', text: 'Steering terasa berat, analisa penyebab' },
-    { icon: '🔧', text: 'Cara adjust parking brake + spec' },
-    { icon: '📊', text: 'Steering relief valve setting' },
+    { icon: '🔍', text: 'Steering terasa berat — analisa penyebab dan pengecekan' },
+    { icon: '📋', text: 'Prosedur adjust parking brake beserta spec-nya' },
+  ],
+  // ZW140: fault code 14102-2 verified ada di TROUBLESHOOTING (census Jul 2026).
+  'ZW140': [
+    { icon: '⚠️', text: 'Diagnosa fault code 14102-2 dan langkah pengecekannya' },
+    { icon: '🔍', text: 'Hydraulic lift arm lambat — analisa penyebab dan pengecekan' },
   ],
 };
 
 const DEFAULT_CHIPS = [
-  { icon: '⚠️', text: 'Analisa fault code yang muncul di monitor' },
-  { icon: '🩺', text: 'Hydraulic power lemah, diagnosa penyebab' },
-  { icon: '📊', text: 'Parts & biaya service berkala' },
+  { icon: '⚠️', text: 'Diagnosa fault code yang muncul di monitor' },
+  { icon: '🔍', text: 'Hydraulic power lemah — diagnosa penyebab dan langkah cek' },
 ];
 
 function formatTime(timestamp: number) {
@@ -200,7 +212,7 @@ const CopyButton = memo(function CopyButton({ text }: { text: string }) {
 });
 
 const MessageItem = memo(function MessageItem({
-  message, feedback, onFeedback, onRetry, isTyping, isStreaming = false, onOpenChecklist,
+  message, feedback, onFeedback, onRetry, isTyping, isStreaming = false, onOpenFieldNote,
 }: {
   message: Message;
   feedback: 'up' | 'down' | null;
@@ -208,7 +220,7 @@ const MessageItem = memo(function MessageItem({
   onRetry: (id: string) => void;
   isTyping: boolean;
   isStreaming?: boolean;
-  onOpenChecklist?: (messageId: string, content: string) => void;
+  onOpenFieldNote?: (messageId: string) => void;
 }) {
 
   if (message.role === 'user') {
@@ -248,6 +260,13 @@ const MessageItem = memo(function MessageItem({
                   table: ({ children }) => (
                     <div className="markdown-table-wrap"><table>{children}</table></div>
                   ),
+                  // Blockquote yang berisi "catatan lapangan" → callout shaded (ilmu
+                  // teknisi, belum resmi) supaya beda jelas dari data manual resmi.
+                  blockquote: ({ children, node }) => (
+                    hastText(node).toLowerCase().includes('catatan lapangan')
+                      ? <blockquote className="fieldnote-callout">{children}</blockquote>
+                      : <blockquote>{children}</blockquote>
+                  ),
                   // Header tabel pakai font mono — selaras dengan body cell yg
                   // sering berisi PN/spec/code dalam backtick (juga mono).
                   th: ({ children }) => (
@@ -281,17 +300,27 @@ const MessageItem = memo(function MessageItem({
             </Suspense>
             {isStreaming && <span className="typewriter-cursor" aria-hidden="true" />}
           </div>
+
+          {/* Catatan Lapangan — muncul saat AI MENDETEKSI teknisi berbagi ilmu di
+              pesannya. Sudah terisi hasil ekstraksi AI; teknisi tinggal cek & simpan. */}
+          {!isStreaming && message.knowledgeCandidate && onOpenFieldNote && (
+            <button
+              className="fieldnote-cta"
+              onClick={() => onOpenFieldNote(message.id)}
+            >
+              <span className="fieldnote-cta-icon"><Lightbulb size={15} /></span>
+              <span className="fieldnote-cta-text">
+                <span className="fieldnote-cta-title">Sepertinya kamu berbagi ilmu lapangan</span>
+                <span className="fieldnote-cta-sub">
+                  {message.knowledgeCandidate.component ? `${message.knowledgeCandidate.component} · ` : ''}ketuk untuk cek &amp; simpan ke knowledge base
+                </span>
+              </span>
+              <ArrowRight size={15} className="fieldnote-cta-arrow" />
+            </button>
+          )}
+
           <div className="ai-actions">
             <CopyButton text={message.content} />
-            {onOpenChecklist && hasProceduralContent(message.content) && (
-              <button
-                className="action-btn"
-                title="Checklist prosedur"
-                onClick={() => onOpenChecklist(message.id, message.content)}
-              >
-                <ListChecks size={14} />
-              </button>
-            )}
             <button className="action-btn" title="Respons bagus"
               onClick={() => onFeedback(message.id, 'up')}>
               <ThumbsUp size={14}
@@ -314,7 +343,7 @@ const MessageItem = memo(function MessageItem({
 });
 
 export function ChatWindow({
-  messages, isTyping, isStreaming, selectedModel, onSendMessage, onRetry, userName, hasHistory = false, onOpenChecklist, agentEvents = [],
+  messages, isTyping, isStreaming, selectedModel, onSendMessage, onRetry, userName, hasHistory = false, onOpenFieldNote, agentEvents = [],
 }: ChatWindowProps) {
   const { user } = useAuth();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -374,57 +403,61 @@ export function ChatWindow({
             className="welcome-screen"
             style={{}}
           >
-            <div style={{ width: '100%', maxWidth: '720px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div style={{ width: '100%', maxWidth: '440px', display: 'flex', flexDirection: 'column', gap: '26px' }}>
 
-              {/* Hero — greeting + subtitle fit 1 baris seperti AndalAI */}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', textAlign: 'center' }}>
+              {/* Hero — greeting editorial + subtitle kalem */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '9px', textAlign: 'center' }}>
                 <m.h1
                   className="welcome-greeting"
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.4, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
                   style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 'clamp(22px, 3.6vw, 30px)',
-                    fontWeight: 700,
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1.2,
+                    fontFamily: '"DM Serif Display", var(--font-serif)',
+                    fontSize: 'clamp(23px, 5.4vw, 29px)',
+                    fontWeight: 400,
+                    letterSpacing: '-0.01em',
+                    lineHeight: 1.16,
                     color: 'var(--text-primary)',
                   }}
                 >
                   {getGreeting({ name: userName || 'Operator' })}
                 </m.h1>
                 <m.p
-                  className="welcome-subtitle welcome-subtitle-oneline"
+                  className="welcome-subtitle"
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, delay: 0.12 }}
                   style={{
-                    fontSize: '14px',
+                    fontSize: '13.5px',
                     color: 'var(--text-muted)',
                     letterSpacing: '-0.003em',
-                    lineHeight: 1.5,
+                    lineHeight: 1.55,
+                    maxWidth: '330px',
                   }}
                 >
                   {hasHistory
-                    ? <>Lanjut sesi sebelumnya atau mulai topik baru di unit <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{selectedModel}</strong>.</>
-                    : <>Tanyakan <strong style={{ color: 'var(--accent-main)', fontWeight: 600 }}>fault code</strong>, <strong style={{ color: 'var(--accent-main)', fontWeight: 600 }}>PN parts</strong>, atau <strong style={{ color: 'var(--accent-main)', fontWeight: 600 }}>spec teknis</strong> untuk <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{selectedModel}</strong>.</>
+                    ? <>Lanjut sesi sebelumnya atau mulai topik baru di unit <strong style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{selectedModel}</strong>.</>
+                    : <>Fault code, PN parts, atau spec teknis untuk <strong style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{selectedModel}</strong>.</>
                   }
                 </m.p>
               </div>
 
-              {/* Quick-start chips — kompak, proporsional dengan hero */}
-              <div className="chips-container" style={{ display: 'flex', flexDirection: 'column', gap: '7px', maxWidth: '440px', width: '100%', margin: '0 auto' }}>
+              {/* Quick-start chips — tile ikon + label + panah */}
+              <div className="chips-container" style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', margin: '0 auto' }}>
                 <p className="chips-label" style={{
-                  textAlign: 'center',
-                  marginBottom: '2px',
-                  fontSize: '10.5px',
-                  letterSpacing: '0.12em',
-                  textTransform: 'uppercase',
+                  textAlign: 'left',
+                  paddingLeft: '2px',
+                  marginBottom: '4px',
+                  fontFamily: 'var(--font-serif)',
+                  fontStyle: 'italic',
+                  fontSize: '14px',
+                  letterSpacing: '0',
+                  textTransform: 'none',
                   color: 'var(--text-muted)',
-                  fontWeight: 500,
+                  fontWeight: 400,
                 }}>
-                  Quick Start
+                  Contoh pertanyaan
                 </p>
                 {(SUGGESTION_CHIPS_BY_MODEL[selectedModel] ?? DEFAULT_CHIPS).map((chip, i) => (
                   <m.button
@@ -434,9 +467,7 @@ export function ChatWindow({
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.3, delay: 0.22 + i * 0.06 }}
                     onClick={() => onSendMessage(chip.text)}
-                    style={{ fontSize: '13.5px', padding: '11px 16px', borderRadius: '12px' }}
                   >
-                    <span className="chip-icon" style={{ fontSize: '16px' }}>{chip.icon}</span>
                     {chip.text}
                   </m.button>
                 ))}
@@ -462,7 +493,7 @@ export function ChatWindow({
                 onRetry={onRetry}
                 isTyping={isTyping}
                 isStreaming={showCursor}
-                onOpenChecklist={onOpenChecklist}
+                onOpenFieldNote={onOpenFieldNote}
               />
             );
           })}

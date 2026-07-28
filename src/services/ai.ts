@@ -3,7 +3,7 @@ import { UnitModel, Message } from '../types';
 import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, getAuthToken, isPartsQuery, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG } from './supabase';
 
 const PROXY_URL    = (import.meta.env.VITE_VERTEX_PROXY_URL as string).replace(/\/$/, '');
-export const MODEL        = import.meta.env.VITE_VERTEX_MODEL || 'gemini-3.5-flash';
+export const MODEL        = import.meta.env.VITE_VERTEX_MODEL || 'gemini-3.6-flash';
 export const INTENT_MODEL = 'gemini-3.1-flash-lite';
 
 interface TextPart            { text: string }
@@ -39,9 +39,12 @@ export interface VRequest {
 }
 
 export interface VResponse {
-  candidates: Array<{
-    content: { role: string; parts: Part[] };
-    finishReason: string;
+  // OPTIONAL: Gemini bisa balas 200 TANPA candidates (safety block via
+  // promptFeedback, atau MAX_TOKENS tanpa content). Tipe wajib-ada dulu bikin
+  // `res.candidates[0]` crash saat undefined. Optional → TS paksa `?.[0]`.
+  candidates?: Array<{
+    content?: { role: string; parts: Part[] };
+    finishReason?: string;
   }>;
 }
 
@@ -85,6 +88,22 @@ async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Pro
   }
 }
 
+// ── Token usage accumulator (per pertanyaan) ────────────────────────────────
+// callProxy/callProxyStream menambah token ke sini. resetUsage() dipanggil di awal
+// tiap entry publik (generateResponse*), getQuestionUsage() dibaca App.tsx setelah
+// jawaban selesai → dikirim ke ledger /v1/usage. Single-active-question (frontend
+// abort pertanyaan sebelumnya) → accumulator module-level aman.
+let _usage = { input: 0, output: 0, calls: 0 };
+export function resetUsage(): void { _usage = { input: 0, output: 0, calls: 0 }; }
+export function getQuestionUsage(): { input: number; output: number; calls: number; model: string } {
+  return { ..._usage, model: MODEL };
+}
+function addUsage(input?: number, output?: number): void {
+  _usage.input += input || 0;
+  _usage.output += output || 0;
+  _usage.calls += 1;
+}
+
 export async function callProxy(body: VRequest, enableGoogleSearch = false, modelOverride?: string): Promise<VResponse> {
   const token = await getAuthToken();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -98,7 +117,10 @@ export async function callProxy(body: VRequest, enableGoogleSearch = false, mode
     const err = await res.text();
     throw new Error(`Vertex AI error ${res.status}: ${err}`);
   }
-  return res.json() as Promise<VResponse>;
+  const json = await res.json();
+  const u = json?.usageMetadata ?? {};
+  addUsage(u.promptTokenCount, u.candidatesTokenCount);
+  return json as VResponse;
 }
 
 export function getText(parts: Part[]): string {
@@ -220,12 +242,19 @@ Technical — specs & symptoms:
 "tekanan hydraulic turun saat boom diangkat"  → technical, "hydraulic pressure drop boom lift"
 "masih bocor juga tuh" [ctx: hydraulic cyl]  → technical, "hydraulic cylinder leak"
 
+Technical — wheel loader (KCM/ZW: steering, transmission, lift arm, brake):
+"steering berat sebelah"                      → technical, "steering heavy one side"
+"transmisi selip pas maju"                    → technical, "transmission slip forward"
+"lift arm lambat naik"                        → technical, "lift arm slow raise"
+"parking brake nggak ngunci"                  → technical, "parking brake not holding"
+
 Parts — PN, catalog, promo:
 "PN YB60000068 itu apa"           → parts, "YB60000068"
+"PN filter transmisi"             → parts, "transmission filter"
 "harga seal kit swing motor"      → parts, "swing motor seal kit price"
-"ada promo filter hydraulic ngga" → parts, "hydraulic filter promo Q4 FY2025"
+"ada promo filter hydraulic ngga" → parts, "hydraulic filter promo price"
 "harga promo seal kit swing"      → parts, "swing motor seal kit promo price"
-"reman pump berapa harganya"      → parts, "pump reman price Q4 FY2025"
+"reman pump berapa harganya"      → parts, "pump reman promo price"
 
 Parts — service interval (ALWAYS "parts", ALWAYS ≥3 words with "hour maintenance parts"):
 "jadwal CPM 500 jam"              → parts, "500 hour maintenance parts"
@@ -255,10 +284,10 @@ shouldSearch=false → searchType="general" or "off_topic", optimizedQuery=""`;
   const prompt = `${ctx ? `Conversation context:\n${ctx}\n\n` : ''}Technician query: "${userInput}"
 
 Output ONLY this JSON shape (single line, no other text):
-{"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general","optimizedQuery":"<2-10 word English phrase>"}
+{"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 word English phrase>"}
 
 shouldSearch=true: technical/parts queries → optimizedQuery filled.
-shouldSearch=false: greetings, acknowledgments, casual → optimizedQuery="".`;
+shouldSearch=false: "general" (greetings/acknowledgment kerja) atau "off_topic" (di luar alat berat) → optimizedQuery="".`;
 
   try {
     const res = await callProxy({
@@ -266,7 +295,7 @@ shouldSearch=false: greetings, acknowledgments, casual → optimizedQuery="".`;
       systemInstruction: { parts: [{ text: systemPrompt }] },
       generationConfig: { maxOutputTokens: 200, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
     }, false, INTENT_MODEL);
-    const raw = getText(res.candidates[0]?.content?.parts ?? []).trim();
+    const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     // Cari JSON object pertama — toleran terhadap text bocor sebelum/sesudah JSON
     const jsonStart = raw.indexOf('{');
     const jsonEnd   = raw.lastIndexOf('}');
@@ -284,6 +313,36 @@ shouldSearch=false: greetings, acknowledgments, casual → optimizedQuery="".`;
   } catch (err) {
     console.warn('[analyzeIntent] failed, fallback to raw input:', (err as Error)?.message);
     return { shouldSearch: true, searchType: 'technical', optimizedQuery: userInput };
+  }
+}
+
+/**
+ * HyDE (Hypothetical Document Embeddings) — tulis SATU kalimat teknis singkat
+ * yang "berlagak" kutipan service manual menjawab query. Dipakai sebagai
+ * second-pass embedding saat retrieval pertama gagal: kalimat penuh jauh lebih
+ * dekat ke frasa manual daripada query 2-3 kata yang embeddingnya kabur.
+ *
+ * AMAN untuk tool diagnostik: output HyDE HANYA di-embed untuk mencari chunk,
+ * TIDAK PERNAH ditampilkan / masuk ke jawaban. Jadi walau kalimatnya salah,
+ * paling buruk cuma retrieval kurang pas → fallback web (perilaku lama).
+ * Larangan angka spesifik = jaga-jaga supaya vektor tidak bias ke angka karangan.
+ */
+async function hydeExpand(query: string): Promise<string | null> {
+  const SYS = 'Tulis SATU kalimat teknis singkat dalam bahasa Inggris, seolah kutipan dari service manual alat berat, yang menjawab pertanyaan user. Fokus: nama komponen + gejala/fungsi/sistem terkait. DILARANG menyebut angka spesifik (torque/tekanan/RPM/PN — jangan mengarang). DILARANG menyebut nama/merek model. Output HANYA satu kalimat itu, tanpa kutip, tanpa preamble.';
+  try {
+    const res = await callProxy({
+      contents: [{ role: 'user', parts: [{ text: `Pertanyaan teknisi: "${query.slice(0, 300)}"` }] }],
+      systemInstruction: { parts: [{ text: SYS }] },
+      generationConfig: { maxOutputTokens: 80, temperature: 0.2, thinkingConfig: { thinkingLevel: 'minimal' } },
+    }, false, INTENT_MODEL);
+    const out = getText(res.candidates?.[0]?.content?.parts ?? []).trim().replace(/^["'`]|["'`]$/g, '');
+    const wc = out.split(/\s+/).filter(Boolean).length;
+    // Guard: 4-45 kata, bukan echo query, bukan refusal ("I cannot"/"maaf").
+    if (wc < 4 || wc > 45) return null;
+    if (/\b(cannot|can't|unable|maaf|sorry|tidak dapat)\b/i.test(out)) return null;
+    return stripModelFromQuery(out);
+  } catch {
+    return null;
   }
 }
 
@@ -324,10 +383,37 @@ Rules:
     generationConfig: { maxOutputTokens: 150, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
   }, false, INTENT_MODEL);
 
-  const raw = getText(res.candidates[0]?.content?.parts ?? []).trim();
+  const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
   if (!raw || raw.toUpperCase() === 'NONE') return [];
   return raw.split(',').map(c => c.trim()).filter(Boolean);
 }
+
+/**
+ * Guard loop degeneratif — model kadang macet mengulang frasa identik sampai
+ * kena cap token (kejadian nyata: "Ditulis oleh Dash⁵. " ×50 di akhir jawaban;
+ * temperature rendah tanpa repetition penalty rawan ini).
+ *
+ * Dua pola yang di-collapse (keduanya AMAN untuk konten sah):
+ * 1. Unit kalimat (diakhiri .!?…) yang persis sama berulang ≥4× beruntun → 1×.
+ *    Separator tabel markdown ("| --- |") tidak kena karena tanpa punctuation.
+ * 2. Baris utuh identik berulang ≥4× beruntun → 1×. Baris data tabel yang sah
+ *    tidak pernah identik 4× beruntun (PN/qty pasti beda).
+ */
+function collapseDegenerateLoops(text: string): string {
+  let out = text;
+  let prev = '';
+  while (prev !== out) {
+    prev = out;
+    out = out
+      .replace(/([^\n]{8,160}?[.!?…]\s*)(?:\1){3,}/g, '$1')
+      .replace(/(^[^\n]{4,160}\n)(?:\1){3,}/gm, '$1');
+  }
+  return out;
+}
+
+// Deteksi dini di tail stream — unit kalimat sama berulang ≥6× berarti model
+// sudah pasti macet; hentikan baca supaya tidak bayar token sampah sampai cap.
+const TAIL_LOOP_RE = /([^\n]{8,120}?[.!?…]\s*)(?:\1){5,}$/;
 
 export async function callProxyStream(
   body: VRequest,
@@ -350,6 +436,7 @@ export async function callProxyStream(
   const decoder = new TextDecoder();
   let fullText = '';
   let buffer = '';
+  let lastUsage: { promptTokenCount?: number; candidatesTokenCount?: number } | null = null;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -363,12 +450,21 @@ export async function callProxyStream(
       if (!jsonStr || jsonStr === '[DONE]') continue;
       try {
         const json = JSON.parse(jsonStr);
+        if (json.usageMetadata) lastUsage = json.usageMetadata; // kumulatif; chunk terakhir menang
         const text = getText(json.candidates?.[0]?.content?.parts ?? []);
         if (text) { fullText += text; onChunk(text); }
       } catch { /* ignore malformed chunk */ }
     }
+    // Loop degeneratif terdeteksi di tail → stop baca (hemat token), teks
+    // dibersihkan sebelum return; UI final di-overwrite dgn hasil bersih.
+    if (fullText.length > 400 && TAIL_LOOP_RE.test(fullText.slice(-800))) {
+      console.warn('[stream] degenerate loop terdeteksi — stream dihentikan dini');
+      reader.cancel().catch(() => {});
+      break;
+    }
   }
-  return fullText;
+  addUsage(lastUsage?.promptTokenCount, lastUsage?.candidatesTokenCount);
+  return collapseDegenerateLoops(fullText);
 }
 
 /**
@@ -388,7 +484,7 @@ async function compressChunks(chunks: string[], userQuery: string): Promise<stri
   // Extraction balance — drop narrative bloat tapi PRESERVE enough context
   // untuk AI bisa frame agentic response (section name, related notes, dll).
   // Terlalu aggressive compress (cuma raw data row) bikin AI sound monoton.
-  const SYS = 'Ekstraktor presisi dokumen teknis Hitachi. Aturan:\n- Quote VERBATIM (tidak paraphrase).\n- Ambil baris yg jawab QUERY + 1-2 baris context terkait (mis. section name, service code note, related component) supaya jawaban kontekstual bukan raw data dump.\n- Pertahankan format: backtick PN/spec, tabel row utuh.\n- Drop: image caption, page reference, doc footer.\n- Tidak ada relevan → return string kosong.';
+  const SYS = 'Ekstraktor presisi dokumen teknis Hitachi. Aturan:\n- Quote VERBATIM (tidak paraphrase).\n- JANGAN ubah, bulatkan, atau format-ulang angka/PN/unit — salin karakter PERSIS (245 tetap 245, 24.5 MPa tetap 24.5 MPa, YB60000068 utuh). Mengubah 1 digit = data rusak.\n- Ambil baris yg jawab QUERY + 1-2 baris context terkait (mis. section name, service code note, related component) supaya jawaban kontekstual bukan raw data dump.\n- Pertahankan format: backtick PN/spec, tabel row utuh.\n- Drop: image caption, page reference, doc footer.\n- Tidak ada relevan → return string kosong.';
 
   // Cap chunk yg dikirim ke INTENT_MODEL — context window flash-lite ~8K input.
   const MAX_CHUNK_FOR_COMPRESS = 8000;
@@ -408,7 +504,7 @@ async function compressChunks(chunks: string[], userQuery: string): Promise<stri
         systemInstruction: { parts: [{ text: SYS }] },
         generationConfig: { maxOutputTokens: 350, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
       }, false, INTENT_MODEL);
-      const compressed = getText(res.candidates[0]?.content?.parts ?? []).trim();
+      const compressed = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
       if (compressed.length < 30) return chunk; // over-stripped, fallback ke original
       return compressed;
     } catch (err) {
@@ -463,37 +559,35 @@ function ragErrorTemplate(errorMsg: string): string {
 }
 
 function faultCodeNotFoundTemplate(faultQuery: string, model: string): string {
-  return `Kode \`${faultQuery}\` tidak ada di database manual **${model}** yang saya akses.
+  return `Kode \`${faultQuery}\` tidak ditemukan di database manual **${model}**.
 
-Pastikan:
-- Pembacaan kode benar
-- Model unit sesuai (saat ini di-set ke ${model})`;
+Dua hal yang paling sering jadi penyebabnya:
+1. **Pembacaan kode** — pastikan digit dan suffix persis seperti di monitor (format valid: \`11006-2\`, \`ENG:00436-04\`). Kalau ragu, kirim foto layar monitor — saya baca langsung dari situ.
+2. **Model unit** — chat ini di-set ke **${model}**. Kode dari unit lain tidak akan ketemu di sini.
+
+Kalau keduanya sudah benar dan kode tetap tidak ada, kemungkinan di luar cakupan manual yang tersedia — eskalasi ke Technical Support Department dengan menyebut kode + serial number unit.`;
 }
 
 function partsNotFoundTemplate(query: string, model: string): string {
-  return `Parts untuk **${query}** tidak ada di katalog **${model}** yang saya akses.
+  return `Parts untuk **${query}** tidak ketemu di katalog **${model}** yang saya akses.
 
-Coba:
-- Cek Parts Catalog fisik
-- Konfirmasi ke referensi internal dengan menyebut model unit + komponen.`;
+Supaya pencariannya kena:
+1. Pakai nama komponen sesuai istilah katalog (English) — mis. \`seal kit; swing motor\`, \`bucket tooth\`.
+2. Kalau pegang part number, kirim PN-nya langsung — pencarian PN paling akurat.
+3. Sebut area komponen (engine / hydraulic / undercarriage / attachment) untuk mempersempit section.
+
+Alternatif: cek Parts Catalog fisik unit, atau konfirmasi ke tim parts dengan menyebut model + nama komponen.`;
 }
 
-// Adaptive retrieval — saat semua chunk score-nya rendah (<0.3), bypass AI
-// karena risiko halu terlalu tinggi. User dapat saran refine query, bukan
-// jawaban yang "kelihatan benar tapi sebenarnya meleset".
-function lowConfidenceTemplate(query: string, model: string): string {
-  return `Saya belum menemukan data yang cukup spesifik untuk **"${query}"** di manual ${model}.
-
-Biar hasilnya akurat, coba:
-- Sebut nama komponen lebih spesifik (mis. \`swing motor relief pressure\`, bukan \`tekanan swing\`)
-- Pastikan model unit sudah benar
-- Kalau urgent, eskalasi ke Technical Support Department`;
-}
+// Catatan: adaptive-retrieval low-confidence dulu bypass AI (lowConfidenceTemplate).
+// Sekarang low-confidence & no-result pada jalur teknis NL di-fallback ke web
+// (google_search mode 'technical' + EXTERNAL_DIRECTIVE) — lebih berguna daripada
+// buntu canned, tetap anti-halu untuk angka unit. Template lama dihapus.
 
 function offTopicTemplate(): string {
-  return `Saya dirancang khusus untuk diagnosis dan technical support alat berat Hitachi/KCM — fault code, parts lookup, hydraulic spec, troubleshooting.
+  return `Scope saya khusus technical support alat berat Hitachi/KCM — fault code, troubleshooting, spec, parts, dan jadwal maintenance.
 
-Pertanyaan di luar itu di luar scope saya. Ada yang mau dicek di unit?`;
+Untuk pertanyaan tadi, saya bukan sumber yang tepat. Ada yang perlu dicek di unit kamu?`;
 }
 
 // Regex fault code: WAJIB ada digit. [0-9A-F]{2,6} dengan /i match a-f letters
@@ -514,13 +608,27 @@ const RAG_LABEL = {
 
 const FALLBACK_RESPONSE = 'Maaf, sistem tidak bisa memproses permintaan ini.';
 
+// Directive jalur fallback web (mode 'technical'). Disuntik ke USER-turn (BUKAN
+// system prompt) supaya SYSTEM_PROMPT tetap byte-identical → prompt caching hit.
+// Guardrail: web boleh untuk konsep/diagnosa umum, HARAM untuk klaim angka unit.
+const EXTERNAL_DIRECTIVE = (model: string): string =>
+  `[SUMBER EKSTERNAL] Manual internal ${model} tidak memuat data spesifik untuk pertanyaan ini. Jawab profesional memakai prinsip teknik umum + hasil penelusuran web. ATURAN WAJIB:
+- Sampaikan sekali di awal, natural: jawaban ini rujukan umum industri, bukan dari manual resmi ${model}.
+- Angka eksekusi-kritis (torque, tekanan, PN, clearance, fault code) DILARANG diklaim sebagai spec resmi unit. Kalau memberi angka, tandai sebagai "kisaran umum" dan minta verifikasi ke manual fisik unit.
+- Fokus: prinsip kerja, alur diagnosa sistematis, penyebab probable, praktik standar industri.
+- Ringkas, actionable, register rekan teknisi. Jangan menyalin mentah hasil web — sintesiskan.`;
+
 // ─── Tipe routing ──────────────────────────────────────────────────────────────
 
 /** Discriminated union — hasil routing RAG sebelum AI dipanggil */
 type RagRouteResult =
   | { type: 'rag_found';  content: string; dataLabel: string; confidence?: 'high' | 'medium' | 'low' }
   | { type: 'rag_canned'; text: string }   // bypass AI, kirim teks ini langsung
-  | { type: 'google_search' };             // tidak ada RAG, fallback Google
+  // Fallback Google-search grounding. mode:
+  //   'casual'    → obrolan ringan (halo/oke) — no directive khusus
+  //   'technical' → pertanyaan teknis TANPA data manual → jawab pakai referensi
+  //                 umum/web + directive guardrail (label sumber, no fabrikasi angka unit)
+  | { type: 'google_search'; mode: 'casual' | 'technical' };
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
 
@@ -722,7 +830,7 @@ async function resolveNaturalLanguageQuery(
 ): Promise<RagRouteResult> {
   const intent = await analyzeIntent(trimmed, history, model);
   if (intent.searchType === 'off_topic') return { type: 'rag_canned', text: offTopicTemplate() };
-  if (!intent.shouldSearch) return { type: 'google_search' };
+  if (!intent.shouldSearch) return { type: 'google_search', mode: 'casual' };
 
   if (intent.searchType === 'parts') {
     // Guard: jangan pakai optimizedQuery < 3 kata (mis. "2000" untuk "service 2000 jam")
@@ -742,7 +850,7 @@ async function resolveNaturalLanguageQuery(
   const rawOpt = intent.optimizedQuery?.trim() ?? '';
   const query  = stripModelFromQuery(rawOpt.split(/\s+/).length >= 2 ? rawOpt : trimmed);
   emit({ type: 'tool_call', tool: 'search_technical_manual' });
-  const ragResult = await searchTechnicalManualMulti([query], model);
+  let ragResult = await searchTechnicalManualMulti([query], model);
   emit({ type: 'tool_result', tool: 'search_technical_manual', found: ragResult.hasResults });
 
   if (ragResult.ragError) {
@@ -750,14 +858,31 @@ async function resolveNaturalLanguageQuery(
     if (errMsg) return { type: 'rag_canned', text: errMsg };
   }
 
-  if (!ragResult.hasResults) return { type: 'google_search' };
-
-  // Adaptive retrieval — chunk score semua rendah → bypass, no halu.
-  // Hanya apply ke natural-language technical path. Fault code path tidak
-  // dicek confidence karena literal-contain filter sudah precision check.
-  if (ragResult.confidence === 'low') {
-    return { type: 'rag_canned', text: lowConfidenceTemplate(trimmed, model) };
+  // ── HyDE second-pass adaptif ──────────────────────────────────────────────
+  // Retrieval pertama miss/low → SEBELUM menyerah ke web, coba lagi dengan
+  // embedding dari "kalimat jawaban hipotetis" (HyDE). Query pendek/kabur
+  // (2-3 kata) sering punya embedding noisy; kalimat teknis penuh jauh lebih
+  // dekat ke frasa manual. AMAN: teks HyDE HANYA dipakai untuk embedding,
+  // tidak pernah masuk jawaban → nol risiko halu. Latency cuma di jalur gagal.
+  if (!ragResult.hasResults || ragResult.confidence === 'low') {
+    const hyde = await hydeExpand(trimmed);
+    if (hyde) {
+      emit({ type: 'thinking', message: 'Memperluas cakupan pencarian…' });
+      emit({ type: 'tool_call', tool: 'search_technical_manual' });
+      const retry = await searchTechnicalManualMulti([hyde], model);
+      emit({ type: 'tool_result', tool: 'search_technical_manual', found: retry.hasResults });
+      // Pakai hasil retry hanya kalau BENAR lebih baik (ada isi & bukan low).
+      if (retry.hasResults && retry.confidence !== 'low') ragResult = retry;
+    }
   }
+
+  // Manual internal tidak memuat / cuma nyerempet (confidence rendah) → JANGAN buntu.
+  // Fallback ke referensi umum + web grounding (mode 'technical' → directive guardrail
+  // di generateResponseStream: label sumber eksternal, no fabrikasi angka unit).
+  // Fault code & parts tetap internal-only (di resolver masing-masing) karena
+  // web tak bisa kasih PN Hitachi asli / arti fault code model-spesifik dgn aman.
+  if (!ragResult.hasResults) return { type: 'google_search', mode: 'technical' };
+  if (ragResult.confidence === 'low') return { type: 'google_search', mode: 'technical' };
 
   // Contextual Compression — extract baris relevan saja dari setiap chunk.
   // Drastis kurangi token input + AI tidak distracted oleh noise.
@@ -768,7 +893,10 @@ async function resolveNaturalLanguageQuery(
   //   - HIGH confidence: chunks sudah top-relevant (Cohere score >0.45) — compress = noise + overhead unjustified
   //   - Total content < 3500 chars: top-3 reranked chunk biasanya muat — compress = latency tanpa benefit nyata
   const totalBefore = ragResult.content.length;
-  const skipCompress = ragResult.confidence === 'high' || totalBefore < 3500;
+  // Compression = langkah flash-lite lossy sebelum jawaban. Untuk akurasi, jaga data
+  // mentah lebih agresif: skip kalau HIGH confidence ATAU total < 5000 char (3.6-flash
+  // handle konteks segini tanpa masalah, verbatim > re-ekstraksi yang bisa buang angka).
+  const skipCompress = ragResult.confidence === 'high' || totalBefore < 5000;
 
   if (skipCompress) {
     console.info('[compress] skip (confidence=%s totalChars=%d)', ragResult.confidence, totalBefore);
@@ -838,7 +966,7 @@ Examples:
       systemInstruction: { parts: [{ text: SYS }] },
       generationConfig: { maxOutputTokens: 150, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
     }, false, INTENT_MODEL);
-    const raw = getText(res.candidates[0]?.content?.parts ?? []).trim();
+    const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     const m = raw.match(/\[[\s\S]*?\]/);
     if (!m) return [];
     const arr = JSON.parse(m[0]);
@@ -897,6 +1025,73 @@ async function resolveMultiAspectQuery(
   return { type: 'rag_found', content: blocks.join('\n\n---\n\n'), dataLabel: RAG_LABEL.manual };
 }
 
+// ─── Answer cache (sisi-klien, per-perangkat) ───────────────────────────────
+// Cache jawaban FINAL untuk query MANDIRI (fault code, parts, spec) → re-ask &
+// tap quick-start chip identik jadi instan + gratis (poin #3 best-practice RAG).
+// Bukan lintas-teknisi (itu butuh Supabase), tapi re-ask per-perangkat umum.
+//
+// GUARDRAIL KETAT (jaga fondasi anti-halu & kesegaran):
+//   - HANYA cache jawaban dari DATA MANUAL (routeResult.type === 'rag_found').
+//     Web-fallback (google_search), canned, casual → TIDAK di-cache.
+//   - Query mandiri saja: yang mengandung rujukan konteks (itu/ini/nya/tadi)
+//     di-skip — jawabannya bergantung percakapan sebelumnya.
+//   - Di-scope per userName → jawaban ber-nama tidak bocor antar user 1 device.
+//   - TTL 3 hari → batasi basi kalau manual di-ingest ulang.
+//   - Jalur gambar & agentic TIDAK ikut (unik / opt-in).
+const ANSWER_CACHE_PREFIX = 'dash-ans:';
+const ANSWER_CACHE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+const CONTEXT_REF_RE = /\b(itu|ini|nya|tadi|tersebut|barusan|sebelumnya)\b/i;
+
+function answerCacheKey(model: string, userName: string, query: string): string | null {
+  const q = query.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (q.length < 6 || q.length > 300) return null;   // terlalu pendek (casual) / panjang
+  if (CONTEXT_REF_RE.test(q)) return null;            // context-dependent → jangan cache
+  return `${ANSWER_CACHE_PREFIX}${model}::${userName.toLowerCase()}::${q}`;
+}
+
+function readAnswerCache(key: string): string | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const { text, exp } = JSON.parse(raw) as { text?: unknown; exp?: unknown };
+    if (typeof text !== 'string' || typeof exp !== 'number' || Date.now() > exp) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    return text;
+  } catch { return null; }
+}
+
+function writeAnswerCache(key: string, text: string): void {
+  try {
+    if (text.length < 40 || text.length > 20000) return; // jangan cache jawaban sampah/kepanjangan
+    localStorage.setItem(key, JSON.stringify({ text, exp: Date.now() + ANSWER_CACHE_TTL_MS }));
+  } catch { /* localStorage quota / disabled — abaikan, cache opsional */ }
+}
+
+// ─── Anti-halu: telemetri grounding angka spec ──────────────────────────────────
+// Cek DETERMINISTIK apakah angka spec (dengan unit) yang DIKUTIP AI benar ada di DATA
+// yang disisipkan. Wajib ada unit di belakang angka → step number/qty tidak ke-flag.
+// Telemetri dulu (console) untuk ukur laju halu tanpa ubah UX; basis eskalasi nanti
+// (flag visual / regen) kalau observasi menunjukkan perlu.
+const GROUNDING_SPEC_RE = /(\d+(?:[.,]\d+)?)\s*(N·?m|Nm|MPa|kPa|bar|psi|kgf?|mm|cm|rpm|°C|kW|HP|L\b|Ω|μm)\b/gi;
+function normalizeNum(s: string): string {
+  return s.replace(/,/g, '.').replace(/^0+(\d)/, '$1');
+}
+function verifyGrounding(answer: string, context: string): void {
+  if (!context || !answer) return;
+  const ctxNums = new Set((context.match(/\d+(?:[.,]\d+)?/g) ?? []).map(normalizeNum));
+  const ungrounded: string[] = [];
+  let total = 0;
+  for (const m of answer.matchAll(GROUNDING_SPEC_RE)) {
+    total++;
+    if (!ctxNums.has(normalizeNum(m[1]))) ungrounded.push(m[0].trim());
+  }
+  if (total > 0 && ungrounded.length > 0) {
+    console.warn('[grounding] %d/%d angka spec TIDAK ditemukan di data:', ungrounded.length, total, ungrounded.slice(0, 10));
+  }
+}
+
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 export async function generateResponseStream(
@@ -907,6 +1102,7 @@ export async function generateResponseStream(
   onChunk: (text: string) => void,
   onAgentEvent?: (event: import('./react-agent').AgentEvent) => void,
 ): Promise<string> {
+  resetUsage(); // mulai akumulasi token untuk 1 pertanyaan (cost ledger)
   // Progress indicator — single-pass juga tampilkan "Menganalisa query… / Mencari di …"
   // supaya UI terasa menganalisa (sebelumnya hanya jalur agentic yang punya indikator).
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
@@ -918,6 +1114,20 @@ export async function generateResponseStream(
     .replace(/\[(?:SYSTEM|INSTRUCTION|NEW\s+INSTRUCTION|OVERRIDE|IGNORE\s+PREVIOUS)[^\]]*\]/gi, '[blocked]')
     .replace(/<\|[^|]*\|>/g, '[blocked]'); // ChatML-style tokens
   const trimmed  = sanitized.trim();
+
+  // Answer-cache HIT → stream instan, lewati embed/search/LLM total (gratis:
+  // resetUsage() bikin token=0 → tidak ke-log ledger). Cache hanya berisi
+  // jawaban dari data manual (lihat write di bawah), jadi hit = jawaban valid.
+  const cacheKey = answerCacheKey(model, userName, trimmed);
+  if (cacheKey) {
+    const cached = readAnswerCache(cacheKey);
+    if (cached) {
+      console.info('[answer-cache] HIT');
+      // Langsung stream (agentEvents kosong → indikator tak muncul, mulus & instan).
+      return streamCanned(cached, onChunk);
+    }
+  }
+
   const contents = historyToContents(history, 20);
 
   emit({ type: 'thinking', message: 'Menganalisa query…' });
@@ -942,21 +1152,25 @@ export async function generateResponseStream(
   if (routeResult.type === 'rag_canned') return streamCanned(routeResult.text, onChunk);
 
   const isGoogleSearch   = routeResult.type === 'google_search';
+  const gsTechnical      = routeResult.type === 'google_search' && routeResult.mode === 'technical';
   const ragContent       = routeResult.type === 'rag_found' ? routeResult.content   : '';
   const dataLabel        = routeResult.type === 'rag_found' ? routeResult.dataLabel : '';
   const ragConfidence    = routeResult.type === 'rag_found' ? routeResult.confidence : undefined;
-  const thinkingLevel    = isFaultCode ? 'medium' : ragContent ? 'low' : 'minimal';
-  // RAG: 4096. Google-search fallback (pertanyaan teknis tanpa data lokal, mis.
-  // "pengaruh BBM B50 ke filter solar"): 2048 — cukup untuk jawaban lengkap & profesional,
-  // bukan terpotong di 512. Casual murni ("halo","oke"): 512 supaya tetap ringkas.
-  const maxOutputTokens  = ragContent ? 4096 : isGoogleSearch ? 2048 : 512;
+  // Technical external-fallback butuh reasoning tipis utk sintesis rapi; casual minimal.
+  const thinkingLevel    = isFaultCode ? 'medium' : (ragContent || gsTechnical) ? 'low' : 'minimal';
+  // RAG: 4096. Fallback web teknis (pertanyaan teknis tanpa data manual, mis.
+  // "pengaruh BBM B50 ke filter solar"): 2048 — jawaban lengkap & profesional.
+  // Casual murni ("halo","oke") + casual google: 512 supaya ringkas.
+  const maxOutputTokens  = ragContent ? 4096 : gsTechnical ? 2048 : 512;
   // MEDIUM confidence caveat — shorter wording, AI baca instruksi handling-nya di SYSTEM_PROMPT
   const caveat = ragConfidence === 'medium'
     ? `\n\n[CONFIDENCE: MEDIUM — data relevan tapi mungkin bukan match persis. Jangan ngarang detail. Reminder verifikasi natural & sekali saja, hanya untuk angka/PN kritis yang langsung dieksekusi; JANGAN stempel kalimat template "verifikasi ke manual fisik" di tiap jawaban.]`
     : '';
   const userText         = ragContent
     ? `${trimmed || 'Halo'}${caveat}\n\n[${dataLabel}]\n${ragContent}`
-    : (trimmed || 'Halo');
+    : gsTechnical
+      ? `${trimmed}\n\n${EXTERNAL_DIRECTIVE(model)}`
+      : (trimmed || 'Halo');
 
   // Timestamp di user-turn, BUKAN system prompt — system prompt harus tetap
   // byte-identical antar request agar prompt caching bisa hit (lihat constants.ts).
@@ -967,6 +1181,15 @@ export async function generateResponseStream(
     systemInstruction: { parts: [{ text: SYSTEM_PROMPT(model, userName) }] },
     generationConfig:  { maxOutputTokens, temperature: 0.3, thinkingConfig: { thinkingLevel } },
   }, onChunk, isGoogleSearch);
+
+  // Simpan ke answer-cache HANYA jawaban dari DATA MANUAL (rag_found) — bukan
+  // web-fallback/canned/casual. Re-ask identik berikutnya jadi instan & gratis.
+  if (cacheKey && routeResult.type === 'rag_found' && fullText) {
+    writeAnswerCache(cacheKey, fullText);
+  }
+
+  // Anti-halu telemetri — cek angka spec di jawaban benar bersumber dari data.
+  if (ragContent && fullText) verifyGrounding(fullText, ragContent);
 
   return fullText || FALLBACK_RESPONSE;
 }
@@ -990,6 +1213,7 @@ export async function generateResponseAgentic(
   onChunk: (text: string) => void,
   onAgentEvent?: (event: import('./react-agent').AgentEvent) => void,
 ): Promise<string> {
+  resetUsage(); // mulai akumulasi token untuk 1 pertanyaan (cost ledger)
   // Sanitize input — sama defense seperti generateResponseStream
   const sanitized = userInput
     .slice(0, 4000)
@@ -1013,13 +1237,20 @@ export async function generateResponse(
   userName: string,
   history: Message[],
   userInput: string,
-  attachments?: File[]
+  attachments?: File[],
+  onChunk?: (text: string) => void,
+  onAgentEvent?: (event: import('./react-agent').AgentEvent) => void,
 ): Promise<string> {
+  resetUsage(); // mulai akumulasi token untuk 1 pertanyaan (cost ledger)
+  // Progress indicator — jalur foto adalah yang PALING lambat (OCR → search per
+  // kode → 2nd-pass Engine Manual → generate). Tanpa event, user lihat layar diam.
+  const emit: AgentEventEmit = onAgentEvent ?? (() => {});
   const systemInstruction = SYSTEM_PROMPT(model, userName);
   const contents: VContent[] = historyToContents(history);
   const currentParts: Part[] = [];
 
   if (attachments && attachments.length > 0) {
+    emit({ type: 'thinking', message: 'Membaca foto…' });
     const imageResults = await Promise.allSettled(attachments.map(fileToInlineData));
     const imageParts = imageResults
       .filter((r): r is PromiseFulfilledResult<InlineDataPart> => r.status === 'fulfilled')
@@ -1028,9 +1259,17 @@ export async function generateResponse(
     currentParts.push(...imageParts);
 
     try {
+      emit({ type: 'thinking', message: 'Memindai layar monitor untuk fault code…' });
       const faultCodes = await extractFaultCodes(imageParts);
 
       if (faultCodes.length > 0) {
+        emit({
+          type: 'thinking',
+          message: faultCodes.length === 1
+            ? `Terbaca kode ${faultCodes[0]} — mencocokkan ke manual…`
+            : `Terbaca ${faultCodes.length} kode: ${faultCodes.join(', ')} — mencocokkan ke manual…`,
+        });
+        emit({ type: 'tool_call', tool: 'search_technical_manual' });
         // Search per code + 2nd-pass Engine Manual (sama seperti text path).
         // Image path sebelumnya tidak punya 2nd-pass sehingga P-code diagnosis
         // tidak ter-inject, dan AI ngarang dari training.
@@ -1045,7 +1284,9 @@ export async function generateResponse(
             if (result.hasResults) {
               const pCodes = extractRelatedPCodes(content, extractSearchTerms(code));
               if (pCodes.length > 0) {
+                emit({ type: 'tool_call', tool: 'search_engine_manual' });
                 const emResult = await searchEngineManual(pCodes, model);
+                emit({ type: 'tool_result', tool: 'search_engine_manual', found: emResult.hasResults });
                 if (emResult.hasResults) {
                   content += '\n\n[ENGINE MANUAL]\n' + emResult.content;
                 }
@@ -1066,6 +1307,8 @@ export async function generateResponse(
             console.warn('[generateResponse] Fault code search failed for one code:', r.reason instanceof Error ? r.reason.message : String(r.reason));
           }
         }
+
+        emit({ type: 'tool_result', tool: 'search_technical_manual', found: found.length > 0 });
 
         // Kalau SEMUA code tidak ditemukan → bypass AI, return canned
         if (found.length === 0 && notFound.length > 0) {
@@ -1090,10 +1333,12 @@ export async function generateResponse(
 
         currentParts.push({ text: `${note}\n\n${injection}` });
       } else {
+        emit({ type: 'thinking', message: 'Tidak ada fault code terbaca — menganalisa kondisi visual…' });
         currentParts.push({ text: userInput || 'Analisa gambar ini dan berikan diagnosis atau informasi yang relevan.' });
       }
     } catch (err) {
       console.error('Image fault code extraction failed:', err);
+      emit({ type: 'thinking', message: 'Pembacaan kode gagal — menganalisa gambar langsung…' });
       currentParts.push({ text: userInput || 'Analisa gambar ini, identifikasi fault code, dan berikan diagnosis.' });
     }
 
@@ -1101,12 +1346,27 @@ export async function generateResponse(
     // tidak mengganggu urutan image/text part yang sudah disusun di currentParts.
     contents.push({ role: 'user', parts: [{ text: `[${jakartaTime()} WIB]` }, ...currentParts] });
 
-    const res = await callProxy({
+    emit({ type: 'thinking', message: 'Menyusun diagnosis…' });
+
+    // 8192 (turun dari 16384): multi-code image analysis tetap muat — jalur fault
+    // code teks pakai 4096 & cukup. Cap lebih rendah = latency & biaya turun.
+    const body: VRequest = {
       contents,
       systemInstruction: { parts: [{ text: systemInstruction }] },
-      generationConfig: { maxOutputTokens: 16384, temperature: 0.3, thinkingConfig: { thinkingLevel: 'medium' } },
-    });
-    const text = getText(res.candidates[0]?.content?.parts ?? []);
+      generationConfig: { maxOutputTokens: 8192, temperature: 0.3, thinkingConfig: { thinkingLevel: 'medium' } },
+    };
+
+    // Streaming kalau caller kasih onChunk — jawaban muncul bertahap seperti jalur
+    // teks (sebelumnya non-stream: user nunggu diam lalu jawaban muncul sekaligus).
+    if (onChunk) {
+      const streamed = await callProxyStream(body, onChunk);
+      emit({ type: 'done' });
+      return streamed || 'Maaf, sistem tidak bisa memproses permintaan ini.';
+    }
+
+    const res = await callProxy(body);
+    emit({ type: 'done' });
+    const text = collapseDegenerateLoops(getText(res.candidates?.[0]?.content?.parts ?? []));
     return text || 'Maaf, sistem tidak bisa memproses permintaan ini.';
   }
 

@@ -14,6 +14,10 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         workbox: {
           cleanupOutdatedCaches: true,
+          // SW baru langsung aktif & ambil alih semua tab → update (kode, index.html,
+          // viewport meta) nyampai dalam 1 reload, bukan nunggu semua tab ketutup.
+          skipWaiting: true,
+          clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,woff2}'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//],
@@ -54,8 +58,11 @@ export default defineConfig(() => {
           name: 'Dash⁵ — Heavy Equipment Diagnostic',
           short_name: 'Dash⁵',
           description: 'AI-powered heavy equipment troubleshooting assistant for field technicians',
-          theme_color: '#0f172a',
-          background_color: '#1C1917',
+          lang: 'id',
+          // theme_color WAJIB match --bg-app dark (#1A1915, palet Claude) — kalau
+          // meleset, title bar / task switcher Android salah warna
+          theme_color: '#1A1915',
+          background_color: '#1A1915',
           display: 'standalone',
           start_url: '/',
           orientation: 'any',

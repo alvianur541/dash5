@@ -8,20 +8,20 @@
 }
 
 :root {
-  /* Dark Mode — AndalAI-inspired vibrant orange */
-  --bg-app:         #1C1917;
-  --bg-sidebar:     #141413;
-  --bg-header:      rgba(28, 25, 23, 0.85);
-  --bg-card:        #292524;
-  --bg-card-hover:  #343130;
-  --bg-input:       #1C1917;
-  --accent-main:    #F97316;   /* vibrant orange (was #CC785C terra-cotta) */
-  --accent-active:  #EA580C;   /* deeper orange (was #E35B3E) */
-  --accent-glow:    rgba(249, 115, 22, 0.20);
-  --text-primary:   #F5F0EB;
-  --text-secondary: #A09891;
-  --text-muted:     #6B6561;
-  --border-main:    rgba(255, 255, 255, 0.08);
+  /* Dark Mode — Claude.ai look: warm charcoal + terracotta */
+  --bg-app:         #1A1915;   /* near-black warm charcoal, NOT pure black */
+  --bg-sidebar:     #161512;
+  --bg-header:      rgba(26, 25, 21, 0.85);
+  --bg-card:        #232320;   /* cards, input bar */
+  --bg-card-hover:  #2E2D28;   /* hover states, pills */
+  --bg-input:       #232320;
+  --accent-main:    #D97757;   /* Claude terracotta/coral (was #F97316 orange) */
+  --accent-active:  #C2634A;   /* deeper terracotta for gradient/active */
+  --accent-glow:    rgba(217, 119, 87, 0.18);
+  --text-primary:   #E8E6DC;   /* warm off-white */
+  --text-secondary: #9B9A93;   /* muted gray */
+  --text-muted:     #6E6D66;   /* section headers, timestamps */
+  --border-main:    rgba(255, 255, 255, 0.06);
   --border-glass:   rgba(255, 255, 255, 0.04);
   --glass-bg:       rgba(255, 255, 255, 0.02);
   --scroll-thumb:   rgba(255, 255, 255, 0.10);
@@ -56,10 +56,10 @@
   --input-content-max: 820px;
 
   /* Shadows */
-  --shadow-accent: 0 10px 30px -10px rgba(249, 115, 22, 0.30);
+  --shadow-accent: 0 10px 30px -10px rgba(217, 119, 87, 0.30);
   --shadow-card:   0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.06);
   --shadow-modal:  0 25px 50px -12px rgba(0,0,0,0.50);
-  --shadow-glow:   0 0 0 1px rgba(249, 115, 22, 0.20), 0 10px 24px -8px rgba(249, 115, 22, 0.25);
+  --shadow-glow:   0 0 0 1px rgba(217, 119, 87, 0.20), 0 10px 24px -8px rgba(217, 119, 87, 0.25);
 
   /* Motion */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
@@ -70,20 +70,20 @@
 }
 
 .light-theme {
-  /* Light Mode — AndalAI-inspired: cream sidebar + vibrant orange accent */
-  --bg-app:         #FFFFFF;
-  --bg-sidebar:     #FAFAFA;   /* cream off-white (was #EDE8E1) */
-  --bg-header:      rgba(255, 255, 255, 0.85);
+  /* Light Mode — Claude.ai cream + terracotta */
+  --bg-app:         #FAF9F5;   /* warm cream */
+  --bg-sidebar:     #F5F4EF;
+  --bg-header:      rgba(250, 249, 245, 0.85);
   --bg-card:        #FFFFFF;
-  --bg-card-hover:  #F5F5F4;
+  --bg-card-hover:  #F1EFE9;
   --bg-input:       #FFFFFF;
-  --accent-main:    #F97316;   /* vibrant orange */
-  --accent-active:  #EA580C;
-  --accent-glow:    rgba(249, 115, 22, 0.15);
-  --text-primary:   #1A1614;
-  --text-secondary: #44403C;
-  --text-muted:     #78716C;
-  --border-main:    rgba(0, 0, 0, 0.08);
+  --accent-main:    #D97757;   /* Claude terracotta */
+  --accent-active:  #C2634A;
+  --accent-glow:    rgba(217, 119, 87, 0.14);
+  --text-primary:   #1A1915;
+  --text-secondary: #46443E;
+  --text-muted:     #78756C;
+  --border-main:    rgba(0, 0, 0, 0.06);
   --border-glass:   rgba(0, 0, 0, 0.04);
   --glass-bg:       rgba(0, 0, 0, 0.02);
   --scroll-thumb:   rgba(0, 0, 0, 0.10);
@@ -94,6 +94,10 @@ html {
   height: 100%;
   overflow: hidden;       /* cegah document-level scroll di iOS */
   overscroll-behavior: none;
+  /* iOS standalone bisa letterbox area bawah (viewport lama ke-cache sampai
+     app di-kill/reinstall). Pita itu dicat pakai background <html> — samakan
+     dengan bg app supaya menyatu, tidak terlihat seperti layar kepotong. */
+  background-color: var(--bg-app);
 }
 
 body {
@@ -119,6 +123,29 @@ body {
   min-height: 100dvh;
 }
 
+/* ── Micro-detail global ── */
+::selection {
+  background: color-mix(in srgb, var(--accent-main) 26%, transparent);
+  color: var(--text-primary);
+}
+/* Ring keyboard-focus HANYA untuk kontrol klik (button/link).
+   JANGAN global — textarea/input dapat kotak outline aneh di dalam pill
+   (container-nya sudah punya focus-within style sendiri), dan border-radius
+   di rule focus bisa menimpa radius asli elemen. */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-main) 55%, transparent);
+  outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+/* Quiet Claude: login polos di atas bg — ambient gradient dihapus */
+
 /* Scrollbar utilities */
 .scrollbar-hide {
   scrollbar-width: none;
@@ -139,6 +166,12 @@ body {
 button, a, [role="button"] {
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* App-feel: gambar tidak bisa di-drag / long-press callout (logo, attachment preview) */
+img {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
 }
 
 /* Status pulse animation */
@@ -216,11 +249,32 @@ button, a, [role="button"] {
 .markdown-body pre {
   background: var(--bg-card);
   border: 1px solid var(--border-main);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 1rem 1.25rem;
   overflow-x: auto;
   margin-bottom: 1rem;
 }
+
+/* Blockquote — kutipan spec/warning dari manual: aksen kiri + tint hangat */
+.markdown-body blockquote {
+  margin: 0.6rem 0;
+  padding: 0.55rem 0.95rem;
+  border-left: 3px solid color-mix(in srgb, var(--accent-main) 55%, transparent);
+  background: color-mix(in srgb, var(--accent-main) 5%, transparent);
+  border-radius: 0 10px 10px 0;
+  color: var(--text-secondary);
+}
+.markdown-body blockquote p:last-child { margin-bottom: 0; }
+
+/* Link — accent dengan underline lembut */
+.markdown-body a {
+  color: var(--accent-main);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--accent-main) 40%, transparent);
+  transition: text-decoration-color 0.15s;
+}
+.markdown-body a:hover { text-decoration-color: var(--accent-main); }
 
 .markdown-body pre code {
   font-family: var(--font-mono);
@@ -446,17 +500,20 @@ button, a, [role="button"] {
   }
 }
 
-/* Safe area spacer di bawah input bar.
-   Browser Safari: browser sudah handle safe-area sendiri, cukup gap kecil.
-   Standalone PWA: env(safe-area-inset-bottom) aktif — home indicator perlu spacing. */
+/* Safe area spacer di bawah input bar — nilai TETAP (tanpa env, lihat pitfall #14).
+   Browser: gap kecil 6px. Standalone: 10px (iOS auto-inset sudah urus home indicator). */
 .safe-area-spacer {
   height: 6px;
   flex-shrink: 0;
 }
 
+/* Standalone: nilai TETAP (tanpa env). Tanpa viewport-fit=cover iOS sudah
+   meng-inset webview di atas home indicator, jadi clearance 10px sudah cukup
+   & input tampak mentok ke bawah. JANGAN pakai env() di sini — device tertentu
+   return bogus ~83px → input menggantung (pitfall #14). */
 @media all and (display-mode: standalone) {
   .safe-area-spacer {
-    height: max(20px, env(safe-area-inset-bottom, 20px));
+    height: 24px;   /* napas dari home indicator — 10px terasa terlalu mepet */
   }
 }
 
@@ -476,8 +533,9 @@ button, a, [role="button"] {
   justify-content: center;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 24px 24px 160px;
+  padding: 24px 24px 132px;
   scrollbar-width: none;
+  /* Quiet Claude: polos di atas bg — tanpa ambient gradient */
 }
 .welcome-screen::-webkit-scrollbar { display: none; }
 
@@ -490,6 +548,18 @@ button, a, [role="button"] {
 /* Sidebar header */
 .sidebar-header {
   padding-top: 20px;
+}
+
+/* Standalone PWA: nilai tetap (tanpa env — cegah bogus ~83px di footer).
+   Tanpa viewport-fit=cover iOS tidak menaruh konten di bawah status bar/home
+   indicator, jadi 20px/14px sudah pas & konsisten. */
+@media all and (display-mode: standalone) {
+  .sidebar-header {
+    padding-top: 20px;
+  }
+  .sidebar-footer-safe {
+    padding-bottom: 18px;
+  }
 }
 
 /* ── Topbar native ── */
@@ -533,6 +603,7 @@ button, a, [role="button"] {
   transition: background 0.15s;
 }
 .topbar-center:hover { background: rgba(255,255,255,0.07); }
+.topbar-center:active { transform: translateX(-50%) scale(0.97); }
 .topbar-model-name { font-size: 15px; font-weight: 600; letter-spacing: -0.3px; color: var(--text-primary); }
 .topbar-newchat {
   width: 36px; height: 36px; border-radius: 50%; border: none;
@@ -540,9 +611,10 @@ button, a, [role="button"] {
   display: flex; align-items: center; justify-content: center;
   cursor: pointer; flex-shrink: 0;
   transition: opacity 0.15s, transform 0.15s;
-  box-shadow: 0 2px 8px rgba(204,120,92,0.35);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
-.topbar-newchat:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(204,120,92,0.45); }
+.topbar-newchat:hover { filter: brightness(1.08); }
+.topbar-newchat:active { transform: scale(0.92); opacity: 0.85; }
 
 /* ── Chat messages ── */
 .chat-messages-list {
@@ -560,14 +632,16 @@ button, a, [role="button"] {
 }
 .user-bubble {
   width: fit-content;
-  background: #F97316;        /* vibrant orange — same for light + dark */
+  /* Quiet Claude: bubble user NETRAL (bukan accent) — signature Claude.ai.
+     Teks ink di atas bg-hover, tanpa gradient, tanpa shadow. */
+  background: var(--bg-card-hover);
   border: none;
-  border-radius: 18px 18px 4px 18px;
+  border-radius: 18px;
   padding: 9px 14px;
   font-family: var(--font-sans);
   font-size: 14px; font-weight: 400; line-height: 1.5;
   letter-spacing: -0.005em;
-  color: #ffffff;
+  color: var(--text-primary);
   user-select: text;
 }
 .msg-ts {
@@ -586,9 +660,10 @@ button, a, [role="button"] {
   display: flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; border-radius: 8px; border: none;
   background: transparent; color: var(--text-muted);
-  cursor: pointer; transition: background 0.12s, color 0.12s;
+  cursor: pointer; transition: background 0.12s, color 0.12s, transform 0.12s;
 }
 .action-btn:hover { background: rgba(255,255,255,0.06); color: var(--text-primary); }
+.action-btn:active { transform: scale(0.88); }
 .action-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
 /* Desktop: action row appears on hover */
@@ -601,9 +676,56 @@ button, a, [role="button"] {
   .ai-actions { opacity: 0.6; }
 }
 
+/* Catatan Lapangan CTA — kartu ajakan kontribusi saat KB tak punya data */
+.fieldnote-cta {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; margin-top: 12px; padding: 10px 12px;
+  border-radius: 12px; cursor: pointer; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--accent-main) 32%, transparent);
+  background: color-mix(in srgb, var(--accent-main) 7%, transparent);
+  transition: background 0.14s, border-color 0.14s, transform 0.14s;
+}
+.fieldnote-cta:hover {
+  background: color-mix(in srgb, var(--accent-main) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent-main) 48%, transparent);
+}
+.fieldnote-cta:active { transform: scale(0.99); }
+.fieldnote-cta-icon {
+  display: grid; place-items: center; flex-shrink: 0;
+  width: 30px; height: 30px; border-radius: 9px;
+  background: color-mix(in srgb, var(--accent-main) 18%, transparent);
+  color: var(--accent-main);
+}
+.fieldnote-cta-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+.fieldnote-cta-title {
+  font-family: var(--font-sans); font-size: 12.5px; font-weight: 600;
+  color: var(--text-primary); line-height: 1.3;
+}
+.fieldnote-cta-sub {
+  font-family: var(--font-sans); font-size: 11px; font-weight: 400;
+  color: var(--text-muted); line-height: 1.35;
+}
+.fieldnote-cta-arrow { flex-shrink: 0; color: var(--accent-main); }
+
+/* Callout catatan lapangan di dalam jawaban AI — shading aksen supaya bagian
+   dari ilmu teknisi (belum resmi) beda jelas dari data manual resmi. */
+.markdown-body blockquote.fieldnote-callout {
+  margin: 12px 0;
+  padding: 9px 13px;
+  border-left: 3px solid var(--accent-main);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-main) 9%, transparent);
+  font-style: normal;
+}
+.markdown-body blockquote.fieldnote-callout > :first-child { margin-top: 0; }
+.markdown-body blockquote.fieldnote-callout > :last-child { margin-bottom: 0; }
+
 /* Typing indicator — 3 dot bounce (sebelum chunk pertama datang) */
 .typing-dots { display: flex; align-items: center; gap: 5px; padding: 10px 0 6px; }
-.typing-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
+.typing-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: color-mix(in srgb, var(--accent-main) 70%, var(--text-muted));
+}
 
 /* Typewriter cursor — blinking caret di akhir pesan AI saat streaming */
 .typewriter-cursor {
@@ -642,12 +764,20 @@ button, a, [role="button"] {
 }
 
 .welcome-greeting {
-  font-family: var(--font-serif);
-  font-size: clamp(1.6rem, 4vw, 2rem);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  /* DM Serif Display — editorial, memorable. Sudah dimuat untuk h2/h3 markdown. */
+  font-family: "DM Serif Display", var(--font-serif);
+  font-size: clamp(1.75rem, 4.2vw, 2.15rem);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.18;
   color: var(--text-primary);
+}
+
+/* Judul editorial — serif display utk heading dashboard/modal, match welcome-greeting */
+.font-editorial {
+  font-family: "DM Serif Display", var(--font-serif);
+  font-weight: 400;
+  letter-spacing: 0.002em;
 }
 .model-pill {
   display: inline-flex; align-items: center; gap: 6px;
@@ -696,22 +826,24 @@ button, a, [role="button"] {
   font-size: 11px; font-weight: 500;
   letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted);
 }
+/* Quiet Claude: pill teks-saja — tanpa ikon/emoji, tanpa lift, tanpa shadow.
+   Boundary cukup 1px line; hover = bg-hover + ink. */
 .suggestion-chip {
-  display: flex; align-items: center; gap: 12px;
-  padding: 12px 16px; border-radius: 10px;
-  background: var(--bg-card); border: 0.5px solid var(--border-main);
+  display: block;
+  padding: 12px 16px; border-radius: 16px;
+  background: var(--bg-card); border: 1px solid var(--border-main);
   font-family: var(--font-sans);
   font-size: 13.5px; font-weight: 400; color: var(--text-secondary);
+  letter-spacing: -0.006em; line-height: 1.45;
   cursor: pointer; text-align: left; width: 100%;
-  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.15s;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 .suggestion-chip:hover {
-  background: var(--bg-app);
-  border-color: color-mix(in srgb, var(--accent-main) 25%, var(--border-main));
+  background: var(--bg-card-hover);
   color: var(--text-primary);
-  transform: translateX(2px);
 }
-.chip-icon { font-size: 15px; flex-shrink: 0; opacity: 0.85; }
+/* Dark: border sedikit lebih terang supaya pill tidak menyatu dgn bg */
+.dark-theme .suggestion-chip { border-color: rgba(255, 255, 255, 0.10); }
 
 .input-pill-row { display: flex; align-items: flex-end; gap: 8px; max-width: 720px; margin: 0 auto; width: 100%; }
 .pill-side-btn {
@@ -725,13 +857,15 @@ button, a, [role="button"] {
 .input-pill {
   flex: 1; display: flex; align-items: flex-end; gap: 6px;
   background: var(--bg-card);
-  border: 1.5px solid color-mix(in srgb, var(--accent-main) 45%, transparent);
+  /* Idle lebih kalem (32%) — full accent disimpan untuk focus, kontras state lebih terasa */
+  border: 1.5px solid color-mix(in srgb, var(--accent-main) 32%, transparent);
   border-radius: 18px; padding: 10px 10px 10px 16px;
   transition: border-color 0.18s, box-shadow 0.18s; min-height: 46px;
 }
 .input-pill:focus-within {
   border-color: var(--accent-main);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-main) 14%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-main) 14%, transparent),
+              0 4px 18px -6px color-mix(in srgb, var(--accent-main) 25%, transparent);
 }
 .input-pill-textarea {
   flex: 1; background: transparent; border: none; outline: none;
@@ -777,48 +911,6 @@ button, a, [role="button"] {
 .light-theme .pill-side-btn:hover { background: rgba(0,0,0,0.1); }
 .light-theme .action-btn:hover { background: rgba(0,0,0,0.05); }
 .light-theme .pill-mic-btn:hover { background: rgba(0,0,0,0.05); }
-
-/* ── Checklist Modal ── */
-.checklist-modal {
-  width: 100%; max-width: 480px;
-  background: var(--bg-app);
-  border-top: 0.5px solid var(--border-main);
-  border-radius: 24px 24px 0 0;
-  box-shadow: 0 -8px 40px rgba(0,0,0,0.4);
-}
-.checklist-item {
-  display: flex; align-items: flex-start; gap: 12px;
-  padding: 12px 20px;
-  border-bottom: 0.5px solid var(--border-main);
-  cursor: pointer; transition: background 0.12s;
-  background: transparent; border-left: none; border-right: none;
-  width: 100%; text-align: left;
-}
-.checklist-item:last-child { border-bottom: none; }
-.checklist-item:hover { background: rgba(255,255,255,0.03); }
-.checklist-item--done { opacity: 0.55; }
-.checklist-box {
-  width: 20px; height: 20px; border-radius: 6px;
-  border: 1.5px solid var(--border-main); flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  margin-top: 1px; transition: background 0.15s, border-color 0.15s;
-  color: transparent;
-}
-.checklist-box--checked {
-  background: var(--accent-main);
-  border-color: var(--accent-main);
-  color: #fff;
-}
-.checklist-trigger-btn {
-  margin-left: 2px;
-}
-.checklist-trigger-btn:hover {
-  color: var(--accent-main) !important;
-}
-
-/* Light theme checklist */
-.light-theme .checklist-modal { box-shadow: 0 -8px 40px rgba(0,0,0,0.12); }
-.light-theme .checklist-item:hover { background: rgba(0,0,0,0.03); }
 
 /* ── Light theme: konversi bg-white/* hover/active ke bg-black/* ──
    Tailwind bg-white/5 bg-white/8 invisible di light cream bg,
@@ -874,18 +966,16 @@ button, a, [role="button"] {
   /* Action buttons — lebih mudah di-tap */
   .action-btn { width: 32px; height: 32px; border-radius: 10px; }
 
-  /* Suggestion chips — taller touch target */
+  /* Suggestion chips — taller touch target (selaras tile ikon) */
   .suggestion-chip {
-    padding: 13px 16px;
-    border-radius: 12px;
-    active-scale: none;
+    padding: 10px 14px 10px 10px;
+    border-radius: 14px;
   }
-  .suggestion-chip:active { transform: scale(0.98); background: var(--bg-card-hover); }
+  .suggestion-chip:active { opacity: 0.7; background: var(--bg-card-hover); }
 
-  /* Input pill — elevation supaya float di atas content */
+  /* Input pill — boundary halus saja (quiet Claude: max shadow 0 1px 2px) */
   .input-pill {
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25),
-                0 1px 4px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
   }
 
   /* Welcome — sizing on mobile */
@@ -899,8 +989,6 @@ button, a, [role="button"] {
   }
   .chips-container .suggestion-chip {
     font-size: 14px !important;
-    border-width: 1px;
-    border-color: color-mix(in srgb, var(--accent-main) 18%, var(--border-main));
   }
 
 }
@@ -926,7 +1014,6 @@ button, a, [role="button"] {
 }
 .scroll-fab:hover {
   color: var(--text-primary);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
 }
 
 /* Standalone PWA: safe-area-inset-top untuk notch/dynamic island */
@@ -936,6 +1023,13 @@ button, a, [role="button"] {
   }
   .topbar-spacer {
     height: max(58px, calc(42px + env(safe-area-inset-top)));
+  }
+}
+
+/* Standalone: FAB naik sedikit di atas input bar. Nilai tetap (tanpa env). */
+@media all and (display-mode: standalone) {
+  .scroll-fab {
+    bottom: 108px;
   }
 }
 

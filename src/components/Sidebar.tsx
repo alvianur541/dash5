@@ -2,16 +2,20 @@
 import { useState, useEffect } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, Plus, LogOut, MoreHorizontal, ChevronRight, Trash2, X, KeyRound, Loader2, CheckCircle2, HelpCircle, Sun, Moon } from 'lucide-react';
+import { PanelLeft, Plus, LogOut, MoreHorizontal, ChevronRight, Trash2, X, KeyRound, Loader2, CheckCircle2, HelpCircle, Sun, Moon, BarChart3 } from 'lucide-react';
 import { supabase } from '../services/supabase';
 import { SupportModal } from './SupportModal';
+import { MonitorModal } from './MonitorModal';
+
+// Panel Monitoring khusus owner: alvianur@gmail.com (login via NIK H0001846).
+const ADMIN_EMAILS = ['alvianur@gmail.com'];
 import { m, AnimatePresence } from 'motion/react';
 import { useAuth } from './AuthProvider';
 
 const MODEL_GROUPS: { type: string; models: UnitModel[] }[] = [
   { type: 'Mini Excavator', models: ['ZX48U-5A', 'ZX65USB-5A'] },
   { type: 'Medium Excavator', models: ['ZX138MF-5G', 'ZX200-5G'] },
-  { type: 'Wheel Loader', models: ['KCM 60ZV'] },
+  { type: 'Wheel Loader', models: ['KCM 60ZV', 'ZW140'] },
 ];
 
 interface SidebarProps {
@@ -59,6 +63,8 @@ export function Sidebar({
   });
   const [showHistory, setShowHistory] = useState(true);
   const [showSupport, setShowSupport] = useState(false);
+  const [showMonitor, setShowMonitor] = useState(false);
+  const isAdmin = ADMIN_EMAILS.includes((user?.email ?? '').toLowerCase());
 
   useEffect(() => {
     const check = () => setIsMobile(window.innerWidth < 768);
@@ -97,7 +103,7 @@ export function Sidebar({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/60 z-10 md:hidden"
+            className="fixed inset-0 bg-black/50 z-10 md:hidden"
             onClick={onToggle}
           />
         )}
@@ -113,7 +119,7 @@ export function Sidebar({
         transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
         className={cn(
           "bg-[var(--bg-sidebar)] h-full flex flex-col z-20 overflow-hidden border-r border-[var(--border-main)]",
-          isMobile ? "fixed inset-y-0 left-0 shadow-2xl" : "relative shrink-0"
+          isMobile ? "fixed inset-y-0 left-0 shadow-2xl rounded-r-2xl" : "relative shrink-0"
         )}
       >
         <div style={{ width: SIDEBAR_W }} className="flex flex-col h-full">
@@ -153,7 +159,7 @@ export function Sidebar({
               onClick={() => { onNewChat(); if (isMobile) onToggle(); }}
               className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-white/5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all group"
             >
-              <Plus size={14} className="shrink-0 transition-colors" />
+              <Plus size={14} className="shrink-0 transition-colors text-[var(--accent-main)]" />
               <span className="text-[13px] font-medium">New chat</span>
             </button>
           </div>
@@ -312,7 +318,7 @@ export function Sidebar({
           </div>
 
           {/* ── Footer ── */}
-          <div className="shrink-0 px-3 pt-1 pb-3">
+          <div className="shrink-0 px-3 pt-1 pb-3 sidebar-footer-safe">
             <div className="relative">
               <button
                 onClick={() => setShowUserMenu(v => !v)}
@@ -347,6 +353,15 @@ export function Sidebar({
                       <KeyRound size={14} className="text-[var(--text-muted)]" />
                       <span>Ganti Password</span>
                     </button>
+                    {isAdmin && (
+                      <button
+                        onClick={() => { setShowUserMenu(false); setShowMonitor(true); }}
+                        className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors border-b border-[var(--border-main)]"
+                      >
+                        <BarChart3 size={14} className="text-[var(--accent-main)]" />
+                        <span>Monitoring Pemakaian</span>
+                      </button>
+                    )}
                     <button
                       onClick={() => { setShowUserMenu(false); setShowSupport(true); }}
                       className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors border-b border-[var(--border-main)]"
@@ -445,6 +460,7 @@ export function Sidebar({
       </m.div>
 
       <SupportModal open={showSupport} onClose={() => setShowSupport(false)} />
+      {isAdmin && <MonitorModal open={showMonitor} onClose={() => setShowMonitor(false)} />}
     </>
   );
 }

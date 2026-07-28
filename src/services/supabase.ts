@@ -138,7 +138,17 @@ export async function saveFeedback(payload: {
   }
 }
 
-const VECTOR_SIMILARITY_THRESHOLD = 0.35;
+// Pre-filter recall gate SEBELUM Cohere rerank. Sengaja longgar (0.30): chunk relevan
+// yang beda istilah (user "swing motor" vs manual "swing device") sering cosine 0.30-0.35
+// — dibuang di 0.35 padahal reranker bisa nangkap. Cohere rerank + computeConfidence
+// yang jadi penyaring kualitas final, jadi biarkan lebih banyak kandidat lolos ke rerank.
+const VECTOR_SIMILARITY_THRESHOLD = 0.30;
+// Cap jumlah dokumen yang dikirim ke Cohere rerank. Threshold 0.30 + keyword +
+// spec-boost bisa hasilkan 25-30 kandidat → rerank-v4.0-pro lambat & bisa timeout.
+// 15 = keseimbangan: cukup ruang untuk keyword-exact + top vektor by similarity
+// (chunk jawaban hampir selalu di sini), tapi pro selesai ~2.5-4s (aman di bawah 8s).
+// Turunkan ke 12 kalau mau lebih cepat; jangan < 10 (reranker kurang bahan).
+const RERANK_INPUT_CAP = 15;
 const EMBED_CACHE_TTL = 30 * 60 * 1000; // 30 min
 
 const embeddingCache    = new Map<string, { values: number[]; expiresAt: number }>();
@@ -191,7 +201,8 @@ const HARGA_COMPONENT_RE = /\b(?:harga|price)\s+(?:promo\s+)?(?:seal|kit|pump|va
 //   34820-66720        (KCM 60ZV / Kawasaki body: 5-digit + dash + 5-digit)
 // Range \d{6,12} cover Hitachi/Isuzu/Yanmar/KCM PNs tanpa false positive
 // jangka pendek (4-5 digit) yang biasa muncul di service interval atau spec value.
-const PART_NUMBER_RE = /\b([A-Z]{1,3}\d{5,8}-\d{4,6}|[A-Z]{1,3}\d{6,12}|\d{7,10}|\d{2,4}-\d{2,3}-\d{4,6}|\d{5}-\d{5})\b/;
+// + \d[0-9A-Z]{4}-\d{5}: ZW140 (5 alfanumerik diawali digit + 5 digit, mis. 163E3-42241, 26418-82071)
+const PART_NUMBER_RE = /\b([A-Z]{1,3}\d{5,8}-\d{4,6}|[A-Z]{1,3}\d{6,12}|\d{7,10}|\d{2,4}-\d{2,3}-\d{4,6}|\d[0-9A-Z]{4}-\d{5})\b/;
 
 export function isPartsQuery(query: string): boolean {
   return PARTS_KEYWORDS_RE.test(query)
@@ -249,7 +260,10 @@ async function rerankWithCohere(query: string, docs: string[], topN: number): Pr
   if (docs.length === 0) return { docs: [] };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  // 8s (naik dari 5s): rerank-v4.0-pro lebih lambat dari -fast. Dengan input di-cap
+  // (lihat RERANK_INPUT_CAP di pemanggil), pro biasanya selesai 3-5s — 8s beri margin
+  // supaya tidak abort & fallback ke urutan vektor (yang menghapus benefit pro).
+  const timer = setTimeout(() => controller.abort(), 8000);
 
   const token = await getAuthToken();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -337,7 +351,7 @@ function mmrSelect(docs: RerankedDoc[], finalN: number, lambda = 0.7): RerankedD
 // Daftar nama model — distrip dari query sebelum embedding karena model
 // sudah difilter via Supabase metadata. Menyertakan nama model di query
 // embedding akan bias vector search ke chunk yang literal mention model.
-const MODEL_NAMES_RE = /\b(ZX48U-5A|ZX65USB-5A|ZX138MF-5G|ZX200-5G|KCM\s+60ZV)\b\s*/gi;
+const MODEL_NAMES_RE = /\b(ZX48U-5A|ZX65USB-5A|ZX138MF-5G|ZX200-5G|KCM\s+60ZV|ZW140(?:-\w+)?)\b\s*/gi;
 
 export function stripModelFromQuery(query: string): string {
   return query.replace(MODEL_NAMES_RE, '').replace(/\s+/g, ' ').trim();
@@ -588,6 +602,9 @@ interface RAGResult {
 const TROUBLESHOOTING_KATEGORI_BY_MODEL: Record<string, string> = {
   'ZX200-5G': 'TROUBLESHOOTING',
   'KCM 60ZV': 'WORKSHOP MANUAL',
+  // ZW140: fault code (14102-2 dll) ADA di TROUBLESHOOTING (23 chunk, verified
+  // Jul 2026). TECHNICAL MANUAL-nya deskripsi sistem — 0 chunk fault code.
+  'ZW140': 'TROUBLESHOOTING',
 };
 const DEFAULT_TROUBLESHOOTING_KATEGORI = 'TECHNICAL MANUAL';
 
@@ -604,7 +621,7 @@ function getTroubleshootingKategori(model: string): string {
 export async function searchTechnicalManualMulti(
   queries: string[],
   model: string,
-  topN = 3,
+  topN = 4,   // 4 chunk (naik dari 3): jawaban diagnosa sering butuh impact+root cause+langkah
   forceKategori?: string,  // override default routing — utk HCD search via tools
 ): Promise<RAGResult> {
   if (!supabase || queries.length === 0) return { content: '', hasResults: false };
@@ -769,9 +786,11 @@ export async function searchTechnicalManualMulti(
     return { content: '', hasResults: false };
   }
 
+  // Cap input rerank → bounded latency untuk rerank-v4.0-pro (cegah timeout).
+  const rerankInput = filteredDocs.slice(0, RERANK_INPUT_CAP);
   // Rerank pool lebih besar dari topN → MMR punya kandidat untuk dipilih beragam.
-  const rerankPool = Math.min(filteredDocs.length, Math.max(topN * 2, 6));
-  const { docs: reranked, error: rerankErr } = await rerankWithCohere(primaryQuery, filteredDocs, rerankPool);
+  const rerankPool = Math.min(rerankInput.length, Math.max(topN * 2, 8));
+  const { docs: reranked, error: rerankErr } = await rerankWithCohere(primaryQuery, rerankInput, rerankPool);
   // MMR: topN relevan TAPI saling melengkapi (top[0] tetap relevansi tertinggi → confidence valid).
   const top = mmrSelect(reranked, topN, 0.7);
   const { confidence, topScore } = computeConfidence(top);
@@ -1123,8 +1142,18 @@ export async function searchPartsCatalog(
     };
   }
 
-  // CPM selalu duluan di context — model lebih perhatian ke awal prompt.
-  // Lalu exact_part_no match, lalu similarity. PROMO setelah CPM.
+  // Urutan konteks (invarian — jangan diubah):
+  //   1. CPM selalu duluan (model paling perhatian ke awal prompt)
+  //   2. exact_part_no match (PN literal ketemu persis — presisi mutlak)
+  //   3. sisanya by relevance
+  //
+  // UPGRADE relevance untuk #3: query NAMA KOMPONEN (bukan PN literal) kini
+  // di-rerank Cohere cross-encoder + MMR — sebelumnya urutan murni cosine
+  // similarity pgvector (bi-encoder), yang lemah membedakan section bertetangga
+  // (mis. "seal kit swing" vs section seal kit lain / promo mirip). Jalur TM
+  // sudah lama pakai pola ini; parts (jalur tersibuk) kini setara.
+  // PN literal TIDAK di-rerank: exact match + konteksnya sudah deterministik,
+  // rerank hanya menambah 1 RTT tanpa nilai.
   const nonCpm = [...bodyData, ...engineData, ...promoData];
   nonCpm.sort((a, b) => {
     const aExact = a.match_type === 'exact_part_no' ? 1 : 0;
@@ -1132,7 +1161,35 @@ export async function searchPartsCatalog(
     if (aExact !== bExact) return bExact - aExact;
     return (b.similarity ?? 0) - (a.similarity ?? 0);
   });
-  const merged = [...cpmData, ...nonCpm];
+
+  let orderedNonCpm = nonCpm;
+  if (!partNum && nonCpm.length > 3) {
+    const exact = nonCpm.filter(d => d.match_type === 'exact_part_no');
+    const rest  = nonCpm.filter(d => d.match_type !== 'exact_part_no');
+    if (rest.length > 3) {
+      // Cap input rerank (rest sudah tersortir by similarity) → bounded latency pro.
+      const rerankRest = rest.slice(0, RERANK_INPUT_CAP);
+      const { docs: reranked, error } = await rerankWithCohere(
+        queryText,
+        rerankRest.map(d => d.content),
+        Math.min(rerankRest.length, 12),
+      );
+      if (!error && reranked.length > 0) {
+        // MMR: hasil relevan tapi saling melengkapi (hindari 3 section nyaris kembar)
+        const diverse = mmrSelect(reranked, Math.min(reranked.length, 10), 0.7);
+        const byContent = new Map(rest.map(d => [d.content, d]));
+        orderedNonCpm = [
+          ...exact,
+          ...diverse
+            .map(r => byContent.get(r.content))
+            .filter((d): d is HybridResult => !!d),
+        ];
+        console.info('[parts] rerank+MMR aktif: %d kandidat → %d', rest.length, diverse.length);
+      }
+    }
+  }
+
+  const merged = [...cpmData, ...orderedNonCpm];
 
   // Ambil top 12 (naik dari 7) agar lebih banyak section PROMO/PARTS terwakili.
   // Compression akan extract baris relevan dari banyak section sebelum AI dapat context.

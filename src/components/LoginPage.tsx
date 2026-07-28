@@ -13,6 +13,23 @@ interface LoginPageProps {
 
 type View = 'login' | 'forgot' | 'forgot-sent';
 
+// Permintaan akses login → email ke admin. Body sudah berisi template supaya
+// admin langsung dapat data yang dibutuhkan (NIK dipakai sebagai username login),
+// bukan email kosong yang harus ditanya balik.
+const REQUEST_ACCESS_MAILTO =
+  'mailto:admin@dash5.my.id'
+  + '?subject=' + encodeURIComponent('Permintaan Akses Login Dash⁵')
+  + '&body=' + encodeURIComponent(
+      'Halo,\n\n'
+      + 'Saya ingin mengajukan akses login Dash⁵.\n\n'
+      + 'Nama:\n'
+      + 'NIK:\n'
+      + 'Jabatan:\n'
+      + 'Cabang:\n'
+      + 'No. HP:\n\n'
+      + 'Terima kasih.'
+    );
+
 export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
   const { login, authError, sendResetEmail } = useAuth();
   const [view, setView] = useState<View>('login');
@@ -55,7 +72,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
 
   return (
     <div className={cn(
-      "min-h-screen w-screen flex flex-col items-center justify-center px-4 transition-colors duration-400 bg-[var(--bg-app)]"
+      "min-h-screen w-screen flex flex-col items-center justify-center px-4 transition-colors duration-400 bg-[var(--bg-app)] relative"
     )}>
       {/* Theme Toggle */}
       <button
@@ -78,7 +95,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
       >
         {/* Brand */}
         <div className="flex flex-col items-center gap-3">
-          <div className="w-14 h-14 rounded-[14px] overflow-hidden bg-[var(--accent-main)] shadow-lg flex items-center justify-center">
+          <div className="w-14 h-14 rounded-[14px] overflow-hidden bg-[var(--accent-main)] shadow-[0_1px_2px_rgba(0,0,0,0.15)] flex items-center justify-center">
             <img src={LOGO_BASE64} alt="Dash⁵" width={56} height={56} className="w-full h-full object-cover" decoding="sync" fetchPriority="high" />
           </div>
           <h1 className="text-[26px] font-bold tracking-tight text-[var(--text-primary)]">
@@ -136,7 +153,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
               <button
                 type="submit"
                 disabled={loginLoading}
-                className="w-full h-11 mt-1 bg-[var(--accent-main)] hover:brightness-110 active:scale-[0.98] text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed text-[14px] shadow-[0_8px_24px_-8px_rgba(204,120,92,0.40)]"
+                className="w-full h-11 mt-1 bg-[var(--accent-main)] hover:brightness-110 active:opacity-70 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed text-[14px]"
               >
                 {loginLoading
                   ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -144,13 +161,24 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
                 }
               </button>
 
-              <button
-                type="button"
-                onClick={() => setView('forgot')}
-                className="w-full text-center text-[13px] pt-1 transition-colors text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
-              >
-                Lupa password?
-              </button>
+              {/* Aksi sekunder — sepasang, setara, tenang. Accent disimpan
+                  khusus untuk tombol Masuk supaya tidak ada dua CTA bersaing. */}
+              <div className="flex items-center justify-center gap-3 pt-2 text-[13px] text-[var(--text-muted)]">
+                <button
+                  type="button"
+                  onClick={() => setView('forgot')}
+                  className="transition-colors hover:text-[var(--text-primary)]"
+                >
+                  Lupa password?
+                </button>
+                <span aria-hidden="true" className="opacity-40">·</span>
+                <a
+                  href={REQUEST_ACCESS_MAILTO}
+                  className="transition-colors hover:text-[var(--text-primary)]"
+                >
+                  Hubungi admin
+                </a>
+              </div>
             </m.form>
           )}
 
@@ -191,7 +219,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
               <button
                 type="submit"
                 disabled={resetLoading}
-                className="w-full h-11 bg-[var(--accent-main)] hover:brightness-110 active:scale-[0.98] text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50 text-[14px] shadow-[0_8px_24px_-8px_rgba(204,120,92,0.40)]"
+                className="w-full h-11 bg-[var(--accent-main)] hover:brightness-110 active:opacity-70 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50 text-[14px]"
               >
                 {resetLoading
                   ? <Loader2 className="w-4 h-4 animate-spin" />

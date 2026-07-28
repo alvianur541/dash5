@@ -5,9 +5,11 @@ import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
 import { LoginPage } from './components/LoginPage';
 import { ResetPasswordPage } from './components/ResetPasswordPage';
-import { ChecklistModal } from './components/ChecklistModal';
-import { UnitModel, Message, SessionMeta } from './types';
-import { generateResponse, generateResponseStream, generateResponseAgentic, type AgentEvent } from './services/ai';
+import { FieldNoteModal } from './components/FieldNoteModal';
+import { UnitModel, Message, SessionMeta, KnowledgeCandidate } from './types';
+import { generateResponse, generateResponseStream, generateResponseAgentic, getQuestionUsage, type AgentEvent } from './services/ai';
+import { detectFieldKnowledge } from './services/fieldNotes';
+import { logQuestionUsage } from './services/usage';
 import { saveOrUpdateChatSession, deleteChatSession, deleteAllChatSessions, fetchUserSessionList, fetchSessionData } from './services/supabase';
 import { loadSessionList, loadSessionData, saveSession, deleteSessionData, deleteAllSessionData, listKey, isSessionsCleared } from './services/storage';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw } from 'lucide-react';
@@ -15,7 +17,6 @@ import { m, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
-import { clearAllChecklists } from './hooks/useChecklist';
 
 type AgenticPreference = 'adaptive' | 'always' | 'never';
 
@@ -52,7 +53,7 @@ export default function App() {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleteAllConfirm, setDeleteAllConfirm] = useState(false);
-  const [checklistState, setChecklistState] = useState<{ messageId: string; content: string } | null>(null);
+  const [fieldNoteState, setFieldNoteState] = useState<{ messageId: string; candidate?: KnowledgeCandidate; question: string; answer: string } | null>(null);
   const [agentEvents, setAgentEvents] = useState<AgentEvent[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   // Default adaptive: simple lookup tetap single-pass, diagnosis kompleks otomatis ReAct.
@@ -89,7 +90,7 @@ export default function App() {
     localStorage.setItem('dash-theme', theme);
 
     // Update theme-color meta — remove+re-add (attribute change alone tidak trigger Chrome re-evaluate)
-    const color = theme === 'dark' ? '#1C1917' : '#FFFFFF';
+    const color = theme === 'dark' ? '#1A1915' : '#FAF9F5';
     document.querySelectorAll('meta[name="theme-color"]').forEach(el => el.remove());
     const meta = document.createElement('meta');
     meta.name = 'theme-color';
@@ -179,7 +180,6 @@ export default function App() {
     if (!user) return;
     setDeleteAllConfirm(false);
     deleteAllSessionData(user.uid);
-    clearAllChecklists();
     setSessionList([]);
     startNewSession();
     await deleteAllChatSessions(user.uid);
@@ -188,6 +188,23 @@ export default function App() {
   const handleThemeToggle = useCallback(() => {
     setTheme(t => t === 'dark' ? 'light' : 'dark');
   }, []);
+
+  // Cost ledger: kirim total token 1 pertanyaan ke /v1/usage (fire-and-forget).
+  // Dibaca dari accumulator ai.ts setelah jawaban selesai. tools = dari agent events.
+  const logCost = useCallback((sid: string | null, tools: string[]) => {
+    if (!user) return;
+    const u = getQuestionUsage();
+    logQuestionUsage({
+      userName: user.displayName || 'Operator',
+      userNik: user.email ?? null,
+      sessionId: sid,
+      model: u.model,
+      inputTokens: u.input,
+      outputTokens: u.output,
+      llmCalls: u.calls,
+      toolsUsed: tools,
+    });
+  }, [user]);
 
   // Refresh manual: paksa cek update service worker → tunggu SW baru aktif → reload.
   // Mengatasi masalah PWA serve kode lama (StaleWhileRevalidate) tanpa perlu unregister SW manual.
@@ -262,57 +279,65 @@ export default function App() {
       saveOrUpdateChatSession(sessionId, user.uid, user.displayName || 'Operator', selectedModel, sessionTitle, newMessages);
     };
 
+    const toolsUsed = new Set<string>();
     try {
+      // Mesin streaming dipakai SEMUA jalur (teks & foto) — dulu jalur foto
+      // non-stream tanpa progress: user lihat layar diam lalu jawaban muncul
+      // sekaligus, padahal foto paling lambat (OCR → search → 2nd-pass).
+      const assistantId = crypto.randomUUID();
+      const assistantTs = Date.now();
+      const sessionSnapshot = sessionId; // capture — guard ghost content jika session switch
+      let displayed = '';
+      let buffered = '';
+      let timerId: ReturnType<typeof setTimeout> | null = null;
+      const FLUSH_INTERVAL = 80;
+      const FLUSH_BATCH = 200;
+      // AbortController per stream — ref tidak masuk deps, aman
+      const streamCtrl = new AbortController();
+      abortStreamRef.current = streamCtrl;
+      const drip = () => {
+        timerId = null;
+        if (!mountedRef.current) return;
+        if (sessionIdRef.current !== sessionSnapshot) return; // session sudah switch
+        if (streamCtrl.signal.aborted) return;
+        if (!buffered.length) return;
+        const batch = buffered.slice(0, FLUSH_BATCH);
+        buffered = buffered.slice(FLUSH_BATCH);
+        displayed += batch;
+        const snap = displayed;
+        setMessages(prev => {
+          const exists = prev.some(m => m.id === assistantId);
+          if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: snap, timestamp: assistantTs }];
+          return prev.map(m => m.id === assistantId ? { ...m, content: snap } : m);
+        });
+        if (buffered.length > 0) timerId = setTimeout(drip, FLUSH_INTERVAL);
+      };
+      let streamedAny = false;
+      const onChunkCb = (chunk: string) => {
+        if (!mountedRef.current) return;
+        if (sessionIdRef.current !== sessionSnapshot) return; // ghost content guard
+        if (streamCtrl.signal.aborted) return;
+        setIsTyping(false);
+        streamedAny = true;
+        buffered += chunk;
+        if (timerId === null) timerId = setTimeout(drip, FLUSH_INTERVAL);
+      };
+      const onAgentEventCb = (event: AgentEvent) => {
+        if (!mountedRef.current) return;
+        if (sessionIdRef.current !== sessionSnapshot) return;
+        if (event.type === 'tool_call' && event.tool) toolsUsed.add(event.tool);
+        setAgentEvents(prev => [...prev, event]);
+      };
+
+      let fullText: string;
       if (attachments && attachments.length > 0) {
-        const response = await generateResponse(selectedModel, userName, currentMessages, content, attachments);
-        setMessages(prev => [...prev, { id: crypto.randomUUID(), role: 'assistant', content: response, timestamp: Date.now() }]);
-        persist(response);
+        // Jalur foto: sekarang streaming + progress event (OCR → cocokkan manual → diagnosis)
+        fullText = await generateResponse(
+          selectedModel, userName, currentMessages, content, attachments,
+          onChunkCb, onAgentEventCb,
+        );
       } else {
-        const assistantId = crypto.randomUUID();
-        const assistantTs = Date.now();
-        const sessionSnapshot = sessionId; // capture — guard ghost content jika session switch
-        let displayed = '';
-        let buffered = '';
-        let timerId: ReturnType<typeof setTimeout> | null = null;
-        const FLUSH_INTERVAL = 80;
-        const FLUSH_BATCH = 200;
-        // AbortController per stream — ref tidak masuk deps, aman
-        const streamCtrl = new AbortController();
-        abortStreamRef.current = streamCtrl;
-        const drip = () => {
-          timerId = null;
-          if (!mountedRef.current) return;
-          if (sessionIdRef.current !== sessionSnapshot) return; // session sudah switch
-          if (streamCtrl.signal.aborted) return;
-          if (!buffered.length) return;
-          const batch = buffered.slice(0, FLUSH_BATCH);
-          buffered = buffered.slice(FLUSH_BATCH);
-          displayed += batch;
-          const snap = displayed;
-          setMessages(prev => {
-            const exists = prev.some(m => m.id === assistantId);
-            if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: snap, timestamp: assistantTs }];
-            return prev.map(m => m.id === assistantId ? { ...m, content: snap } : m);
-          });
-          if (buffered.length > 0) timerId = setTimeout(drip, FLUSH_INTERVAL);
-        };
-        let streamedAny = false;
-        const onChunkCb = (chunk: string) => {
-          if (!mountedRef.current) return;
-          if (sessionIdRef.current !== sessionSnapshot) return; // ghost content guard
-          if (streamCtrl.signal.aborted) return;
-          setIsTyping(false);
-          streamedAny = true;
-          buffered += chunk;
-          if (timerId === null) timerId = setTimeout(drip, FLUSH_INTERVAL);
-        };
-        const onAgentEventCb = (event: AgentEvent) => {
-          if (!mountedRef.current) return;
-          if (sessionIdRef.current !== sessionSnapshot) return;
-          setAgentEvents(prev => [...prev, event]);
-        };
         const useAgentic = shouldUseAgentic(content);
-        let fullText: string;
         try {
           fullText = useAgentic
             ? await generateResponseAgentic(
@@ -329,15 +354,27 @@ export default function App() {
           setAgentEvents([]);
           fullText = await generateResponseStream(selectedModel, userName, currentMessages, content, onChunkCb, onAgentEventCb);
         }
-        if (timerId !== null) { clearTimeout(timerId); timerId = null; }
-        if (!mountedRef.current) return;
-        if (sessionIdRef.current !== sessionSnapshot) return; // session sudah switch, skip persist
-        setMessages(prev => {
-          const exists = prev.some(m => m.id === assistantId);
-          if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: fullText, timestamp: assistantTs }];
-          return prev.map(m => m.id === assistantId ? { ...m, content: fullText } : m);
-        });
-        persist(fullText);
+      }
+
+      if (timerId !== null) { clearTimeout(timerId); timerId = null; }
+      if (!mountedRef.current) return;
+      if (sessionIdRef.current !== sessionSnapshot) return; // session sudah switch, skip persist
+      setMessages(prev => {
+        const exists = prev.some(m => m.id === assistantId);
+        if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: fullText, timestamp: assistantTs }];
+        return prev.map(m => m.id === assistantId ? { ...m, content: fullText } : m);
+      });
+      persist(fullText);
+      logCost(sessionSnapshot, [...toolsUsed]);
+
+      // Deteksi ilmu lapangan DARI pesan teknisi (async, non-blocking pasca-jawaban).
+      // Kalau AI menangkap ada ilmu reusable → tempel candidate ke pesan → kartu muncul.
+      if (content.trim()) {
+        detectFieldKnowledge(content, selectedModel).then(candidate => {
+          if (!candidate) return;
+          if (!mountedRef.current || sessionIdRef.current !== sessionSnapshot) return;
+          setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, knowledgeCandidate: candidate } : m));
+        }).catch(() => {});
       }
     } catch (err: any) {
       if ((err as Error)?.name === 'AbortError' || (err as Error)?.message?.includes('abort')) return;
@@ -347,7 +384,7 @@ export default function App() {
       setIsTyping(false);
       setIsStreaming(false);
     }
-  }, [user, selectedModel]);
+  }, [user, selectedModel, logCost]);
 
   const handleRetry = useCallback(async (assistantMessageId: string) => {
     if (!user) return;
@@ -395,6 +432,7 @@ export default function App() {
         });
         if (buffered.length > 0) timerId = setTimeout(drip, FLUSH_INTERVAL);
       };
+      const toolsUsed = new Set<string>();
       let streamedAny = false;
       const onChunkCb = (chunk: string) => {
         if (!mountedRef.current) return;
@@ -408,6 +446,7 @@ export default function App() {
       const onAgentEventCb = (event: AgentEvent) => {
         if (!mountedRef.current) return;
         if (sessionIdRef.current !== sessionSnapshot) return;
+        if (event.type === 'tool_call' && event.tool) toolsUsed.add(event.tool);
         setAgentEvents(prev => [...prev, event]);
       };
       const useAgentic = shouldUseAgentic(userMsg.content);
@@ -434,6 +473,15 @@ export default function App() {
       if (timerId !== null) { clearTimeout(timerId); timerId = null; }
       if (!mountedRef.current) return;
       if (sessionIdRef.current !== sessionSnapshot) return;
+      setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, content: fullText } : m));
+
+      if (userMsg.content.trim()) {
+        detectFieldKnowledge(userMsg.content, selectedModel).then(candidate => {
+          if (!candidate) return;
+          if (!mountedRef.current || sessionIdRef.current !== sessionSnapshot) return;
+          setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, knowledgeCandidate: candidate } : m));
+        }).catch(() => {});
+      }
 
       const sessionId = sessionIdRef.current;
       if (sessionId) {
@@ -447,6 +495,7 @@ export default function App() {
         const newMeta: SessionMeta = { id: sessionId, title: sessionTitle, model: selectedModel, updatedAt: Date.now() };
         setSessionList(prev => [newMeta, ...prev.filter(s => s.id !== sessionId)]);
         saveOrUpdateChatSession(sessionId, user.uid, user.displayName || 'Operator', selectedModel, sessionTitle, newMessages);
+        logCost(sessionId, [...toolsUsed]);
       }
     } catch (err: any) {
       if ((err as Error)?.name === 'AbortError' || (err as Error)?.message?.includes('abort')) return;
@@ -457,7 +506,7 @@ export default function App() {
       setIsTyping(false);
       setIsStreaming(false);
     }
-  }, [user, selectedModel]);
+  }, [user, selectedModel, logCost]);
 
   if (authLoading) {
     return (
@@ -621,7 +670,14 @@ export default function App() {
           onRetry={handleRetry}
           userName={(user?.displayName || 'Operator').split(' ')[0]}
           hasHistory={sessionList.length > 0}
-          onOpenChecklist={(id, content) => setChecklistState({ messageId: id, content })}
+          onOpenFieldNote={(id) => {
+            const msgs = messagesRef.current;
+            const idx = msgs.findIndex(m => m.id === id);
+            if (idx < 0) return;
+            const asst = msgs[idx];
+            const q = idx > 0 && msgs[idx - 1].role === 'user' ? msgs[idx - 1].content : '';
+            setFieldNoteState({ messageId: id, candidate: asst.knowledgeCandidate, question: q, answer: asst.content });
+          }}
           agentEvents={agentEvents}
         />
 
@@ -637,12 +693,20 @@ export default function App() {
 
       </main>
 
-      {/* ── Smart Checklist Modal ── */}
-      <ChecklistModal
-        isOpen={checklistState !== null}
-        onClose={() => setChecklistState(null)}
-        messageId={checklistState?.messageId ?? ''}
-        rawContent={checklistState?.content ?? ''}
+      {/* ── Catatan Lapangan Modal ── */}
+      <FieldNoteModal
+        isOpen={fieldNoteState !== null}
+        onClose={() => setFieldNoteState(null)}
+        onSaved={() => {
+          const id = fieldNoteState?.messageId;
+          if (id) setMessages(prev => prev.map(m => m.id === id ? { ...m, knowledgeCandidate: undefined } : m));
+        }}
+        model={selectedModel}
+        contributorName={user?.displayName || 'Operator'}
+        candidate={fieldNoteState?.candidate}
+        sourceMessageId={fieldNoteState?.messageId}
+        sourceQuestion={fieldNoteState?.question}
+        sourceAnswer={fieldNoteState?.answer}
       />
 
       {/* ── Delete All Confirmation Dialog ── */}
