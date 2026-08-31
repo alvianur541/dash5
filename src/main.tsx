@@ -9,6 +9,9 @@ import './index.css';
 import { registerSW } from 'virtual:pwa-register';
 registerSW({ immediate: true });
 
+import { purgeStaleAnswerCaches } from './services/cacheGen';
+purgeStaleAnswerCaches();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>

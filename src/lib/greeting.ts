@@ -1,34 +1,40 @@
-// Time-aware + context-aware greetings untuk welcome screen.
-// Context-aware welcome message.
 
-export interface GreetingContext {
+interface GreetingContext {
   name: string;
   date?: Date;
 }
 
-/**
- * Greeting time-aware + day-of-week aware.
- * Variants pendek (~22-26 chars + emoji) supaya fit 1 baris di desktop hero (30px font).
- * Priority: special day → standard time-of-day.
- */
+const GREETINGS = {
+  monday:  ['Awal minggu, semangat baru', 'Selamat memulai minggu', 'Senin penuh energi'],
+  friday:  ['Jumat, tuntaskan dengan baik', 'Akhiri minggu dengan kuat', 'Jumat tetap fokus'],
+  weekend: ['Akhir pekan tetap siaga', 'Siap mendampingi hari ini', 'Siap kapan pun dibutuhkan'],
+  pagi:    ['Selamat pagi, siap membantu', 'Pagi yang produktif', 'Pagi, mari kita mulai'],
+  siang:   ['Selamat siang, tetap fokus', 'Siang tetap produktif', 'Siang, mari lanjutkan'],
+  sore:    ['Selamat sore, hampir tuntas', 'Sore, selesaikan dengan baik', 'Sore tetap produktif'],
+  malam:   ['Selamat malam, tetap siaga', 'Malam, tetap semangat', 'Siap membantu malam ini'],
+} as const;
+
+const EMOJI = {
+  monday: '💪', friday: '🎯', weekend: '🛠️',
+  pagi: '🌅', siang: '☀️', sore: '🌇', malam: '🌙',
+} as const;
+
+type Slot = keyof typeof GREETINGS;
+
 export function getGreeting({ name, date = new Date() }: GreetingContext): string {
   const hour = date.getHours();
-  const day  = date.getDay(); // 0=Sun, 1=Mon, …, 6=Sat
+  const day  = date.getDay();
 
-  // ── Special day overrides (shortened) ──
-  if (day === 1 && hour >= 5 && hour < 11) {
-    return `Semangat Senin, ${name} 💪`;            // was: "Semangat awal minggu..."
-  }
-  if (day === 5 && hour >= 15 && hour < 18) {
-    return `Mau cepat selesai, ${name} 🎯`;         // was: "Mau selesaikan sebelum weekend..."
-  }
-  if ((day === 0 || day === 6) && hour >= 5 && hour < 18) {
-    return `Weekend on-call, ${name} 🛠️`;          // was: "Lagi on-call hari ini..."
-  }
+  let slot: Slot;
+  if (day === 1 && hour >= 5 && hour < 11)                    slot = 'monday';
+  else if (day === 5 && hour >= 15 && hour < 18)              slot = 'friday';
+  else if ((day === 0 || day === 6) && hour >= 5 && hour < 18) slot = 'weekend';
+  else if (hour >= 5  && hour < 11)                           slot = 'pagi';
+  else if (hour >= 11 && hour < 15)                           slot = 'siang';
+  else if (hour >= 15 && hour < 18)                           slot = 'sore';
+  else                                                        slot = 'malam';
 
-  // ── Standard time-of-day greeting ──
-  if (hour >= 5  && hour < 11) return `Selamat pagi, ${name} 🌅`;
-  if (hour >= 11 && hour < 15) return `Selamat siang, ${name} ☀️`;
-  if (hour >= 15 && hour < 18) return `Selamat sore, ${name} 🌇`;
-  return `Malam, ${name} 🌙`;                       // was: "Masih kerja malam ini, [name]? 🌙"
+  const variants = GREETINGS[slot];
+  const text = variants[date.getDate() % variants.length];
+  return `${text}, ${name} ${EMOJI[slot]}`;
 }

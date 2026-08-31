@@ -82,7 +82,7 @@
   --accent-glow:    rgba(217, 119, 87, 0.14);
   --text-primary:   #1A1915;
   --text-secondary: #46443E;
-  --text-muted:     #78756C;
+  --text-muted:     #6F6C63;
   --border-main:    rgba(0, 0, 0, 0.06);
   --border-glass:   rgba(0, 0, 0, 0.04);
   --glass-bg:       rgba(0, 0, 0, 0.02);
@@ -292,13 +292,13 @@ img {
   font-size: 14px;
   font-weight: 700;
   color: var(--text-primary);
-  margin-top: 1.3rem;
+  margin-top: 1.8rem;
   margin-bottom: 0.35rem;
   line-height: 1.4;
 }
 
-/* h2/h3 — section label gaya teknis: uppercase + spaced + muted.
-   Memberi hierarchy yang jelas tanpa dominasi body serif. */
+/* h2/h3 — penanda "bab baru": jarak atas 2rem (≈1.5× jarak paragraf-blok) supaya
+   mata teknisi langsung menangkap pergantian section tanpa harus membaca. */
 .markdown-body h2,
 .markdown-body h3 {
   font-family: "DM Serif Display", var(--font-serif);
@@ -307,8 +307,8 @@ img {
   color: var(--text-primary);
   text-transform: none;
   letter-spacing: 0;
-  margin-top: 1.4rem;
-  margin-bottom: 0.45rem;
+  margin-top: 2rem;
+  margin-bottom: 0.5rem;
   line-height: 1.4;
 }
 
@@ -333,7 +333,8 @@ img {
 .markdown-table-wrap {
   display: block;
   overflow-x: auto;
-  margin-bottom: 0.6rem;
+  /* Tabel = blok data padat — beri napas ekstra vs paragraf (0.6rem) di atas & bawah */
+  margin: 0.4rem 0 0.85rem;
   border-radius: 12px;
   border: 1px solid var(--border-main);
 }
@@ -344,7 +345,9 @@ img {
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
-  font-family: var(--font-mono);
+  /* Serif (Lora) — sama dengan body jawaban AI. Mono HANYA untuk angka/satuan/PN dalam
+     backtick (via `code`). tabular-nums dipertahankan supaya kolom angka tetap rata. */
+  font-family: var(--font-serif);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
@@ -357,9 +360,10 @@ img {
   padding: 0.45rem 0.85rem;
   text-align: left;
   font-weight: 600;
-  font-size: 11px;
-  font-family: var(--font-sans);
-  letter-spacing: 0.05em;
+  font-size: 12px;
+  /* Serif (Lora) — seragam dengan isi tabel & body jawaban AI */
+  font-family: var(--font-serif);
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border-main);
@@ -481,8 +485,12 @@ img {
 }
 
 /* Chat content bottom padding agar pesan terakhir tidak tertutup input bar */
+/* Clearance daftar chat terhadap input bar yang mengambang di atasnya.
+   --input-bar-h diisi ResizeObserver di App.tsx (tinggi bar sebenarnya); 140px hanya
+   fallback untuk render pertama sebelum observer jalan. +20px = napas antara pesan
+   terakhir/indikator loading dengan tepi atas bar. */
 .chat-messages-list {
-  padding-bottom: 140px !important;
+  padding-bottom: calc(var(--input-bar-h, 140px) + 20px) !important;
 }
 
 .message-input-bar {
@@ -591,9 +599,11 @@ img {
   width: 36px; height: 36px; border-radius: 12px; border: none;
   background: transparent; color: var(--text-primary);
   display: flex; align-items: center; justify-content: center;
-  cursor: pointer; flex-shrink: 0; transition: background 0.15s;
+  cursor: pointer; flex-shrink: 0; transition: background 0.15s, transform 0.12s var(--ease-standard, ease);
 }
 .topbar-hamburger:hover { background: rgba(255,255,255,0.08); }
+/* Pressed: bg naik satu step + scale — jari dapat konfirmasi taktil-visual */
+.topbar-hamburger:active { background: rgba(255,255,255,0.13); transform: scale(0.94); }
 .topbar-center {
   position: absolute; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 5px;
@@ -663,65 +673,21 @@ img {
   cursor: pointer; transition: background 0.12s, color 0.12s, transform 0.12s;
 }
 .action-btn:hover { background: rgba(255,255,255,0.06); color: var(--text-primary); }
-.action-btn:active { transform: scale(0.88); }
+.action-btn:active { transform: scale(0.88); background: rgba(255,255,255,0.10); color: var(--text-primary); }
 .action-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
-/* Desktop: action row appears on hover */
+/* Action row SELALU tampil (desktop & mobile) — dulu desktop sembunyi sampai di-hover,
+   bikin tombol copy/rating/bookmark tak ketahuan ada. Subtle saat diam, penuh saat hover. */
+.ai-actions { opacity: 0.6; }
 @media (hover: hover) {
-  .ai-actions { opacity: 0; }
   .ai-msg-wrap:hover .ai-actions { opacity: 1; }
 }
-/* Mobile: selalu visible tapi subtle */
-@media (hover: none) {
-  .ai-actions { opacity: 0.6; }
-}
-
-/* Catatan Lapangan CTA — kartu ajakan kontribusi saat KB tak punya data */
-.fieldnote-cta {
-  display: flex; align-items: center; gap: 10px;
-  width: 100%; margin-top: 12px; padding: 10px 12px;
-  border-radius: 12px; cursor: pointer; text-align: left;
-  border: 1px solid color-mix(in srgb, var(--accent-main) 32%, transparent);
-  background: color-mix(in srgb, var(--accent-main) 7%, transparent);
-  transition: background 0.14s, border-color 0.14s, transform 0.14s;
-}
-.fieldnote-cta:hover {
-  background: color-mix(in srgb, var(--accent-main) 12%, transparent);
-  border-color: color-mix(in srgb, var(--accent-main) 48%, transparent);
-}
-.fieldnote-cta:active { transform: scale(0.99); }
-.fieldnote-cta-icon {
-  display: grid; place-items: center; flex-shrink: 0;
-  width: 30px; height: 30px; border-radius: 9px;
-  background: color-mix(in srgb, var(--accent-main) 18%, transparent);
-  color: var(--accent-main);
-}
-.fieldnote-cta-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
-.fieldnote-cta-title {
-  font-family: var(--font-sans); font-size: 12.5px; font-weight: 600;
-  color: var(--text-primary); line-height: 1.3;
-}
-.fieldnote-cta-sub {
-  font-family: var(--font-sans); font-size: 11px; font-weight: 400;
-  color: var(--text-muted); line-height: 1.35;
-}
-.fieldnote-cta-arrow { flex-shrink: 0; color: var(--accent-main); }
-
-/* Callout catatan lapangan di dalam jawaban AI — shading aksen supaya bagian
-   dari ilmu teknisi (belum resmi) beda jelas dari data manual resmi. */
-.markdown-body blockquote.fieldnote-callout {
-  margin: 12px 0;
-  padding: 9px 13px;
-  border-left: 3px solid var(--accent-main);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent-main) 9%, transparent);
-  font-style: normal;
-}
-.markdown-body blockquote.fieldnote-callout > :first-child { margin-top: 0; }
-.markdown-body blockquote.fieldnote-callout > :last-child { margin-bottom: 0; }
 
 /* Typing indicator — 3 dot bounce (sebelum chunk pertama datang) */
 .typing-dots { display: flex; align-items: center; gap: 5px; padding: 10px 0 6px; }
+/* Varian sebaris untuk indikator agent — tanpa padding vertikal agar tinggi baris tetap. */
+.typing-dots-inline { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; }
+.typing-dots-inline .typing-dot { width: 4px; height: 4px; }
 .typing-dot {
   width: 6px; height: 6px; border-radius: 50%;
   background: color-mix(in srgb, var(--accent-main) 70%, var(--text-muted));
@@ -905,6 +871,8 @@ img {
 /* ── Light theme overrides ── */
 .light-theme .topbar-hamburger { background: transparent; }
 .light-theme .topbar-hamburger:hover { background: rgba(0,0,0,0.06); }
+.light-theme .topbar-hamburger:active { background: rgba(0,0,0,0.10); }
+.light-theme .action-btn:active { background: rgba(0,0,0,0.08); }
 .light-theme .topbar-center { background: rgba(0,0,0,0.04); }
 .light-theme .topbar-center:hover { background: rgba(0,0,0,0.07); }
 .light-theme .pill-side-btn { background: rgba(0,0,0,0.06); }
@@ -917,6 +885,7 @@ img {
    override jadi subtle dark tint supaya hover/active tetap kelihatan. */
 .light-theme .hover\:bg-white\/5:hover,
 .light-theme .hover\:bg-white\/8:hover { background-color: rgba(0,0,0,0.04); }
+.light-theme .active\:bg-white\/8:active { background-color: rgba(0,0,0,0.07); }
 .light-theme .bg-white\/5  { background-color: rgba(0,0,0,0.04); }
 .light-theme .bg-white\/8  { background-color: rgba(0,0,0,0.06); }
 
@@ -960,11 +929,15 @@ img {
   /* Message group — lebih wide di mobile */
   .msg-user-group { max-width: 85%; }
 
-  /* AI response — slight reduction on mobile */
-  .ai-msg-wrap .markdown-body { font-size: 13px; line-height: 1.65; }
+  /* AI response — 14px di mobile: teknisi baca di lapangan (outdoor, silau, sarung
+     tangan) — lebih besar dari desktop justru benar, bukan dikecilkan. */
+  .ai-msg-wrap .markdown-body { font-size: 14px; line-height: 1.7; }
 
   /* Action buttons — lebih mudah di-tap */
-  .action-btn { width: 32px; height: 32px; border-radius: 10px; }
+  .action-btn { width: 36px; height: 36px; border-radius: 10px; }
+
+  /* Scroll-FAB — touch target lebih besar di mobile (guideline ≥44px area efektif) */
+  .scroll-fab { width: 42px; height: 42px; }
 
   /* Suggestion chips — taller touch target (selaras tile ikon) */
   .suggestion-chip {
@@ -993,6 +966,70 @@ img {
 
 }
 
+/* ── Tabel layar penuh ─────────────────────────────────────────────────── */
+.table-wrap-outer { position: relative; }
+.table-expand-btn {
+  position: absolute; top: 5px; right: 5px;
+  width: 30px; height: 30px; border-radius: 8px;
+  border: 1px solid var(--border-main);
+  background: color-mix(in srgb, var(--bg-app) 85%, transparent);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  color: var(--text-muted);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; opacity: 0.8;
+  transition: opacity 0.15s, color 0.15s, transform 0.12s;
+}
+.table-expand-btn:hover { opacity: 1; color: var(--text-primary); }
+.table-expand-btn:active { transform: scale(0.9); }
+
+.table-modal {
+  position: fixed; inset: 0; z-index: 60;
+  background: var(--bg-app);
+  display: flex; flex-direction: column;
+}
+.table-modal-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-bottom: 1px solid var(--border-main);
+  flex-shrink: 0;
+}
+@media all and (display-mode: standalone) and (max-width: 767px) {
+  .table-modal-bar { padding-top: max(10px, env(safe-area-inset-top)); }
+}
+.table-modal-title {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--text-muted);
+}
+.table-modal-actions { display: flex; align-items: center; gap: 4px; }
+.table-modal-btn {
+  width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--border-main);
+  background: var(--bg-card); color: var(--text-primary);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: background 0.15s, transform 0.12s;
+}
+.table-modal-btn:hover { background: var(--bg-card-hover); }
+.table-modal-btn:active { transform: scale(0.92); }
+.table-modal-scroll {
+  flex: 1; overflow: auto; overscroll-behavior: contain;
+  padding: 14px 14px 28px;
+}
+/* Tabel di modal: lebar natural (boleh melebihi layar, scroll 2 arah), font ikut kontrol A−/A+ */
+.table-modal-body table { font-size: inherit; width: auto; min-width: 100%; }
+.table-modal-body th, .table-modal-body td { white-space: nowrap; }
+
+/* ── Saku viewer ── */
+.pocket-modal-inner { max-width: 720px; margin: 0 auto; }
+.pocket-question {
+  font-family: var(--font-sans);
+  font-size: 13px; line-height: 1.5;
+  color: var(--text-secondary);
+  background: var(--bg-card-hover);
+  border-radius: 14px;
+  padding: 9px 13px;
+  margin-bottom: 16px;
+  width: fit-content;
+}
+.pocket-delete-btn:hover { color: #f87171; border-color: rgba(248, 113, 113, 0.4); }
+
 /* Scroll-to-bottom FAB — fixed position, hovers above input bar */
 .scroll-fab {
   position: fixed;
@@ -1015,6 +1052,7 @@ img {
 .scroll-fab:hover {
   color: var(--text-primary);
 }
+.scroll-fab:active { transform: scale(0.92); color: var(--text-primary); }
 
 /* Standalone PWA: safe-area-inset-top untuk notch/dynamic island */
 @media all and (display-mode: standalone) and (max-width: 767px) {
@@ -1036,4 +1074,17 @@ img {
 /* Light theme mobile topbar */
 .light-theme .topbar-center {
   background: color-mix(in srgb, var(--accent-main) 8%, var(--bg-card));
+}
+
+/* ── Aksesibilitas: hormati preferensi reduce-motion (juga hemat baterai di mobile).
+   CSS animation dekoratif (kursor kedip, pulse, dot bounce) dimatikan; layout tetap utuh. */
+@media (prefers-reduced-motion: reduce) {
+  .typewriter-cursor,
+  .status-pulse,
+  .typing-dot {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }

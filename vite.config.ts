@@ -5,7 +5,7 @@ import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
-  const baseEnv = loadEnv('', '.', '');        // .env.local — untuk proxy target (selalu full URL)
+  const baseEnv = loadEnv('', '.', '');
   return {
     plugins: [
       react(),
@@ -14,8 +14,6 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         workbox: {
           cleanupOutdatedCaches: true,
-          // SW baru langsung aktif & ambil alih semua tab → update (kode, index.html,
-          // viewport meta) nyampai dalam 1 reload, bukan nunggu semua tab ketutup.
           skipWaiting: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,woff2}'],
@@ -23,17 +21,18 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
-              // Supabase: NetworkOnly — jangan pernah cache, selalu fresh
+              urlPattern: /^https:\/\/[^/]+\/(rest|auth|storage|realtime)\/v1\//i,
+              handler: 'NetworkOnly',
+            },
+            {
               urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
               handler: 'NetworkOnly',
             },
             {
-              // Proxy API & streaming: NetworkOnly — POST, tidak cacheable
               urlPattern: /^https:\/\/dash5\.my\.id\/(api|v1)\//i,
               handler: 'NetworkOnly',
             },
             {
-              // Google Fonts CSS + font files — CacheFirst, 1 tahun TTL
               urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
@@ -43,8 +42,7 @@ export default defineConfig(() => {
               },
             },
             {
-              // App shell: hanya static assets (JS/CSS/HTML), bukan API
-              urlPattern: /^https:\/\/dash5\.my\.id\/(?!api\/|v1\/).*/i,
+              urlPattern: /^https:\/\/dash5\.my\.id\/(?!api\/|v1\/|rest\/|auth\/|storage\/|realtime\/).*/i,
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'app-shell',
@@ -59,8 +57,6 @@ export default defineConfig(() => {
           short_name: 'Dash⁵',
           description: 'AI-powered heavy equipment troubleshooting assistant for field technicians',
           lang: 'id',
-          // theme_color WAJIB match --bg-app dark (#1A1915, palet Claude) — kalau
-          // meleset, title bar / task switcher Android salah warna
           theme_color: '#1A1915',
           background_color: '#1A1915',
           display: 'standalone',
@@ -97,11 +93,13 @@ export default defineConfig(() => {
     build: {
       rollupOptions: {
         output: {
-          manualChunks: {
-            'react-core': ['react', 'react-dom'],
-            'motion':     ['motion'],
-            'supabase':   ['@supabase/supabase-js'],
-            'markdown':   ['react-markdown'],
+          manualChunks(id) {
+            if (!id.includes('/node_modules/')) return;
+            // React first, or its jsx-runtime leaks into whichever chunk claims it.
+            if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-core';
+            if (/\/node_modules\/(react-markdown|remark-gfm|rehype-sanitize)\//.test(id)) return 'markdown';
+            if (id.includes('/node_modules/motion')) return 'motion';
+            if (id.includes('/node_modules/@supabase/')) return 'supabase';
           },
         },
       },

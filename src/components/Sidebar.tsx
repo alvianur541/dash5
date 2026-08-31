@@ -2,15 +2,25 @@
 import { useState, useEffect } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, Plus, LogOut, MoreHorizontal, ChevronRight, Trash2, X, KeyRound, Loader2, CheckCircle2, HelpCircle, Sun, Moon, BarChart3 } from 'lucide-react';
+import { PanelLeft, Plus, LogOut, MoreHorizontal, ChevronRight, Trash2, X, KeyRound, Loader2, CheckCircle2, HelpCircle, Sun, Moon, Bookmark, Tractor, History as HistoryIcon } from 'lucide-react';
 import { supabase } from '../services/supabase';
+import { PocketItem } from '../services/storage';
 import { SupportModal } from './SupportModal';
-import { MonitorModal } from './MonitorModal';
 
-// Panel Monitoring khusus owner: alvianur@gmail.com (login via NIK H0001846).
-const ADMIN_EMAILS = ['alvianur@gmail.com'];
 import { m, AnimatePresence } from 'motion/react';
 import { useAuth } from './AuthProvider';
+
+function pocketPreview(answer: string): string {
+  return answer
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^[#>\-*\s|:]+/gm, '')
+    .replace(/[*_`#|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .slice(0, 2)
+    .join(' ');
+}
 
 const MODEL_GROUPS: { type: string; models: UnitModel[] }[] = [
   { type: 'Mini Excavator', models: ['ZX48U-5A', 'ZX65USB-5A'] },
@@ -31,6 +41,9 @@ interface SidebarProps {
   onToggle: () => void;
   theme?: 'dark' | 'light';
   onThemeToggle?: () => void;
+  pocketItems?: PocketItem[];
+  onOpenPocketItem?: (item: PocketItem) => void;
+  onDeletePocketItem?: (id: string) => void;
 }
 
 export function Sidebar({
@@ -46,6 +59,9 @@ export function Sidebar({
   onToggle,
   theme,
   onThemeToggle,
+  pocketItems = [],
+  onOpenPocketItem,
+  onDeletePocketItem,
 }: SidebarProps) {
   const { user, logout } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -62,9 +78,8 @@ export function Sidebar({
     return group?.type ?? MODEL_GROUPS[0].type;
   });
   const [showHistory, setShowHistory] = useState(true);
+  const [showBookmarks, setShowBookmarks] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
-  const [showMonitor, setShowMonitor] = useState(false);
-  const isAdmin = ADMIN_EMAILS.includes((user?.email ?? '').toLowerCase());
 
   useEffect(() => {
     const check = () => setIsMobile(window.innerWidth < 768);
@@ -94,7 +109,7 @@ export function Sidebar({
 
   return (
     <>
-      {/* Mobile backdrop */}
+      {}
       <AnimatePresence>
         {isMobile && !isCollapsed && (
           <m.div
@@ -124,7 +139,7 @@ export function Sidebar({
       >
         <div style={{ width: SIDEBAR_W }} className="flex flex-col h-full">
 
-          {/* ── Header ── */}
+          {}
           <div className="sidebar-header flex items-center justify-between px-4 pb-3 shrink-0">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg overflow-hidden shrink-0 bg-[var(--accent-main)] flex items-center justify-center">
@@ -133,7 +148,7 @@ export function Sidebar({
               <span className="text-[15px] font-medium text-[var(--text-primary)] tracking-tight">Dash⁵</span>
             </div>
             <div className="flex items-center gap-1">
-              {/* Theme toggle — desktop only */}
+              {}
               {!isMobile && onThemeToggle && (
                 <button
                   onClick={onThemeToggle}
@@ -153,7 +168,7 @@ export function Sidebar({
             </div>
           </div>
 
-          {/* ── New Chat ── */}
+          {}
           <div className="px-3 pb-1 shrink-0">
             <button
               onClick={() => { onNewChat(); if (isMobile) onToggle(); }}
@@ -164,10 +179,10 @@ export function Sidebar({
             </button>
           </div>
 
-          {/* ── Model Unit ── */}
+          {}
           <div className="shrink-0 px-3 pb-1">
-            <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--text-muted)] px-3 pt-4 pb-2">
-              Model Unit
+            <p className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)] px-3 pt-4 pb-2">
+              <Tractor size={12} /> Model Unit
             </p>
             {MODEL_GROUPS.map(({ type, models }) => {
               const isOpen = expandedType === type;
@@ -233,8 +248,73 @@ export function Sidebar({
             })}
           </div>
 
-          {/* ── Riwayat header ── */}
+          {}
+          {pocketItems.length > 0 && (
+            <div className="shrink-0 px-3">
+              {}
+              <div className="border-t border-[var(--border-main)] mt-3" />
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setShowBookmarks(v => !v)}
+                onKeyDown={e => e.key === 'Enter' && setShowBookmarks(v => !v)}
+                className="flex items-center justify-between px-3 py-1 cursor-pointer group/bm"
+              >
+                <p className="flex items-center gap-1.5 pt-3 pb-2 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)] group-hover/bm:text-[var(--text-primary)] transition-colors">
+                  <Bookmark size={11} /> Bookmark
+                </p>
+                <ChevronRight
+                  size={11}
+                  className={cn(
+                    "text-[var(--text-muted)] group-hover/bm:text-[var(--text-secondary)] transition-all duration-200 mt-0.5",
+                    showBookmarks ? "rotate-90" : ""
+                  )}
+                />
+              </div>
+              <AnimatePresence initial={false}>
+                {showBookmarks && (
+                  <m.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="space-y-0.5 pb-1">
+                      {pocketItems.map(item => (
+                        <div key={item.id} className="relative group/pocket">
+                          <button
+                            onClick={() => { onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
+                            className="w-full text-left px-3 py-2 rounded-xl transition-colors duration-100 pr-8 hover:bg-white/5 active:bg-white/8 group/pbtn"
+                          >
+                            {}
+                            <span className="block truncate text-[12.5px] text-[var(--text-secondary)] group-hover/pbtn:text-[var(--text-primary)] transition-colors">
+                              {pocketPreview(item.answer) || '(kosong)'}
+                            </span>
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); onDeletePocketItem?.(item.id); }}
+                            className={cn(
+                              "absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-all",
+                              isMobile ? "opacity-100" : "opacity-0 group-hover/pocket:opacity-100"
+                            )}
+                            title="Hapus dari Bookmark"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </m.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+
+          {}
           <div className="shrink-0 px-3">
+            {}
+            <div className="border-t border-[var(--border-main)] mt-3" />
             <div
               role="button"
               tabIndex={0}
@@ -242,8 +322,8 @@ export function Sidebar({
               onKeyDown={e => e.key === 'Enter' && setShowHistory(v => !v)}
               className="flex items-center justify-between px-3 py-1 cursor-pointer group/hist"
             >
-              <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--text-muted)] group-hover/hist:text-[var(--text-secondary)] transition-colors pt-4 pb-2">
-                Riwayat
+              <p className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)] group-hover/hist:text-[var(--text-primary)] transition-colors pt-3 pb-2">
+                <HistoryIcon size={12} /> History
               </p>
               <ChevronRight
                 size={11}
@@ -255,7 +335,7 @@ export function Sidebar({
             </div>
           </div>
 
-          {/* ── Riwayat items (scrollable) ── */}
+          {}
           <div className="flex-1 overflow-y-auto scrollbar-hide px-3 pb-2">
             <AnimatePresence initial={false}>
               {showHistory && (
@@ -268,7 +348,7 @@ export function Sidebar({
                 >
                   {sessions.length === 0 ? (
                     <div className="px-2 py-3 text-center">
-                      <p className="text-[11px] text-[var(--text-muted)]">Belum ada riwayat chat</p>
+                      <p className="text-[11px] text-[var(--text-muted)]">Belum ada history chat</p>
                     </div>
                   ) : (
                     <div className="space-y-0.5">
@@ -284,12 +364,16 @@ export function Sidebar({
                             <button
                               onClick={() => { onSelectSession(session.id); if (isMobile) onToggle(); }}
                               className={cn(
-                                "w-full text-left px-3 py-2 rounded-xl text-[12.5px] transition-colors duration-100 pr-8",
+                                "w-full flex items-center gap-2 text-left px-3 py-2 rounded-xl text-[12.5px] transition-colors duration-100 pr-8 active:bg-white/8",
                                 isActive
-                                  ? "bg-[var(--accent-main)]/8 text-[var(--text-primary)] font-medium"
+                                  ? "bg-[var(--accent-active)]/8 text-[var(--text-primary)] font-medium"
                                   : "text-[var(--text-secondary)] hover:bg-white/5 hover:text-[var(--text-primary)]"
                               )}
                             >
+                              <span className={cn(
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                isActive ? "bg-[var(--accent-active)]" : "bg-[var(--text-muted)]/40"
+                              )} />
                               <span className="block truncate">{session.title}</span>
                             </button>
                             <AnimatePresence>
@@ -317,7 +401,7 @@ export function Sidebar({
             </AnimatePresence>
           </div>
 
-          {/* ── Footer ── */}
+          {}
           <div className="shrink-0 px-3 pt-1 pb-3 sidebar-footer-safe">
             <div className="relative">
               <button
@@ -353,15 +437,6 @@ export function Sidebar({
                       <KeyRound size={14} className="text-[var(--text-muted)]" />
                       <span>Ganti Password</span>
                     </button>
-                    {isAdmin && (
-                      <button
-                        onClick={() => { setShowUserMenu(false); setShowMonitor(true); }}
-                        className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors border-b border-[var(--border-main)]"
-                      >
-                        <BarChart3 size={14} className="text-[var(--accent-main)]" />
-                        <span>Monitoring Pemakaian</span>
-                      </button>
-                    )}
                     <button
                       onClick={() => { setShowUserMenu(false); setShowSupport(true); }}
                       className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors border-b border-[var(--border-main)]"
@@ -387,7 +462,7 @@ export function Sidebar({
                 )}
               </AnimatePresence>
 
-              {/* ── Change Password Modal ── */}
+              {}
               <AnimatePresence>
                 {showChangePw && (
                   <m.div
@@ -460,7 +535,6 @@ export function Sidebar({
       </m.div>
 
       <SupportModal open={showSupport} onClose={() => setShowSupport(false)} />
-      {isAdmin && <MonitorModal open={showMonitor} onClose={() => setShowMonitor(false)} />}
     </>
   );
 }

@@ -1,47 +1,22 @@
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
 import { LoginPage } from './components/LoginPage';
-import { ResetPasswordPage } from './components/ResetPasswordPage';
-import { FieldNoteModal } from './components/FieldNoteModal';
-import { UnitModel, Message, SessionMeta, KnowledgeCandidate } from './types';
-import { generateResponse, generateResponseStream, generateResponseAgentic, getQuestionUsage, type AgentEvent } from './services/ai';
-import { detectFieldKnowledge } from './services/fieldNotes';
-import { logQuestionUsage } from './services/usage';
-import { saveOrUpdateChatSession, deleteChatSession, deleteAllChatSessions, fetchUserSessionList, fetchSessionData } from './services/supabase';
-import { loadSessionList, loadSessionData, saveSession, deleteSessionData, deleteAllSessionData, listKey, isSessionsCleared } from './services/storage';
+import { UnitModel, Message, SessionMeta } from './types';
+import { generateResponse, generateResponseStream, warmupProxy, type AgentEvent } from './services/ai';
+import { saveOrUpdateChatSession, deleteChatSession, deleteAllChatSessions, fetchUserSessionList, fetchSessionData, fetchBookmarksRemote, upsertBookmarkRemote, deleteBookmarkRemote } from './services/supabase';
+import { loadSessionList, loadSessionData, saveSession, deleteSessionData, deleteAllSessionData, listKey, isSessionsCleared, loadPocket, savePocketItem, removePocketItem, replacePocket, loadPocketTombstones, addPocketTombstone, clearPocketTombstone, type PocketItem } from './services/storage';
+import { PocketModal } from './components/PocketModal';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw } from 'lucide-react';
 import { m, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
 
-type AgenticPreference = 'adaptive' | 'always' | 'never';
-
-function getAgenticPreference(): AgenticPreference {
-  const param = new URLSearchParams(window.location.search).get('agentic')?.toLowerCase();
-  if (param === 'true' || param === '1' || param === 'always') return 'always';
-  if (param === 'false' || param === '0' || param === 'never') return 'never';
-
-  const envMode = String(import.meta.env.VITE_AGENTIC_MODE ?? 'adaptive').toLowerCase();
-  if (envMode === 'always' || envMode === 'true') return 'always';
-  if (envMode === 'never' || envMode === 'false') return 'never';
-  return 'adaptive';
-}
-
-// Default (adaptive) → SINGLE-PASS. Query multi-aspek ("2 pertanyaan dalam 1") sekarang
-// ditangani DETERMINISTIK di dalam generateResponseStream (decompose + dual-search per aspek,
-// lihat resolveMultiAspectQuery di ai.ts) — lebih cepat & andal daripada ReAct loop yang
-// rentan 400 (functionCall/functionResponse). ReAct penuh tetap tersedia via ?agentic=true
-// untuk demo/eksperimen.
-function shouldUseAgenticForQuery(_input: string): boolean {
-  return false;
-}
-
 export default function App() {
-  const { user, loading: authLoading, isRecoveryMode } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { isOnline, showOffline, showBackOnline } = useNetwork();
   const [selectedModel, setSelectedModel] = useState<UnitModel>('ZX200-5G');
   const [messages, setMessages] = useState<Message[]>([]);
@@ -53,30 +28,24 @@ export default function App() {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleteAllConfirm, setDeleteAllConfirm] = useState(false);
-  const [fieldNoteState, setFieldNoteState] = useState<{ messageId: string; candidate?: KnowledgeCandidate; question: string; answer: string } | null>(null);
   const [agentEvents, setAgentEvents] = useState<AgentEvent[]>([]);
+  const [pocket, setPocket] = useState<PocketItem[]>([]);
+  const [pocketView, setPocketView] = useState<PocketItem | null>(null);
+  const pocketIds = useMemo(() => new Set(pocket.map(p => p.id)), [pocket]);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  // Default adaptive: simple lookup tetap single-pass, diagnosis kompleks otomatis ReAct.
-  // URL override: ?agentic=true memaksa agent, ?agentic=false memaksa single-pass.
-  const agenticPreference = useRef(getAgenticPreference()).current;
-  const shouldUseAgentic = useCallback((content: string) => {
-    if (agenticPreference === 'always') return true;
-    if (agenticPreference === 'never') return false;
-    return shouldUseAgenticForQuery(content);
-  }, [agenticPreference]);
 
   const sessionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<Message[]>([]);
   const mountedRef = useRef(true);
-  // AbortController untuk in-flight stream — plain ref, tidak masuk deps chain
   const abortStreamRef = useRef<AbortController | null>(null);
-
+  const mainRef = useRef<HTMLElement | null>(null);
+  const inputBarRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
+    warmupProxy();
     return () => { mountedRef.current = false; };
   }, []);
-
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const stored = localStorage.getItem('dash-theme');
@@ -89,7 +58,7 @@ export default function App() {
     root.classList.add(`${theme}-theme`);
     localStorage.setItem('dash-theme', theme);
 
-    // Update theme-color meta — remove+re-add (attribute change alone tidak trigger Chrome re-evaluate)
+    // Remove+re-add; Chrome ignores attribute change.
     const color = theme === 'dark' ? '#1A1915' : '#FAF9F5';
     document.querySelectorAll('meta[name="theme-color"]').forEach(el => el.remove());
     const meta = document.createElement('meta');
@@ -101,15 +70,102 @@ export default function App() {
   useEffect(() => { sessionIdRef.current = currentSessionId; }, [currentSessionId]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
+  const uid = user?.uid ?? null;
+  useEffect(() => {
+    if (!uid) { setPocket([]); setPocketView(null); return; }
+    const tombAtStart = loadPocketTombstones(uid);
+    const local = loadPocket(uid).filter(i => !tombAtStart[i.id]);
+    setPocket(local);
+
+    fetchBookmarksRemote(uid).then(remote => {
+      if (!remote || !mountedRef.current) return;
+      const tomb = loadPocketTombstones(uid);
+      const freshLocal = loadPocket(uid).filter(i => !tomb[i.id]);
+
+      const remoteItems: PocketItem[] = remote
+        .filter(r => !tomb[r.message_id])
+        .map(r => ({
+          id: r.message_id, model: r.model, question: r.question ?? '',
+          answer: r.answer, savedAt: new Date(r.saved_at).getTime() || Date.now(),
+        }));
+
+      remote.filter(r => tomb[r.message_id])
+        .forEach(r => { deleteBookmarkRemote(uid, r.message_id).catch(() => {}); });
+
+      const remoteIds = new Set(remoteItems.map(i => i.id));
+      const localOnly = freshLocal.filter(i => !remoteIds.has(i.id));
+      localOnly.forEach(i => { upsertBookmarkRemote(uid, i).catch(() => {}); });
+
+      const merged = [...localOnly, ...remoteItems]
+        .sort((a, b) => b.savedAt - a.savedAt)
+        .slice(0, 30);
+      setPocket(merged);
+      replacePocket(uid, merged);
+    }).catch(() => {});
+  }, [uid]);
+
+  const togglePocket = useCallback((messageId: string) => {
+    if (!user) return;
+    const msgs = messagesRef.current;
+    const idx = msgs.findIndex(m => m.id === messageId);
+    if (idx < 0) return;
+    const asst = msgs[idx];
+    if (asst.role !== 'assistant' || !asst.content?.trim()) return;
+    if (loadPocket(user.uid).some(p => p.id === messageId)) {
+      addPocketTombstone(user.uid, messageId);
+      setPocket(removePocketItem(user.uid, messageId));
+      deleteBookmarkRemote(user.uid, messageId).catch(() => {});
+      return;
+    }
+    clearPocketTombstone(user.uid, messageId);
+    let question = '';
+    for (let i = idx - 1; i >= 0; i--) {
+      if (msgs[i].role === 'user') { question = msgs[i].content; break; }
+    }
+    const item: PocketItem = {
+      id: messageId,
+      model: selectedModel,
+      question: question.slice(0, 300),
+      answer: asst.content.slice(0, 20000),
+      savedAt: Date.now(),
+    };
+    setPocket(savePocketItem(user.uid, item));
+    upsertBookmarkRemote(user.uid, item).catch(() => {});
+  }, [user, selectedModel]);
+
+  const deletePocketItem = useCallback((id: string) => {
+    if (!user) return;
+    addPocketTombstone(user.uid, id);
+    setPocket(removePocketItem(user.uid, id));
+    deleteBookmarkRemote(user.uid, id).catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
+    const bar = inputBarRef.current;
+    const host = mainRef.current;
+    if (!bar || !host) return;
+    const apply = () => host.style.setProperty('--input-bar-h', `${Math.ceil(bar.offsetHeight)}px`);
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [user]);
+
+  const stopStreaming = useCallback(() => {
+    abortStreamRef.current?.abort();
+    setIsTyping(false);
+    setIsStreaming(false);
+    setAgentEvents([]);
+  }, []);
+
   const startNewSession = useCallback(() => {
-    // Abort in-flight stream — abortStreamRef adalah ref, tidak masuk deps
     abortStreamRef.current?.abort();
     abortStreamRef.current = null;
     setMessages([]);
     setError(null);
     setCurrentSessionId(null);
     sessionIdRef.current = null;
-  }, []); // deps tetap [] — tidak ada perubahan pada Effect chain
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -121,14 +177,12 @@ export default function App() {
     startNewSession();
 
     fetchUserSessionList(user.uid).then(list => {
-      if (list === null) return; // error jaringan — jangan sentuh localStorage
-      if (isSessionsCleared(user.uid)) return; // baru hapus di browser ini
+      if (list === null) return;
+      if (isSessionsCleared(user.uid)) return;
       if (list.length > 0) {
         setSessionList(list);
         localStorage.setItem(listKey(user.uid), JSON.stringify(list));
       } else {
-        // Supabase definitif kosong → sinkron ke browser/device ini
-        // setFlag=false: jangan set clearedKey agar refresh berikutnya tetap fetch Supabase
         deleteAllSessionData(user.uid, false);
         setSessionList([]);
       }
@@ -145,7 +199,7 @@ export default function App() {
     abortStreamRef.current?.abort();
     abortStreamRef.current = null;
     let session = await fetchSessionData(id, user.uid);
-    if (!mountedRef.current) return; // unmount guard setelah async
+    if (!mountedRef.current) return;
     if (!session) {
       session = loadSessionData(user.uid, id);
     }
@@ -189,25 +243,6 @@ export default function App() {
     setTheme(t => t === 'dark' ? 'light' : 'dark');
   }, []);
 
-  // Cost ledger: kirim total token 1 pertanyaan ke /v1/usage (fire-and-forget).
-  // Dibaca dari accumulator ai.ts setelah jawaban selesai. tools = dari agent events.
-  const logCost = useCallback((sid: string | null, tools: string[]) => {
-    if (!user) return;
-    const u = getQuestionUsage();
-    logQuestionUsage({
-      userName: user.displayName || 'Operator',
-      userNik: user.email ?? null,
-      sessionId: sid,
-      model: u.model,
-      inputTokens: u.input,
-      outputTokens: u.output,
-      llmCalls: u.calls,
-      toolsUsed: tools,
-    });
-  }, [user]);
-
-  // Refresh manual: paksa cek update service worker → tunggu SW baru aktif → reload.
-  // Mengatasi masalah PWA serve kode lama (StaleWhileRevalidate) tanpa perlu unregister SW manual.
   const handleRefresh = useCallback(async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
@@ -215,17 +250,16 @@ export default function App() {
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();
         if (reg) {
-          await reg.update(); // cek SW versi baru dari server
-          // Kalau ada SW baru installing/waiting, tunggu dia ambil alih sebelum reload
+          await reg.update();
           if (reg.waiting || reg.installing) {
             await new Promise<void>((resolve) => {
               navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true });
-              setTimeout(resolve, 3000); // fallback: jangan hang kalau tidak ada perubahan
+              setTimeout(resolve, 3000);
             });
           }
         }
       }
-    } catch { /* abaikan — tetap reload */ }
+    } catch { }
     window.location.reload();
   }, [isRefreshing]);
 
@@ -263,7 +297,7 @@ export default function App() {
     setIsTyping(true);
     setIsStreaming(true);
     setError(null);
-    setAgentEvents([]); // reset progress display untuk message baru
+    setAgentEvents([]);
 
     const userName = (user.displayName || 'Operator').split(' ')[0];
     const rawTitle = content.trim() || (attachmentUrls.length > 0 ? '[Gambar]' : 'New chat');
@@ -276,33 +310,30 @@ export default function App() {
       saveSession(user.uid, sessionId, selectedModel, messagesForStorage, rawTitle);
       const newMeta: SessionMeta = { id: sessionId, title: sessionTitle, model: selectedModel, updatedAt: Date.now() };
       setSessionList(prev => [newMeta, ...prev.filter(s => s.id !== sessionId)]);
-      saveOrUpdateChatSession(sessionId, user.uid, user.displayName || 'Operator', selectedModel, sessionTitle, newMessages);
+      saveOrUpdateChatSession(sessionId, user.uid, user.displayName || 'Operator', selectedModel, sessionTitle, messagesForStorage);
     };
 
     const toolsUsed = new Set<string>();
     try {
-      // Mesin streaming dipakai SEMUA jalur (teks & foto) — dulu jalur foto
-      // non-stream tanpa progress: user lihat layar diam lalu jawaban muncul
-      // sekaligus, padahal foto paling lambat (OCR → search → 2nd-pass).
       const assistantId = crypto.randomUUID();
       const assistantTs = Date.now();
-      const sessionSnapshot = sessionId; // capture — guard ghost content jika session switch
+      const sessionSnapshot = sessionId;
       let displayed = '';
       let buffered = '';
       let timerId: ReturnType<typeof setTimeout> | null = null;
-      const FLUSH_INTERVAL = 80;
+      const FLUSH_INTERVAL = 40;
       const FLUSH_BATCH = 200;
-      // AbortController per stream — ref tidak masuk deps, aman
       const streamCtrl = new AbortController();
       abortStreamRef.current = streamCtrl;
       const drip = () => {
         timerId = null;
         if (!mountedRef.current) return;
-        if (sessionIdRef.current !== sessionSnapshot) return; // session sudah switch
+        if (sessionIdRef.current !== sessionSnapshot) return;
         if (streamCtrl.signal.aborted) return;
         if (!buffered.length) return;
-        const batch = buffered.slice(0, FLUSH_BATCH);
-        buffered = buffered.slice(FLUSH_BATCH);
+        const size = Math.max(FLUSH_BATCH, Math.ceil(buffered.length / 4));
+        const batch = buffered.slice(0, size);
+        buffered = buffered.slice(size);
         displayed += batch;
         const snap = displayed;
         setMessages(prev => {
@@ -312,13 +343,11 @@ export default function App() {
         });
         if (buffered.length > 0) timerId = setTimeout(drip, FLUSH_INTERVAL);
       };
-      let streamedAny = false;
       const onChunkCb = (chunk: string) => {
         if (!mountedRef.current) return;
-        if (sessionIdRef.current !== sessionSnapshot) return; // ghost content guard
+        if (sessionIdRef.current !== sessionSnapshot) return;
         if (streamCtrl.signal.aborted) return;
         setIsTyping(false);
-        streamedAny = true;
         buffered += chunk;
         if (timerId === null) timerId = setTimeout(drip, FLUSH_INTERVAL);
       };
@@ -331,182 +360,39 @@ export default function App() {
 
       let fullText: string;
       if (attachments && attachments.length > 0) {
-        // Jalur foto: sekarang streaming + progress event (OCR → cocokkan manual → diagnosis)
         fullText = await generateResponse(
           selectedModel, userName, currentMessages, content, attachments,
           onChunkCb, onAgentEventCb,
         );
       } else {
-        const useAgentic = shouldUseAgentic(content);
-        try {
-          fullText = useAgentic
-            ? await generateResponseAgentic(
-                selectedModel, userName, currentMessages, content,
-                onChunkCb, onAgentEventCb,
-              )
-            : await generateResponseStream(selectedModel, userName, currentMessages, content, onChunkCb, onAgentEventCb);
-        } catch (agErr) {
-          // Fallback: agentic gagal SEBELUM streaming jawaban → diam-diam pakai single-pass
-          // supaya tidak tampil error ke user. Kalau sudah terlanjur streaming, lempar ulang.
-          const aborted = (agErr as Error)?.name === 'AbortError' || (agErr as Error)?.message?.includes('abort');
-          if (!useAgentic || streamedAny || aborted) throw agErr;
-          console.warn('[agentic] gagal sebelum streaming, fallback ke single-pass:', (agErr as Error)?.message);
-          setAgentEvents([]);
-          fullText = await generateResponseStream(selectedModel, userName, currentMessages, content, onChunkCb, onAgentEventCb);
-        }
+        fullText = await generateResponseStream(selectedModel, userName, currentMessages, content, onChunkCb, onAgentEventCb);
       }
 
       if (timerId !== null) { clearTimeout(timerId); timerId = null; }
       if (!mountedRef.current) return;
-      if (sessionIdRef.current !== sessionSnapshot) return; // session sudah switch, skip persist
+      if (sessionIdRef.current !== sessionSnapshot) return;
+      if (streamCtrl.signal.aborted) fullText = displayed + buffered;
+      if (!fullText.trim()) return;
       setMessages(prev => {
         const exists = prev.some(m => m.id === assistantId);
         if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: fullText, timestamp: assistantTs }];
         return prev.map(m => m.id === assistantId ? { ...m, content: fullText } : m);
       });
       persist(fullText);
-      logCost(sessionSnapshot, [...toolsUsed]);
-
-      // Deteksi ilmu lapangan DARI pesan teknisi (async, non-blocking pasca-jawaban).
-      // Kalau AI menangkap ada ilmu reusable → tempel candidate ke pesan → kartu muncul.
-      if (content.trim()) {
-        detectFieldKnowledge(content, selectedModel).then(candidate => {
-          if (!candidate) return;
-          if (!mountedRef.current || sessionIdRef.current !== sessionSnapshot) return;
-          setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, knowledgeCandidate: candidate } : m));
-        }).catch(() => {});
-      }
     } catch (err: any) {
       if ((err as Error)?.name === 'AbortError' || (err as Error)?.message?.includes('abort')) return;
       console.error('AI Error:', err.message);
-      setError('Dash⁵ gagal merespon. Periksa API Key dan koneksi kamu.');
+      setError(
+        err.message?.includes('KUOTA_PENUH')
+          ? 'Kuota AI sedang penuh (terlalu banyak permintaan berbarengan). Tunggu sekitar satu menit, lalu kirim ulang.'
+          : err.message?.includes('Stream terputus')
+            ? 'Koneksi ke AI terputus di tengah jalan. Coba kirim ulang pertanyaanmu.'
+            : 'Dash⁵ gagal merespon. Periksa API Key dan koneksi kamu.');
     } finally {
       setIsTyping(false);
       setIsStreaming(false);
     }
-  }, [user, selectedModel, logCost]);
-
-  const handleRetry = useCallback(async (assistantMessageId: string) => {
-    if (!user) return;
-    const currentMessages = messagesRef.current;
-    const idx = currentMessages.findIndex(m => m.id === assistantMessageId);
-    if (idx < 1) return;
-    const userMsg = currentMessages[idx - 1];
-    if (userMsg?.role !== 'user') return;
-
-    const historyBefore = currentMessages.slice(0, idx - 1);
-    setMessages([...historyBefore, userMsg]);
-    setIsTyping(true);
-    setIsStreaming(true);
-    setError(null);
-    setAgentEvents([]);
-
-    const userName = (user.displayName || 'Operator').split(' ')[0];
-    const assistantId = crypto.randomUUID();
-    const assistantTs = Date.now();
-
-    const sessionSnapshot = sessionIdRef.current; // capture untuk ghost guard
-    const retryCtrl = new AbortController();
-    abortStreamRef.current = retryCtrl;
-
-    try {
-      let displayed = '';
-      let buffered = '';
-      let timerId: ReturnType<typeof setTimeout> | null = null;
-      const FLUSH_INTERVAL = 80;
-      const FLUSH_BATCH = 200;
-      const drip = () => {
-        timerId = null;
-        if (!mountedRef.current) return;
-        if (sessionIdRef.current !== sessionSnapshot) return;
-        if (retryCtrl.signal.aborted) return;
-        if (!buffered.length) return;
-        const batch = buffered.slice(0, FLUSH_BATCH);
-        buffered = buffered.slice(FLUSH_BATCH);
-        displayed += batch;
-        const snap = displayed;
-        setMessages(prev => {
-          const exists = prev.some(m => m.id === assistantId);
-          if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: snap, timestamp: assistantTs }];
-          return prev.map(m => m.id === assistantId ? { ...m, content: snap } : m);
-        });
-        if (buffered.length > 0) timerId = setTimeout(drip, FLUSH_INTERVAL);
-      };
-      const toolsUsed = new Set<string>();
-      let streamedAny = false;
-      const onChunkCb = (chunk: string) => {
-        if (!mountedRef.current) return;
-        if (sessionIdRef.current !== sessionSnapshot) return;
-        if (retryCtrl.signal.aborted) return;
-        setIsTyping(false);
-        streamedAny = true;
-        buffered += chunk;
-        if (timerId === null) timerId = setTimeout(drip, FLUSH_INTERVAL);
-      };
-      const onAgentEventCb = (event: AgentEvent) => {
-        if (!mountedRef.current) return;
-        if (sessionIdRef.current !== sessionSnapshot) return;
-        if (event.type === 'tool_call' && event.tool) toolsUsed.add(event.tool);
-        setAgentEvents(prev => [...prev, event]);
-      };
-      const useAgentic = shouldUseAgentic(userMsg.content);
-      let fullText: string;
-      try {
-        fullText = useAgentic
-          ? await generateResponseAgentic(
-              selectedModel, userName, historyBefore, userMsg.content,
-              onChunkCb, onAgentEventCb,
-            )
-          : await generateResponseStream(
-              selectedModel, userName, historyBefore, userMsg.content, onChunkCb, onAgentEventCb,
-            );
-      } catch (agErr) {
-        // Fallback: agentic gagal sebelum streaming → diam-diam single-pass (jangan error ke user).
-        const aborted = (agErr as Error)?.name === 'AbortError' || (agErr as Error)?.message?.includes('abort');
-        if (!useAgentic || streamedAny || aborted) throw agErr;
-        console.warn('[agentic] retry gagal sebelum streaming, fallback ke single-pass:', (agErr as Error)?.message);
-        setAgentEvents([]);
-        fullText = await generateResponseStream(
-          selectedModel, userName, historyBefore, userMsg.content, onChunkCb, onAgentEventCb,
-        );
-      }
-      if (timerId !== null) { clearTimeout(timerId); timerId = null; }
-      if (!mountedRef.current) return;
-      if (sessionIdRef.current !== sessionSnapshot) return;
-      setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, content: fullText } : m));
-
-      if (userMsg.content.trim()) {
-        detectFieldKnowledge(userMsg.content, selectedModel).then(candidate => {
-          if (!candidate) return;
-          if (!mountedRef.current || sessionIdRef.current !== sessionSnapshot) return;
-          setMessages(prev => prev.map(m => m.id === assistantId ? { ...m, knowledgeCandidate: candidate } : m));
-        }).catch(() => {});
-      }
-
-      const sessionId = sessionIdRef.current;
-      if (sessionId) {
-        const newUserMsg: Message = { ...userMsg, id: crypto.randomUUID(), timestamp: Date.now() };
-        const assistantMsg: Message = { id: assistantId, role: 'assistant', content: fullText, timestamp: assistantTs };
-        const newMessages = [...historyBefore, newUserMsg, assistantMsg];
-        const messagesForStorage = newMessages.map(m => m.attachments?.length ? { ...m, attachments: [] } : m);
-        const rawTitle = userMsg.content.trim() || '[Gambar]';
-        const sessionTitle = rawTitle.length > 60 ? rawTitle.slice(0, 57) + '...' : rawTitle;
-        saveSession(user.uid, sessionId, selectedModel, messagesForStorage, rawTitle);
-        const newMeta: SessionMeta = { id: sessionId, title: sessionTitle, model: selectedModel, updatedAt: Date.now() };
-        setSessionList(prev => [newMeta, ...prev.filter(s => s.id !== sessionId)]);
-        saveOrUpdateChatSession(sessionId, user.uid, user.displayName || 'Operator', selectedModel, sessionTitle, newMessages);
-        logCost(sessionId, [...toolsUsed]);
-      }
-    } catch (err: any) {
-      if ((err as Error)?.name === 'AbortError' || (err as Error)?.message?.includes('abort')) return;
-      console.error('Retry error:', err.message);
-      setError('Gagal mengulang respons. Coba lagi.');
-      setMessages([...historyBefore, userMsg]);
-    } finally {
-      setIsTyping(false);
-      setIsStreaming(false);
-    }
-  }, [user, selectedModel, logCost]);
+  }, [user, selectedModel]);
 
   if (authLoading) {
     return (
@@ -515,8 +401,6 @@ export default function App() {
       </div>
     );
   }
-
-  if (isRecoveryMode) return <ResetPasswordPage theme={theme} onThemeToggle={handleThemeToggle} />;
 
   if (!user) return <LoginPage theme={theme} onThemeToggle={handleThemeToggle} />;
 
@@ -538,11 +422,14 @@ export default function App() {
         onToggle={() => setIsSidebarCollapsed(v => !v)}
         theme={theme}
         onThemeToggle={handleThemeToggle}
+        pocketItems={pocket}
+        onOpenPocketItem={setPocketView}
+        onDeletePocketItem={deletePocketItem}
       />
 
-      <main className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
+      <main ref={mainRef} className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
 
-        {/* Top bar — shown when sidebar is collapsed */}
+        {}
         <AnimatePresence>
           {isSidebarCollapsed && (
             <m.div
@@ -595,7 +482,7 @@ export default function App() {
         </AnimatePresence>
         {isSidebarCollapsed && <div className="topbar-spacer" aria-hidden="true" />}
 
-        {/* ── Offline Banner (auto-dismiss 4s) ── */}
+        {}
         <AnimatePresence>
           {showOffline && (
             <m.div
@@ -619,7 +506,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* ── Back Online Toast (auto-dismiss 3.5s) ── */}
+        {}
         <AnimatePresence>
           {showBackOnline && (
             <m.div
@@ -642,7 +529,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Error Banner */}
+        {}
         <AnimatePresence>
           {error && (
             <m.div
@@ -660,56 +547,41 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* ChatWindow tanpa bottom constraint — content scroll di bawah input bar */}
+        {}
         <ChatWindow
           messages={messages}
           isTyping={isTyping}
           isStreaming={isStreaming}
           selectedModel={selectedModel}
-          onSendMessage={handleSendMessage}
-          onRetry={handleRetry}
           userName={(user?.displayName || 'Operator').split(' ')[0]}
           hasHistory={sessionList.length > 0}
-          onOpenFieldNote={(id) => {
-            const msgs = messagesRef.current;
-            const idx = msgs.findIndex(m => m.id === id);
-            if (idx < 0) return;
-            const asst = msgs[idx];
-            const q = idx > 0 && msgs[idx - 1].role === 'user' ? msgs[idx - 1].content : '';
-            setFieldNoteState({ messageId: id, candidate: asst.knowledgeCandidate, question: q, answer: asst.content });
-          }}
+          pocketIds={pocketIds}
+          onTogglePocket={togglePocket}
           agentEvents={agentEvents}
         />
 
-        {/* Input bar absolute floating di bottom — scroll konten ke baliknya */}
-        <div className="input-bar-float">
+        {}
+        <div ref={inputBarRef} className="input-bar-float">
           <MessageInput
             onSendMessage={handleSendMessage}
             disabled={isTyping}
             selectedModel={selectedModel}
             isOffline={!isOnline}
+            isStreaming={isTyping || isStreaming}
+            onStop={stopStreaming}
           />
         </div>
 
       </main>
 
-      {/* ── Catatan Lapangan Modal ── */}
-      <FieldNoteModal
-        isOpen={fieldNoteState !== null}
-        onClose={() => setFieldNoteState(null)}
-        onSaved={() => {
-          const id = fieldNoteState?.messageId;
-          if (id) setMessages(prev => prev.map(m => m.id === id ? { ...m, knowledgeCandidate: undefined } : m));
-        }}
-        model={selectedModel}
-        contributorName={user?.displayName || 'Operator'}
-        candidate={fieldNoteState?.candidate}
-        sourceMessageId={fieldNoteState?.messageId}
-        sourceQuestion={fieldNoteState?.question}
-        sourceAnswer={fieldNoteState?.answer}
+      {}
+      <PocketModal
+        item={pocketView}
+        onClose={() => setPocketView(null)}
+        onDelete={deletePocketItem}
       />
 
-      {/* ── Delete All Confirmation Dialog ── */}
+      {}
       <AnimatePresence>
         {deleteAllConfirm && (
           <m.div
@@ -728,7 +600,7 @@ export default function App() {
               onClick={e => e.stopPropagation()}
             >
               <p className="text-[var(--text-primary)] font-semibold text-[15px] mb-1">Hapus semua riwayat?</p>
-              <p className="text-[var(--text-muted)] text-[13px] mb-5">Seluruh percakapan akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.</p>
+              <p className="text-[var(--text-muted)] text-[13px] mb-5">Seluruh riwayat hilang dari akunmu dan tidak bisa dikembalikan. Data percakapan tetap disimpan Hexindo untuk peningkatan layanan.</p>
               <div className="flex gap-2.5">
                 <button
                   onClick={() => setDeleteAllConfirm(false)}
@@ -748,7 +620,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* ── Delete Confirmation Dialog ── */}
+      {}
       <AnimatePresence>
         {deleteConfirmId && (
           <m.div
@@ -767,7 +639,7 @@ export default function App() {
               onClick={e => e.stopPropagation()}
             >
               <p className="text-[var(--text-primary)] font-semibold text-[15px] mb-1">Hapus percakapan?</p>
-              <p className="text-[var(--text-muted)] text-[13px] mb-5">Tindakan ini tidak bisa dibatalkan.</p>
+              <p className="text-[var(--text-muted)] text-[13px] mb-5">Percakapan hilang dari riwayatmu dan tidak bisa dikembalikan. Datanya tetap disimpan Hexindo untuk peningkatan layanan.</p>
               <div className="flex gap-2.5">
                 <button
                   onClick={() => setDeleteConfirmId(null)}

@@ -6,28 +6,23 @@ export const listKey    = (uid: string) => `dash-session-list-${uid}`;
 const dataKey           = (uid: string, id: string) => `dash-session-${uid}-${id}`;
 const clearedKey        = (uid: string) => `dash-cleared-${uid}`;
 
-// Flag "baru hapus semua" — TTL PENDEK, bukan permanen.
-// Tujuannya HANYA guard race: fetch Supabase yang sedang in-flight saat user klik
-// "Hapus Semua" jangan re-populate sesi yang baru dihapus.
-// JANGAN permanen — kalau permanen, browser yang pernah "Hapus Semua" berhenti sync
-// dari Supabase SELAMANYA → sesi dari browser/device lain tidak pernah muncul (bug sync).
 const CLEARED_TTL_MS = 15_000;
 
 export const isSessionsCleared = (uid: string): boolean => {
   const v = localStorage.getItem(clearedKey(uid));
   if (!v) return false;
   const ts = parseInt(v, 10);
-  if (!Number.isFinite(ts)) return false; // format lama ('1') → anggap stale, biarkan sync jalan
+  if (!Number.isFinite(ts)) return false;
   return Date.now() - ts < CLEARED_TTL_MS;
 };
 
-const MAX_EVICTION_ATTEMPTS = 5; // maksimal hapus 5 sesi lama sebelum give up
+const MAX_EVICTION_ATTEMPTS = 5;
 
 function safeSetItem(key: string, value: string): void {
   for (let attempt = 0; attempt <= MAX_EVICTION_ATTEMPTS; attempt++) {
     try {
       localStorage.setItem(key, value);
-      return; // sukses — keluar
+      return;
     } catch (e) {
       const isQuotaError = e instanceof DOMException &&
         (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED');
@@ -37,14 +32,11 @@ function safeSetItem(key: string, value: string): void {
         return;
       }
 
-      // Hapus sesi paling lama (by updatedAt dari list metadata) untuk buat ruang
-      // UUID key tidak bisa di-sort secara temporal, pakai list sebagai sumber kebenaran.
       let evicted = false;
       for (const lk of Object.keys(localStorage).filter(k => k.startsWith('dash-session-list-'))) {
         try {
           const list: { id: string; updatedAt?: number }[] = JSON.parse(localStorage.getItem(lk) || '[]');
           if (!Array.isArray(list) || list.length === 0) continue;
-          // List tersimpan newest-first → item terakhir adalah yang paling lama
           const oldest = list[list.length - 1];
           if (!oldest?.id) continue;
           const uid = lk.replace('dash-session-list-', '');
@@ -54,7 +46,6 @@ function safeSetItem(key: string, value: string): void {
         } catch { continue; }
       }
       if (!evicted) {
-        // Fallback: hapus key data session pertama yang ditemukan
         const fallback = Object.keys(localStorage)
           .find(k => k.startsWith('dash-session-') && !k.includes('-list-'));
         if (fallback) localStorage.removeItem(fallback);
@@ -66,8 +57,6 @@ function safeSetItem(key: string, value: string): void {
 export function loadSessionList(uid: string): SessionMeta[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(listKey(uid)) || '[]');
-    // Defensive: localStorage bisa di-tamper user/extension. JSON.parse
-    // bisa return non-array (mis. object/string) → caller .filter/.map crash.
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -79,7 +68,6 @@ export function loadSessionData(uid: string, id: string): ChatSession | null {
     const raw = localStorage.getItem(dataKey(uid, id));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    // Validate shape — corrupted localStorage bisa bikin React render crash
     if (!parsed || typeof parsed !== 'object') return null;
     if (typeof parsed.id !== 'string' || typeof parsed.model !== 'string') return null;
     if (!Array.isArray(parsed.messages)) return null;
@@ -90,7 +78,7 @@ export function loadSessionData(uid: string, id: string): ChatSession | null {
 }
 
 export function saveSession(uid: string, id: string, model: UnitModel, messages: Message[], firstMessage: string): SessionMeta[] {
-  localStorage.removeItem(clearedKey(uid)); // batal flag cleared saat ada sesi baru
+  localStorage.removeItem(clearedKey(uid));
   const sessionData: ChatSession = { id, model, messages };
   safeSetItem(dataKey(uid, id), JSON.stringify(sessionData));
 
@@ -116,9 +104,77 @@ export function deleteSessionData(uid: string, id: string): SessionMeta[] {
   return updated;
 }
 
+export interface PocketItem {
+  id: string;
+  model: string;
+  question: string;
+  answer: string;
+  savedAt: number;
+}
+
+const MAX_POCKET_ITEMS = 30;
+const pocketKey = (uid: string) => `dash-pocket-${uid}`;
+
+export function loadPocket(uid: string): PocketItem[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(pocketKey(uid)) || '[]');
+    return Array.isArray(parsed) ? parsed.filter(p => p && typeof p.id === 'string' && typeof p.answer === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePocketItem(uid: string, item: PocketItem): PocketItem[] {
+  const list = loadPocket(uid).filter(p => p.id !== item.id);
+  const updated = [item, ...list].slice(0, MAX_POCKET_ITEMS);
+  safeSetItem(pocketKey(uid), JSON.stringify(updated));
+  return updated;
+}
+
+export function removePocketItem(uid: string, id: string): PocketItem[] {
+  const updated = loadPocket(uid).filter(p => p.id !== id);
+  safeSetItem(pocketKey(uid), JSON.stringify(updated));
+  return updated;
+}
+
+export function replacePocket(uid: string, items: PocketItem[]): void {
+  safeSetItem(pocketKey(uid), JSON.stringify(items.slice(0, MAX_POCKET_ITEMS)));
+}
+
+const tombKey = (uid: string) => `dash-pocket-del-${uid}`;
+const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function loadPocketTombstones(uid: string): Record<string, number> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(tombKey(uid)) || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const cutoff = Date.now() - TOMBSTONE_TTL_MS;
+    const fresh: Record<string, number> = {};
+    for (const [id, ts] of Object.entries(parsed)) {
+      if (typeof ts === 'number' && ts > cutoff) fresh[id] = ts;
+    }
+    return fresh;
+  } catch {
+    return {};
+  }
+}
+
+export function addPocketTombstone(uid: string, id: string): void {
+  const t = loadPocketTombstones(uid);
+  t[id] = Date.now();
+  safeSetItem(tombKey(uid), JSON.stringify(t));
+}
+
+export function clearPocketTombstone(uid: string, id: string): void {
+  const t = loadPocketTombstones(uid);
+  if (!(id in t)) return;
+  delete t[id];
+  safeSetItem(tombKey(uid), JSON.stringify(t));
+}
+
 export function deleteAllSessionData(uid: string, setFlag = true): void {
   const list = loadSessionList(uid);
   list.forEach(s => localStorage.removeItem(dataKey(uid, s.id)));
   localStorage.removeItem(listKey(uid));
-  if (setFlag) localStorage.setItem(clearedKey(uid), String(Date.now())); // timestamp — flag auto-stale setelah CLEARED_TTL_MS
+  if (setFlag) localStorage.setItem(clearedKey(uid), String(Date.now()));
 }
