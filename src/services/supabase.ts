@@ -4,7 +4,6 @@ import { Message, UnitModel } from '../types';
 const supabaseUrl     = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-// Off: an old recovery link would become a passwordless login.
 export const supabase = (supabaseUrl && supabaseAnonKey)
   ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: false } })
   : null;
@@ -89,21 +88,24 @@ export async function fetchSessionData(sessionId: string, userId: string): Promi
   };
 }
 
-// Soft delete: rows stay in Supabase for analysis, hidden from the technician.
-export async function deleteChatSession(id: string, userId: string): Promise<void> {
-  if (!supabase) return;
+export async function deleteChatSession(id: string, userId: string): Promise<boolean> {
+  if (!supabase) return false;
   const { error } = await supabase.from('chat_sessions')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id).eq('user_id', userId);
   if (error) console.error('Failed to delete chat session from Supabase:', error.message);
+  return !error;
 }
 
-export async function deleteAllChatSessions(userId: string): Promise<void> {
-  if (!supabase) return;
+// Only rows last touched before `before`, so a retry never deletes chats made after the clear.
+export async function deleteAllChatSessions(userId: string, before: number): Promise<boolean> {
+  if (!supabase) return false;
   const { error } = await supabase.from('chat_sessions')
     .update({ deleted_at: new Date().toISOString() })
-    .eq('user_id', userId).is('deleted_at', null);
+    .eq('user_id', userId).is('deleted_at', null)
+    .lte('updated_at', new Date(before).toISOString());
   if (error) console.error('Failed to delete all chat sessions from Supabase:', error.message);
+  return !error;
 }
 
 interface RemoteBookmark { message_id: string; model: string; question: string; answer: string; saved_at: string }
@@ -122,13 +124,14 @@ export async function fetchBookmarksRemote(userId: string): Promise<RemoteBookma
 export async function upsertBookmarkRemote(
   userId: string,
   b: { id: string; model: string; question: string; answer: string; savedAt: number },
-): Promise<void> {
-  if (!supabase) return;
+): Promise<boolean> {
+  if (!supabase) return false;
   const { error } = await supabase.from('bookmarks').upsert({
     user_id: userId, message_id: b.id, model: b.model, question: b.question,
     answer: b.answer, saved_at: new Date(b.savedAt).toISOString(),
   }, { onConflict: 'user_id,message_id' });
   if (error) console.warn('[bookmark] simpan remote gagal (offline?):', error.message);
+  return !error;
 }
 
 export async function deleteBookmarkRemote(userId: string, messageId: string): Promise<void> {
@@ -173,70 +176,12 @@ export async function fetchDocumentCatalog(): Promise<CatalogEntry[]> {
   if (_catalogCache && Date.now() < _catalogCache.expiresAt && _catalogCache.data.length > 0) {
     return _catalogCache.data;
   }
-
-  const PAGE_SIZE = 1000;
-  const INITIAL_BATCH = 4;
-  const MAX_SAFETY = 20;
-
-  type Row = { metadata: { Model?: string; Kategori?: string } };
-
-  const fetchPage = async (pageIdx: number): Promise<Row[]> => {
-    const result = await supabase!
-      .from('documents')
-      .select('metadata')
-      .order('id', { ascending: true })
-      .range(pageIdx * PAGE_SIZE, (pageIdx + 1) * PAGE_SIZE - 1);
-    return Array.isArray(result.data) ? (result.data as Row[]) : [];
-  };
-
-  const initialSettled = await Promise.allSettled(
-    Array.from({ length: INITIAL_BATCH }, (_, i) => fetchPage(i))
-  );
-  const allRows: Row[] = [];
-  let lastPageFull = true;
-  for (const r of initialSettled) {
-    if (r.status === 'fulfilled') {
-      allRows.push(...r.value);
-      if (r.value.length < PAGE_SIZE) lastPageFull = false;
-    } else {
-      console.error('Catalog page fetch error:', r.reason);
-      lastPageFull = false;
-    }
+  const { data, error } = await supabase.rpc('document_catalog');
+  if (error || !Array.isArray(data)) {
+    console.error('Catalog fetch error:', error?.message);
+    return [];
   }
-
-  let nextPage = INITIAL_BATCH;
-  while (lastPageFull && nextPage < MAX_SAFETY) {
-    try {
-      const rows = await fetchPage(nextPage);
-      if (rows.length === 0) break;
-      allRows.push(...rows);
-      if (rows.length < PAGE_SIZE) break;
-      nextPage++;
-    } catch (err) {
-      console.error('Catalog pagination error at page', nextPage, err);
-      break;
-    }
-  }
-
-  if (nextPage >= MAX_SAFETY) {
-    console.warn('[fetchDocumentCatalog] hit safety cap', MAX_SAFETY, 'pages — DB may need pagination upgrade');
-  }
-
-  if (allRows.length === 0) return [];
-
-  const counts = new Map<string, number>();
-  for (const row of allRows) {
-    const model = row.metadata?.Model;
-    const kategori = row.metadata?.Kategori;
-    if (!model || !kategori) continue;
-    const key = `${model}||${kategori}`;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-
-  const result = Array.from(counts.entries()).map(([key, count]) => {
-    const [model, kategori] = key.split('||');
-    return { model, kategori, count };
-  });
+  const result = (data as CatalogEntry[]).filter(r => r.model && r.kategori);
   _catalogCache = { data: result, expiresAt: Date.now() + CATALOG_CACHE_TTL_MS };
   return result;
 }

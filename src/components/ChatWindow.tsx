@@ -1,13 +1,16 @@
 
-import { useEffect, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
+import type { Components } from 'react-markdown';
 import { Message, UnitModel } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { Copy, ThumbsUp, ThumbsDown, Check, Search, Sparkles, Loader2, ChevronDown, Maximize2, X, Plus, Minus, Bookmark, BookmarkCheck } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, Check, Search, Sparkles, Loader2, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Camera, MessageCircleMore } from 'lucide-react';
+import { useToast } from './Toast';
 import type { ReactNode } from 'react';
 import { getGreeting } from '../lib/greeting';
 import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
-import type { AgentEvent } from '../services/ai';
+import type { AgentEvent } from '../types';
+import { tidyStreamingTail } from '../lib/streamPacer';
 
 const Markdown = lazy(() => import('./Markdown'));
 
@@ -23,24 +26,172 @@ export function stripLatex(text: string): string {
     .replace(/\{?(mm|cm|m)\}?\^([23])\b/g, (_, u: string, d: string) => u + (d === '2' ? '²' : '³'));
 }
 
+const CUT_NOTE_RE = /\n\n> ⚠️ Jawaban ter(?:putus|henti)[^\n]*/;
+const PN_CODE_RE = /^[A-Z0-9][A-Z0-9./-]{4,}$/i;
+
+function partNoColumn(children: ReactNode): number {
+  const cells: string[] = [];
+  const text = (n: unknown, d = 0): string => {
+    if (d > 8) return '';
+    if (typeof n === 'string') return n;
+    if (Array.isArray(n)) return n.map(c => text(c, d + 1)).join('');
+    if (n && typeof n === 'object' && 'props' in n) return text((n as { props: { children?: unknown } }).props.children, d + 1);
+    return '';
+  };
+  const walk = (n: unknown, d = 0): void => {
+    if (cells.length >= 12 || d > 8) return;
+    if (Array.isArray(n)) { n.forEach(c => walk(c, d + 1)); return; }
+    if (!n || typeof n !== 'object' || !('props' in n)) return;
+    const el = n as { type?: unknown; props: { children?: unknown } };
+    if (el.type === 'th') { cells.push(text(el.props.children).trim()); return; }
+    if (el.type === 'tbody') return;
+    walk(el.props.children, d + 1);
+  };
+  walk(children);
+  if (cells.length < 3) return 0;
+  const idx = cells.findIndex(c => /\b(part\s*(no|number)|pn|nomor\s*part)\b/i.test(c));
+  return idx < 0 ? 0 : idx + 1;
+}
+
+function stickyClass(children: ReactNode): string | undefined {
+  const c = partNoColumn(children);
+  return c ? `sticky-pn sticky-col-${c}` : undefined;
+}
+
+const NOTE_RE = /^[\s*>|-]*((?:periode|masa berlaku|berlaku)[^\n|]{0,110}|[^\n|]{0,60}(?:belum termasuk|exclude|excl\.?)\s*ppn[^\n|]{0,40})$/gim;
+
+function tableNotes(content: string): string[] {
+  const seen = new Set<string>();
+  for (const m of content.matchAll(NOTE_RE)) {
+    const line = m[1].replace(/[*`]/g, '').replace(/\s+/g, ' ').trim().replace(/[.;,]$/, '');
+    if (line.length > 8) seen.add(line);
+    if (seen.size >= 3) break;
+  }
+  return [...seen];
+}
+
+const TableSaveCtx = createContext<((table: HTMLTableElement) => void) | undefined>(undefined);
+
+function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: string }) {
+  const onSave = useContext(TableSaveCtx);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  return (
+    <div className="table-wrap-outer">
+      <div
+        ref={wrapRef}
+        className="markdown-table-wrap"
+        onScroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollLeft > 2)}
+      >
+        <table className={sticky}>{children}</table>
+      </div>
+      {onSave && (
+        <div className="table-tools">
+          <button
+            className="table-expand-btn"
+            onClick={() => {
+              const el = wrapRef.current?.querySelector('table');
+              if (el) onSave(el as HTMLTableElement);
+            }}
+            aria-label="Simpan tabel jadi gambar"
+            title="Simpan gambar"
+          >
+            <ImageDown size={13} />
+            <span>Simpan gambar</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The model sometimes wraps its "(Manual — Section)" citation in backticks; as nowrap code it widens the whole chat.
+const CITE_RE = /\b(manual|catalog|katalog|bulletin|brosur|diagram|principle)\b[^()`]*[—–-]/i;
+const LONG_CODE = 28;
+
+function CodeSpan({ children }: { children?: ReactNode }) {
+  const toast = useToast();
+  const text = typeof children === 'string' ? children : Array.isArray(children) ? children.join('') : String(children ?? '');
+  const t = text.trim();
+  if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <span className="md-cite">{t}</span>;
+  const copyable = PN_CODE_RE.test(t) && /\d/.test(text);
+  if (!copyable) return <code className={t.length > LONG_CODE ? 'code-long' : undefined}>{children}</code>;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text.trim()); toast('Disalin: ' + text.trim()); try { navigator.vibrate?.(6); } catch { } } catch { }
+  };
+  return (
+    <code className="code-copy" onClick={copy} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copy(); } }}
+      role="button" tabIndex={0} title="Ketuk untuk salin">{children}</code>
+  );
+}
+
+function StrongText({ children }: { children?: ReactNode }) {
+  const text = typeof children === 'string'
+    ? children
+    : Array.isArray(children)
+      ? children.map(c => (typeof c === 'string' ? c : '')).join('')
+      : String(children ?? '');
+  const words = text.split(/\s+/);
+  const isPartLike = (
+    words.length <= 2
+    && /\d/.test(words[0])
+    && /^[A-Z0-9][A-Za-z0-9.,:;/-]*$/.test(words[0])
+    && (words.length === 1
+        || (/^[A-Za-z°]+$/.test(words[1]) && words[1].length <= 5))
+    && text.length <= 30
+  );
+  return isPartLike ? <code>{text}</code> : <strong>{children}</strong>;
+}
+
+// Module-level so component types never change: a new table type per chunk would rebuild the table DOM.
+type HNode = { type: string; value?: string; children?: HNode[] };
+const nodeText = (n?: HNode): string => (n ? (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(nodeText).join('')) : '');
+const NUM_CELL_RE = /^(rp\s?)?[\d.,±~–-]+\s?(%|[a-zµ°·/³²⁻¹]{1,8})?$/i;
+const SOURCE_RE = /^\([^()]*(manual|catalog|katalog|bulletin|news|brosur|promo|diagram|principle)[^()]*\)\.?$/i;
+
+export const MD_COMPONENTS: Components = {
+  p: ({ node, children }) => <p className={SOURCE_RE.test(nodeText(node as HNode).trim()) ? 'md-source' : undefined}>{children}</p>,
+  td: ({ node, children, ...rest }) => <td {...rest} className={NUM_CELL_RE.test(nodeText(node as HNode).trim()) ? 'md-num' : undefined}>{children}</td>,
+  table: ({ children }) => <TableBlock sticky={stickyClass(children)}>{children}</TableBlock>,
+  code: ({ children }) => <CodeSpan>{children}</CodeSpan>,
+  strong: ({ children }) => <StrongText>{children}</StrongText>,
+};
+
+function SessionSkeleton() {
+  return (
+    <div className="chat-messages-list" aria-busy="true">
+      <div className="msg-user"><div className="skeleton skeleton-user" /></div>
+      <div className="skeleton-ai">
+        <div className="skeleton" style={{ width: '92%' }} />
+        <div className="skeleton" style={{ width: '78%' }} />
+        <div className="skeleton" style={{ width: '85%' }} />
+        <div className="skeleton" style={{ width: '40%' }} />
+      </div>
+      <div className="msg-user"><div className="skeleton skeleton-user" style={{ width: 120 }} /></div>
+      <div className="skeleton-ai">
+        <div className="skeleton" style={{ width: '88%' }} />
+        <div className="skeleton" style={{ width: '60%' }} />
+      </div>
+    </div>
+  );
+}
+
 interface ChatWindowProps {
   messages: Message[];
   isTyping: boolean;
   isStreaming: boolean;
   selectedModel: UnitModel;
   userName?: string;
-  hasHistory?: boolean;
   agentEvents?: AgentEvent[];
   pocketIds?: Set<string>;
   onTogglePocket?: (messageId: string) => void;
+  onResend?: (text: string) => void;
+  loadingSession?: boolean;
 }
 
 const TOOL_LABELS: Record<string, string> = {
   search_technical_manual: 'Technical Manual',
   search_parts_catalog:    'Parts Catalog',
   search_engine_manual:    'Engine Manual',
-  search_circuit_diagram:  'Hydraulic Circuit',
-  decompose_query:         'memecah query',
 };
 
 function eventLabel(e: AgentEvent): { icon: 'search' | 'check' | 'spark'; text: string } | null {
@@ -48,7 +199,7 @@ function eventLabel(e: AgentEvent): { icon: 'search' | 'check' | 'spark'; text: 
   if (e.type === 'tool_call') {
     const tool = e.tool ?? '';
     const friendly = TOOL_LABELS[tool] ?? tool;
-    return { icon: 'search', text: tool === 'decompose_query' ? `Memecah query…` : `Mencari di ${friendly}…` };
+    return { icon: 'search', text: `Mencari di ${friendly}…` };
   }
   if (e.type === 'tool_result') {
     const tool = e.tool ?? '';
@@ -97,8 +248,6 @@ const AgentThinkingIndicator = memo(function AgentThinkingIndicator({
           transition={{ duration: 0.15 }}
           className="agent-thinking-item"
           style={{
-            fontFamily: 'var(--font-serif)',
-            fontStyle: 'italic',
             fontSize: '13px',
             color: 'var(--text-muted)',
             display: 'flex',
@@ -112,7 +261,6 @@ const AgentThinkingIndicator = memo(function AgentThinkingIndicator({
           {view.icon === 'spark'   && <Sparkles size={12} className="text-[var(--accent-main)]" />}
           {view.icon === 'compose' && <Loader2 size={12} className="animate-spin text-[var(--accent-main)]" />}
           <span>{view.text}</span>
-          {}
           {view.icon !== 'check' && (
             <span className="typing-dots-inline">
               {[0, 1, 2].map(i => (
@@ -131,34 +279,26 @@ const AgentThinkingIndicator = memo(function AgentThinkingIndicator({
   );
 });
 
-const CopyButton = memo(function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const handleCopy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-  return (
-    <button onClick={handleCopy} className="action-btn" title="Copy">
-      {copied
-        ? <Check size={14} style={{ color: 'var(--status-success)' }} />
-        : <Copy size={14} />
-      }
-    </button>
-  );
-});
-
 const MessageItem = memo(function MessageItem({
-  message, feedback, onFeedback, isStreaming = false, onExpandTable, inPocket = false, onTogglePocket,
+  message, feedback, onFeedback, isStreaming = false, onSaveTable, inPocket = false, onTogglePocket, resendText, onResend,
 }: {
   message: Message;
   feedback: 'up' | 'down' | null;
   onFeedback: (id: string, type: 'up' | 'down') => void;
   isStreaming?: boolean;
-  onExpandTable?: (table: ReactNode) => void;
+  onSaveTable?: (table: HTMLTableElement, notes: string[]) => void;
   inPocket?: boolean;
   onTogglePocket?: (messageId: string) => void;
+  resendText?: string;
+  onResend?: (text: string) => void;
 }) {
+  const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
+  const contentRef = useRef(message.content);
+  useEffect(() => { contentRef.current = message.content; });
+  const saveTable = useCallback(
+    (el: HTMLTableElement) => onSaveTable?.(el, tableNotes(contentRef.current)),
+    [onSaveTable],
+  );
 
   if (message.role === 'user') {
     return (
@@ -168,7 +308,7 @@ const MessageItem = memo(function MessageItem({
             {message.attachments && message.attachments.length > 0 && (
               <div className="flex flex-wrap gap-2 justify-end">
                 {message.attachments.map((url, i) => (
-                  <img key={i} src={url} alt="Attachment"
+                  <img key={i} src={url} alt="Foto terlampir" decoding="async"
                     className="max-w-[220px] max-h-[280px] object-contain rounded-xl" />
                 ))}
               </div>
@@ -190,63 +330,36 @@ const MessageItem = memo(function MessageItem({
         <div className="ai-msg-wrap">
           <div className="markdown-body">
             <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
-              <Markdown
-                components={{
-                  table: ({ children }) => (
-                    <div className="table-wrap-outer">
-                      <div className="markdown-table-wrap"><table>{children}</table></div>
-                      {onExpandTable && !isStreaming && (
-                        <button
-                          className="table-expand-btn"
-                          onClick={() => onExpandTable(<table>{children}</table>)}
-                          aria-label="Buka tabel layar penuh"
-                          title="Layar penuh"
-                        >
-                          <Maximize2 size={13} />
-                        </button>
-                      )}
-                    </div>
-                  ),
-                  strong: ({ children }) => {
-                    const text = typeof children === 'string'
-                      ? children
-                      : Array.isArray(children)
-                        ? children.map(c => (typeof c === 'string' ? c : '')).join('')
-                        : String(children ?? '');
-                    const words = text.split(/\s+/);
-                    const isPartLike = (
-                      words.length <= 2
-                      && /\d/.test(words[0])
-                      && /^[A-Z0-9][A-Za-z0-9.,:;/-]*$/.test(words[0])
-                      && (words.length === 1
-                          || (/^[A-Za-z°]+$/.test(words[1]) && words[1].length <= 5))
-                      && text.length <= 30
-                    );
-                    return isPartLike
-                      ? <code>{text}</code>
-                      : <strong>{children}</strong>;
-                  },
-                }}
-              >{stripLatex(message.content)}</Markdown>
+              <TableSaveCtx.Provider value={!isStreaming && onSaveTable ? saveTable : undefined}>
+                <Markdown components={MD_COMPONENTS}>
+                  {stripLatex(isStreaming ? tidyStreamingTail(message.content) : message.content)}
+                </Markdown>
+              </TableSaveCtx.Provider>
             </Suspense>
             {isStreaming && <span className="typewriter-cursor" aria-hidden="true" />}
           </div>
 
+          {isCut && !isStreaming && onResend && resendText && (
+            <button className="resend-btn" onClick={() => onResend(resendText)}>
+              <RotateCcw size={14} />
+              <span>Kirim ulang pertanyaan</span>
+            </button>
+          )}
+
           <div className="ai-actions">
-            <CopyButton text={message.content} />
-            <button className="action-btn" title="Respons bagus"
+            <button className="action-btn" title="Respons bagus" aria-label="Respons bagus" aria-pressed={feedback === 'up'}
               onClick={() => onFeedback(message.id, 'up')}>
               <ThumbsUp size={14}
                 style={feedback === 'up' ? { fill: 'currentColor', color: 'var(--status-success)' } : {}} />
             </button>
-            <button className="action-btn" title="Respons kurang tepat"
+            <button className="action-btn" title="Respons kurang tepat" aria-label="Respons kurang tepat" aria-pressed={feedback === 'down'}
               onClick={() => onFeedback(message.id, 'down')}>
               <ThumbsDown size={14}
                 style={feedback === 'down' ? { fill: 'currentColor', color: 'var(--status-danger)' } : {}} />
             </button>
-            {}
             {onTogglePocket && !isStreaming && (
               <button className="action-btn" title={inPocket ? 'Hapus dari Bookmark' : 'Simpan ke Bookmark (bisa dibaca offline)'}
+                aria-label={inPocket ? 'Hapus dari Bookmark' : 'Simpan ke Bookmark'} aria-pressed={inPocket}
                 onClick={() => onTogglePocket(message.id)}>
                 {inPocket
                   ? <BookmarkCheck size={14} style={{ color: 'var(--accent-main)' }} />
@@ -261,41 +374,69 @@ const MessageItem = memo(function MessageItem({
 });
 
 export function ChatWindow({
-  messages, isTyping, isStreaming, selectedModel, userName, hasHistory = false, agentEvents = [], pocketIds, onTogglePocket,
+  messages, isTyping, isStreaming, selectedModel, userName, agentEvents = [], pocketIds, onTogglePocket, onResend, loadingSession = false,
 }: ChatWindowProps) {
   const { user } = useAuth();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [feedback, setFeedback] = useState<Record<string, 'up' | 'down' | null>>({});
   const [showScrollBtn, setShowScrollBtn] = useState(false);
-  const [expandedTable, setExpandedTable] = useState<ReactNode | null>(null);
-  const [tableFont, setTableFont] = useState(15);
-  const openTable = useCallback((table: ReactNode) => { setTableFont(15); setExpandedTable(table); }, []);
-  const closeTable = useCallback(() => setExpandedTable(null), []);
+  const toast = useToast();
+  const [savedImage, setSavedImage] = useState<{ url: string; name: string; blob: Blob } | null>(null);
+  const closeImage = useCallback(() => {
+    setSavedImage(prev => { if (prev) URL.revokeObjectURL(prev.url); return null; });
+  }, []);
+  const saveTableImage = useCallback(async (table: HTMLTableElement, notes: string[]) => {
+    try {
+      const img = await import('../lib/tableImage');
+      const blob = await img.renderTablePng(table, { unit: selectedModel, notes });
+      const name = img.tableImageName(selectedModel);
+      if (img.isIosLike()) {
+        setSavedImage(prev => {
+          if (prev) URL.revokeObjectURL(prev.url);
+          return { url: URL.createObjectURL(blob), name, blob };
+        });
+      } else {
+        img.downloadBlob(blob, name);
+        toast('Gambar tabel tersimpan');
+      }
+    } catch {
+      toast('Gagal membuat gambar tabel');
+    }
+  }, [selectedModel, toast]);
 
-  useEffect(() => {
-    if (!expandedTable) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setExpandedTable(null); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [expandedTable]);
+  const shareSavedImage = useCallback(async () => {
+    if (!savedImage) return;
+    const img = await import('../lib/tableImage');
+    const res = await img.shareImage(savedImage.blob, savedImage.name);
+    if (res === 'shared') closeImage();
+    else if (res === 'unsupported') {
+      img.downloadBlob(savedImage.blob, savedImage.name);
+      toast('Gambar diunduh ke Files');
+    }
+  }, [savedImage, closeImage, toast]);
   const pinnedRef = useRef(true);
   const prevLenRef = useRef(0);
+  const firstIdRef = useRef<string | undefined>(undefined);
 
-  const handleFeedback = (id: string, type: 'up' | 'down') => {
-    setFeedback(prev => {
-      const next = prev[id] === type ? null : type;
-      if (next && user) {
-        const idx = messages.findIndex(m => m.id === id);
-        const answer = idx >= 0 ? (messages[idx]?.content ?? '') : '';
-        let question = '';
-        for (let i = idx - 1; i >= 0; i--) {
-          if (messages[i].role === 'user') { question = messages[i].content; break; }
-        }
-        saveFeedback({ userId: user.uid, messageId: id, rating: next, question, answer, model: selectedModel }).catch(() => {});
-      }
-      return { ...prev, [id]: next };
-    });
-  };
+  // Latest values behind stable callbacks: new function props would defeat MessageItem's memo on every chunk.
+  const latest = useRef({ feedback, messages, user, selectedModel, onTogglePocket, onResend });
+  useEffect(() => { latest.current = { feedback, messages, user, selectedModel, onTogglePocket, onResend }; });
+
+  const handleFeedback = useCallback((id: string, type: 'up' | 'down') => {
+    const { feedback, messages, user, selectedModel } = latest.current;
+    const next = feedback[id] === type ? null : type;
+    setFeedback(prev => ({ ...prev, [id]: next }));
+    if (!next || !user) return;
+    const idx = messages.findIndex(m => m.id === id);
+    const answer = idx >= 0 ? (messages[idx]?.content ?? '') : '';
+    let question = '';
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') { question = messages[i].content; break; }
+    }
+    saveFeedback({ userId: user.uid, messageId: id, rating: next, question, answer, model: selectedModel }).catch(() => {});
+  }, []);
+  const togglePocket = useCallback((id: string) => latest.current.onTogglePocket?.(id), []);
+  const resend = useCallback((text: string) => latest.current.onResend?.(text), []);
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -310,6 +451,10 @@ export function ChatWindow({
     if (!el) return;
     const lengthGrew = messages.length > prevLenRef.current;
     prevLenRef.current = messages.length;
+    if (messages[0]?.id !== firstIdRef.current) {
+      firstIdRef.current = messages[0]?.id;
+      pinnedRef.current = true;
+    }
     if (lengthGrew && messages[messages.length - 1]?.role === 'user') pinnedRef.current = true;
 
     if (pinnedRef.current) {
@@ -319,12 +464,23 @@ export function ChatWindow({
     }
   }, [messages, isTyping]);
 
-  const isWelcome = messages.length === 0 && !isTyping;
+  const hasMessages = messages.length > 0;
+  useEffect(() => {
+    const el = scrollRef.current;
+    const list = el?.querySelector('.chat-messages-list');
+    if (!el || !list) return;
+    // Markdown loads lazily and grows the list after render; keep an opened chat on its latest answer.
+    const ro = new ResizeObserver(() => { if (pinnedRef.current) el.scrollTop = el.scrollHeight; });
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [hasMessages]);
+
+  const isWelcome = messages.length === 0 && !isTyping && !loadingSession;
 
   return (
     <div
       className={`flex-1 bg-[var(--bg-app)] transition-colors duration-300 ${
-        isWelcome ? 'flex flex-col overflow-hidden' : 'overflow-y-auto scrollbar-hide'
+        isWelcome ? 'flex flex-col overflow-hidden' : 'overflow-y-auto overflow-x-hidden scrollbar-hide'
       }`}
       ref={scrollRef}
       onScroll={handleScroll}
@@ -338,68 +494,48 @@ export function ChatWindow({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3 }}
             className="welcome-screen"
-            style={{}}
           >
-            <div style={{ width: '100%', maxWidth: '440px', display: 'flex', flexDirection: 'column', gap: '26px' }}>
-
-              {}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '9px', textAlign: 'center' }}>
+            <div className="welcome-inner">
+              <div className="welcome-stack">
                 <m.h1
                   className="welcome-greeting"
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.4, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
-                  style={{
-                    fontFamily: '"DM Serif Display", var(--font-serif)',
-                    fontSize: 'clamp(23px, 5.4vw, 29px)',
-                    fontWeight: 400,
-                    letterSpacing: '-0.01em',
-                    lineHeight: 1.16,
-                    color: 'var(--text-primary)',
-                  }}
                 >
-                  {getGreeting({ name: userName || 'Operator' })}
+                  <span>{getGreeting({ name: userName || 'Operator' })}</span>
+                  <span className="welcome-badge" aria-hidden="true"><MessageCircleMore className="welcome-badge-icon" strokeWidth={2} /></span>
                 </m.h1>
                 <m.div
                   className="welcome-subtitle"
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, delay: 0.12 }}
-                  style={{
-                    fontSize: '13.5px',
-                    color: 'var(--text-muted)',
-                    letterSpacing: '-0.003em',
-                    lineHeight: 1.6,
-                    maxWidth: '380px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '9px',
-                  }}
                 >
-                  {hasHistory ? (
-                    <>
-                      <span>Mau lanjut obrolan sebelumnya, atau ada yang baru di unit <strong style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{selectedModel}</strong>?</span>
-                      <span>Ketik aja langsung di bawah — fault code, part number, atau spec teknis.</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Ada yang mau dicek di unit <strong style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{selectedModel}</strong>?</span>
-                      <span>Ketik aja langsung di bawah — fault code, part number, atau spec teknis.</span>
-                    </>
-                  )}
+                  Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>, atau kirim{' '}
+                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('hta:pick-photo'))}>
+                    <Camera size={13} strokeWidth={2.2} /> Foto monitor
+                  </button>
                 </m.div>
               </div>
+
 
             </div>
           </m.div>
         )}
       </AnimatePresence>
 
+      {loadingSession && messages.length === 0 && <SessionSkeleton />}
+
       {messages.length > 0 && (
         <div className="chat-messages-list">
           {messages.map((message, idx) => {
             const isLast = idx === messages.length - 1;
             const showCursor = isStreaming && isLast && message.role === 'assistant';
+            let prevUser = '';
+            if (message.role === 'assistant') {
+              for (let i = idx - 1; i >= 0; i--) if (messages[i].role === 'user') { prevUser = messages[i].content; break; }
+            }
             return (
               <MessageItem
                 key={message.id}
@@ -407,16 +543,16 @@ export function ChatWindow({
                 feedback={feedback[message.id] ?? null}
                 onFeedback={handleFeedback}
                 isStreaming={showCursor}
-                onExpandTable={openTable}
+                onSaveTable={saveTableImage}
                 inPocket={pocketIds?.has(message.id) ?? false}
-                onTogglePocket={onTogglePocket}
+                onTogglePocket={onTogglePocket ? togglePocket : undefined}
+                resendText={isLast ? prevUser : undefined}
+                onResend={onResend ? resend : undefined}
               />
             );
           })}
-          {}
           {isTyping && agentEvents.length > 0 && <AgentThinkingIndicator events={agentEvents} />}
 
-          {}
           <AnimatePresence>
             {isTyping && agentEvents.length === 0 && (
               <m.div
@@ -440,38 +576,33 @@ export function ChatWindow({
         </div>
       )}
 
-      {}
       <AnimatePresence>
-        {expandedTable && (
+        {savedImage && (
           <m.div
-            key="table-modal"
+            key="table-image"
             className="table-modal"
             role="dialog"
             aria-modal="true"
-            aria-label="Tabel layar penuh"
+            aria-label="Gambar tabel"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
           >
             <div className="table-modal-bar">
-              <span className="table-modal-title">Tabel</span>
+              <span className="table-modal-title">Gambar tabel</span>
               <div className="table-modal-actions">
-                <button className="table-modal-btn" onClick={() => setTableFont(f => Math.max(12, f - 1.5))} aria-label="Perkecil teks">
-                  <Minus size={16} />
-                </button>
-                <button className="table-modal-btn" onClick={() => setTableFont(f => Math.min(21, f + 1.5))} aria-label="Perbesar teks">
-                  <Plus size={16} />
-                </button>
-                <button className="table-modal-btn" onClick={closeTable} aria-label="Tutup">
+                <button className="table-modal-btn" onClick={closeImage} aria-label="Tutup">
                   <X size={17} />
                 </button>
               </div>
             </div>
-            <div className="table-modal-scroll">
-              <div className="markdown-body table-modal-body" style={{ fontSize: `${tableFont}px` }}>
-                {expandedTable}
-              </div>
+            <div className="table-image-body">
+              <img src={savedImage.url} alt="Tabel harga" className="table-image-preview" />
+              <button className="table-image-save" onClick={shareSavedImage}>
+                <ImageDown size={16} />
+                <span>Simpan / kirim gambar</span>
+              </button>
             </div>
           </m.div>
         )}

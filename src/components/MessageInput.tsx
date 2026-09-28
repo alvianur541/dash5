@@ -1,10 +1,10 @@
 
-import { useState, useRef, useLayoutEffect } from 'react';
-import { ArrowUp, Paperclip, Mic, MicOff, Loader2, WifiOff, Square } from 'lucide-react';
+import { useState, useRef, useLayoutEffect, useEffect } from 'react';
+import { ArrowUp, Camera, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { cn } from '../lib/utils';
 import { UnitModel } from '../types';
-import { getAuthToken } from '../services/supabase';
+import { authHeaders, PROXY_URL } from '../services/ai';
 
 interface MessageInputProps {
   onSendMessage: (content: string, attachments?: File[]) => void;
@@ -31,17 +31,14 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 const TRANSCRIBE_TIMEOUT_MS = 15_000;
+const RECORD_MAX_SEC = 60;
 
 async function transcribeWithProxy(base64Audio: string, mimeType: string): Promise<string> {
-  const proxyUrl = import.meta.env.VITE_VERTEX_PROXY_URL ?? '';
-  const token    = await getAuthToken();
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
   const ctrl  = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TRANSCRIBE_TIMEOUT_MS);
   try {
-    const res = await fetch(`${proxyUrl}/v1/transcribe`, {
-      method: 'POST', headers,
+    const res = await fetch(`${PROXY_URL}/v1/transcribe`, {
+      method: 'POST', headers: await authHeaders(),
       body: JSON.stringify({ audio: base64Audio, mimeType }),
       signal: ctrl.signal,
     });
@@ -95,11 +92,34 @@ export function MessageInput({
   const [input, setInput] = useState('');
   const [recordingState, setRecordingState] = useState<RecordingState>('idle');
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
-
+  const [recordSec, setRecordSec] = useState(0);
+  const [pendingImage, setPendingImage] = useState<{ file: File; url: string } | null>(null);
+  const pendingRef = useRef<{ file: File; url: string } | null>(null);
+  pendingRef.current = pendingImage;
+  const streamingRef = useRef(isStreaming);
+  streamingRef.current = isStreaming;
   const fileInputRef     = useRef<HTMLInputElement>(null);
   const textareaRef      = useRef<HTMLTextAreaElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef        = useRef<Blob[]>([]);
+
+  useEffect(() => () => { if (pendingImage) URL.revokeObjectURL(pendingImage.url); }, [pendingImage]);
+
+  useEffect(() => {
+    const pick = () => { if (!disabled) fileInputRef.current?.click(); };
+    window.addEventListener('hta:pick-photo', pick);
+    return () => window.removeEventListener('hta:pick-photo', pick);
+  }, [disabled]);
+
+  useEffect(() => {
+    if (recordingState !== 'recording') { setRecordSec(0); return; }
+    const t = setInterval(() => setRecordSec(s => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [recordingState]);
+
+  useEffect(() => {
+    if (recordingState === 'recording' && recordSec >= RECORD_MAX_SEC) mediaRecorderRef.current?.stop();
+  }, [recordSec, recordingState]);
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -115,54 +135,41 @@ export function MessageInput({
 
   const buzz = () => { try { navigator.vibrate?.(8); } catch { } };
 
-  const handleSend = () => {
-    if (!input.trim() || isOffline || isStreaming) return;
-    buzz();
-    onSendMessage(input.trim());
+  const resetBox = () => {
     setInput('');
     if (textareaRef.current) textareaRef.current.style.height = '24px';
   };
 
+  const handleSend = () => {
+    if (isOffline || isStreaming || disabled) return;
+    const text = input.trim();
+    if (!text && !pendingImage) return;
+    buzz();
+    onSendMessage(text, pendingImage ? [pendingImage.file] : undefined);
+    setPendingImage(null);
+    resetBox();
+  };
+
+  const flash = (msg: string) => {
+    setTranscribeError(msg);
+    setTimeout(() => setTranscribeError(null), 3000);
+  };
+
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || disabled) return;
-    const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
     const MAX_SIZE_BYTES = 5 * 1024 * 1024;
 
     const file = e.target.files[0];
-    let errorMsg: string | null = null;
-    const valid: File[] = [];
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      errorMsg = 'Hanya file gambar (JPG, PNG, WebP) yang diizinkan.';
-    } else if (file.size > MAX_SIZE_BYTES) {
-      errorMsg = `Gambar terlalu besar (maks 5MB). Ukuran file: ${(file.size / 1024 / 1024).toFixed(1)}MB.`;
-    } else {
-      valid.push(file);
-    }
-    if (errorMsg) {
-      setTranscribeError(errorMsg);
-      setTimeout(() => setTranscribeError(null), 3000);
-    }
     e.target.value = '';
-    if (valid.length === 0) return;
+    if (!ALLOWED_TYPES.includes(file.type)) { flash('Hanya file gambar (JPG, PNG, WebP) yang diizinkan.'); return; }
+    if (file.size > MAX_SIZE_BYTES) { flash(`Gambar terlalu besar (maks 5MB). Ukuran file: ${(file.size / 1024 / 1024).toFixed(1)}MB.`); return; }
 
-    const results = await Promise.allSettled(valid.map(compressImage));
-    const compressed = results
-      .filter((r): r is PromiseFulfilledResult<CompressResult> => r.status === 'fulfilled')
-      .map(r => r.value);
-    if (compressed.length === 0) return;
-
-    const anyFallback = compressed.some(r => !r.compressed);
-    if (anyFallback) {
-      setTranscribeError('Compress gambar gagal — mengirim file original.');
-      setTimeout(() => setTranscribeError(null), 3000);
-    }
-    const files = compressed.map(r => r.file);
-
-    const currentInput = input.trim();
-    setInput('');
-    if (textareaRef.current) textareaRef.current.style.height = '24px';
-    buzz();
-    onSendMessage(currentInput, files);
+    const { file: ready, compressed } = await compressImage(file);
+    if (!compressed) flash('Foto tidak bisa dikecilkan — dikirim dengan ukuran asli.');
+    // Hold the photo so the technician can add what to check before sending.
+    setPendingImage({ file: ready, url: URL.createObjectURL(ready) });
+    textareaRef.current?.focus();
   };
 
   const startRecording = async () => {
@@ -185,14 +192,20 @@ export function MessageInput({
           if (text) {
             const currentInput = textareaRef.current?.value?.trim() || '';
             const combined = currentInput ? `${currentInput} ${text}` : text;
-            setInput('');
-            if (textareaRef.current) textareaRef.current.style.height = '24px';
+            if (streamingRef.current) {
+              setInput(combined);
+              flash('Jawaban masih berjalan — pesan suaramu disimpan di kotak ketik.');
+              return;
+            }
+            resetBox();
             buzz();
-            onSendMessage(combined);
+            onSendMessage(combined, pendingRef.current ? [pendingRef.current.file] : undefined);
+            setPendingImage(null);
+          } else {
+            flash('Suara tidak tertangkap — coba bicara lebih dekat ke mikrofon.');
           }
         } catch {
-          setTranscribeError('Gagal transkripsi. Coba lagi.');
-          setTimeout(() => setTranscribeError(null), 3000);
+          flash('Suara gagal diproses. Coba ulangi.');
         } finally {
           setRecordingState('idle');
         }
@@ -200,8 +213,7 @@ export function MessageInput({
       recorder.start();
       setRecordingState('recording');
     } catch {
-      setTranscribeError('Akses mikrofon ditolak.');
-      setTimeout(() => setTranscribeError(null), 3000);
+      flash('Akses mikrofon ditolak.');
     }
   };
 
@@ -211,20 +223,19 @@ export function MessageInput({
     else if (recordingState === 'recording') stopRecording();
   };
 
-  const canSend      = input.trim().length > 0 && !disabled && !isOffline;
+  const canSend      = (input.trim().length > 0 || !!pendingImage) && !disabled && !isOffline;
   const isRecording  = recordingState === 'recording';
   const isTranscribing = recordingState === 'transcribing';
 
   return (
-    <div className="message-input-bar px-3 pt-0 pb-1 md:px-6 md:pt-1 flex flex-col">
+    <div className="message-input-bar px-4 pt-0 pb-1 md:px-6 md:pt-1 flex flex-col">
       <div
         className="mx-auto w-full"
         style={{ maxWidth: 'var(--input-content-max)' }}
       >
 
-        {}
         <div className={cn(
-          "relative rounded-[22px] transition-all duration-150 shadow-sm",
+          "relative rounded-[26px] transition-all duration-150 shadow-sm",
           "bg-[var(--bg-card)] border",
           isRecording
             ? "border-red-500/40"
@@ -232,7 +243,6 @@ export function MessageInput({
           disabled && "opacity-60"
         )}>
 
-          {}
           <AnimatePresence>
             {(isRecording || isTranscribing) && (
               <m.div
@@ -248,20 +258,36 @@ export function MessageInput({
                       transition={{ duration: 1, repeat: Infinity }}
                       className="w-2 h-2 rounded-full bg-red-500 shrink-0"
                     />
-                    <span className="text-[11px] text-red-400 font-medium">Merekam… ketuk mic untuk berhenti</span>
+                    <span className="text-[11px] text-red-400 font-medium tabular-nums">Mendengarkan · {recordSec}s / {RECORD_MAX_SEC}s · ketuk untuk selesai</span>
                   </>
                 ) : (
                   <>
                     <Loader2 className="w-3 h-3 text-[var(--accent-main)] animate-spin shrink-0" />
-                    <span className="text-[11px] text-[var(--accent-main)] font-medium">Mentranskrip suara…</span>
+                    <span className="text-[11px] text-[var(--accent-main)] font-medium">Menyusun pertanyaan…</span>
                   </>
                 )}
               </m.div>
             )}
           </AnimatePresence>
 
-          {}
-          <div className="px-5 pt-[14px] pb-[4px] flex flex-col justify-center">
+          {pendingImage && (
+            <div className="px-4 pt-3 flex items-center gap-2.5">
+              <div className="relative shrink-0">
+                <img src={pendingImage.url} alt="Foto terlampir" className="w-14 h-14 rounded-xl object-cover border border-[var(--border-main)]" />
+                <button
+                  onClick={() => setPendingImage(null)}
+                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[var(--text-primary)] text-[var(--bg-app)] flex items-center justify-center"
+                  title="Hapus foto"
+                  aria-label="Hapus foto"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <span className="text-[12px] text-[var(--text-muted)] leading-snug">Tulis apa yang perlu dicek dari foto ini, lalu kirim.</span>
+            </div>
+          )}
+
+          <div className={cn("px-5 pb-[4px] flex flex-col justify-center", pendingImage ? "pt-2" : "pt-[16px]")}>
             <textarea
               ref={textareaRef}
               value={input}
@@ -269,33 +295,34 @@ export function MessageInput({
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
               }}
+              enterKeyHint="send"
               placeholder={
                 isRecording || isTranscribing ? '' :
                 isOffline ? 'Mode offline — chat aktif saat sinyal kembali…' :
+                pendingImage ? 'Keterangan foto (opsional)…' :
                 `Tanyakan tentang unit ${selectedModel}...`
               }
               rows={1}
               disabled={disabled || isTranscribing}
               style={{ height: '24px', resize: 'none' }}
-              className="w-full bg-transparent border-none outline-none resize-none text-[var(--text-primary)] text-sm placeholder:text-[var(--text-muted)] py-0 leading-[24px] max-h-[80px] md:max-h-[120px] overflow-y-auto scrollbar-hide block"
+              className="w-full bg-transparent border-none outline-none resize-none text-[var(--text-primary)] text-[14px] placeholder:text-[var(--text-muted)] py-0 leading-[24px] max-h-[80px] md:max-h-[120px] overflow-y-auto scrollbar-hide block"
             />
           </div>
 
-          {}
-          <div className="flex items-center px-3.5 pb-[13px] pt-0 gap-0.5">
+          <div className="flex items-center px-3 pb-[12px] pt-0 gap-0.5">
 
-            {}
             {isOffline ? (
-              <WifiOff size={15} className="text-amber-400 mx-1.5 shrink-0" />
+              <WifiOff size={15} className="text-[var(--banner-warn)] mx-1.5 shrink-0" />
             ) : (
               <>
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={disabled}
-                  className="p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)] transition-all disabled:opacity-40"
+                  className="input-tool-btn"
                   title="Lampirkan gambar"
+                  aria-label="Lampirkan gambar"
                 >
-                  <Paperclip size={17} />
+                  <Camera size={18} />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -307,75 +334,68 @@ export function MessageInput({
               </>
             )}
 
-            {}
             {!isOffline && (
               <button
                 onClick={toggleRecording}
                 disabled={disabled || isTranscribing}
-                className={cn(
-                  "p-2 rounded-xl transition-all disabled:opacity-40",
-                  isRecording
-                    ? "text-red-400"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]"
-                )}
-                title={isRecording ? 'Stop recording' : 'Voice input'}
+                className={cn("input-tool-btn", isRecording && "input-tool-btn-rec")}
+                title={isRecording ? 'Selesai bicara' : 'Bicara'}
+                aria-label={isRecording ? 'Selesai bicara' : 'Bicara'}
               >
                 {isTranscribing
-                  ? <Loader2 size={17} className="animate-spin" />
-                  : isRecording ? <MicOff size={17} /> : <Mic size={17} />
+                  ? <Loader2 size={18} className="animate-spin" />
+                  : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={18} />
                 }
               </button>
             )}
 
             <div className="flex-1" />
 
-            {}
             {isStreaming && onStop ? (
               <button
                 onClick={onStop}
-                className="w-9 h-9 md:w-[30px] md:h-[30px] rounded-lg flex items-center justify-center transition-all active:scale-95 shrink-0 bg-[var(--text-primary)] text-[var(--bg-app)] hover:opacity-85"
+                className="w-[38px] h-[38px] md:w-[34px] md:h-[34px] rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 bg-[var(--text-primary)] text-[var(--bg-app)] hover:opacity-85"
                 title="Hentikan jawaban"
                 aria-label="Hentikan jawaban"
               >
-                <Square size={11} fill="currentColor" />
+                <Square size={12} fill="currentColor" />
               </button>
             ) : (
               <button
                 onClick={handleSend}
                 disabled={!canSend}
                 className={cn(
-                  "w-9 h-9 md:w-[30px] md:h-[30px] rounded-lg flex items-center justify-center transition-all active:scale-95 shrink-0",
+                  "w-[38px] h-[38px] md:w-[34px] md:h-[34px] rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 text-white",
                   canSend
-                    ? "bg-[var(--text-primary)] text-[var(--bg-app)] hover:opacity-85"
+                    ? "bg-[var(--accent-main)] hover:bg-[var(--accent-active)]"
                     : "send-btn-inactive cursor-not-allowed"
                 )}
                 title="Kirim"
+                aria-label="Kirim"
               >
-                <ArrowUp size={15} />
+                <ArrowUp size={17} />
               </button>
             )}
           </div>
         </div>
 
-        {}
         <AnimatePresence>
           {transcribeError && (
             <m.p
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="text-center text-[11px] text-red-400 font-medium pt-1"
+              role="alert"
+              className="text-center text-[11px] text-[var(--status-danger)] font-medium pt-1"
             >
               {transcribeError}
             </m.p>
           )}
         </AnimatePresence>
 
-        {}
         <div className="hidden md:flex items-center justify-center mt-2 text-[11px] text-[var(--text-muted)] opacity-70">
-          <span>Dash⁵ dapat keliru — verifikasi info penting.</span>
+          <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>
         </div>
 
       </div>
-      {}
       <div className="safe-area-spacer" />
     </div>
   );

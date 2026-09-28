@@ -1,4 +1,16 @@
-// Test-only bundle entry: exposes internals the runtime bundle keeps private.
-export { callProxyStream, STREAM_HALT_NOTE, STREAM_CUT_NOTE, SERVICE_INTERVAL_RE, extractCpmPartsForInterval, detectFaultCodeInQuery } from '../src/orchestrator';
+export { callProxyStream, STREAM_HALT_NOTE, STREAM_CUT_NOTE, SERVICE_INTERVAL_RE, extractCpmPartsForInterval, detectFaultCodeInQuery, classifyAspect, fallbackDecompose, extractLastOffer, resolveAffirmative } from '../src/orchestrator';
 export { extractPartNumber, isPartsQuery, extractSearchTerms } from '../src/rag';
 export { runWithDeps } from '../src/deps';
+export { MODEL_CHAIN, clampThinking } from '../src/vertex';
+export { scrubLeaks, generateResponse } from '../src/orchestrator';
+export { stripMeasuredValues, stripModelFromQuery } from '../src/rag';
+export { isCasualExact, docKategoriFor, resolvePartsQuery, isPromoPriceLine } from '../src/routes';
+export { exactPartRows, findComponentWeight, weightComponent, findPerformanceStandard, engineSectionRows, searchPartsCatalog, searchTechnicalManualMulti, manualTerms } from '../src/rag';
+export { STREAM_LONG_NOTE } from '../src/stream';
+export { isMultiAspectQuery } from '../src/intent';
+export { isShortFollowUp } from '../src/orchestrator';
+export { historyToContents } from '../src/routes';
+export { detectLang, sessionLang, offTopicTemplate, faultCodeNotFoundTemplate, partsNotFoundTemplate, foreignModelTemplate, ragErrorTemplate, langDirective, imageCodesNotFoundTemplate, FALLBACK_RESPONSE } from '../src/templates';
+export { searchPhotoCodes, AC_CODE_RE, acRowRe } from '../src/orchestrator';
+export { extractCatalogCode } from '../src/rag';
+export { computeConfidence, rerankDocs } from '../src/rag/rerank';

@@ -33,15 +33,6 @@ export default defineConfig(() => {
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts',
-                expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 },
-                cacheableResponse: { statuses: [0, 200] },
-              },
-            },
-            {
               urlPattern: /^https:\/\/dash5\.my\.id\/(?!api\/|v1\/|rest\/|auth\/|storage\/|realtime\/).*/i,
               handler: 'StaleWhileRevalidate',
               options: {
@@ -53,7 +44,7 @@ export default defineConfig(() => {
           ],
         },
         manifest: {
-          name: 'Dash⁵ — Heavy Equipment Diagnostic',
+          name: 'Hexindo Technical Assistant',
           short_name: 'Dash⁵',
           description: 'AI-powered heavy equipment troubleshooting assistant for field technicians',
           lang: 'id',
@@ -66,7 +57,7 @@ export default defineConfig(() => {
           icons: [
             { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
             { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            { src: '/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ],
         },
       }),
@@ -81,11 +72,11 @@ export default defineConfig(() => {
     },
 
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
       proxy: {
-        '/v1': {
-          target: baseEnv.VITE_VERTEX_PROXY_URL,
+        '/api': {
+          target: baseEnv.DEV_API_TARGET,
           changeOrigin: true,
+          rewrite: p => p.replace(/^\/api/, ''),
         },
       },
     },
@@ -95,7 +86,6 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (!id.includes('/node_modules/')) return;
-            // React first, or its jsx-runtime leaks into whichever chunk claims it.
             if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-core';
             if (/\/node_modules\/(react-markdown|remark-gfm|rehype-sanitize)\//.test(id)) return 'markdown';
             if (id.includes('/node_modules/motion')) return 'motion';

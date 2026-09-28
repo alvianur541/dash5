@@ -1,109 +1,58 @@
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/fonts/inter.woff2') format('woff2'); }
+
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Sora", "Inter", ui-sans-serif, system-ui, sans-serif;  /* hero/display — AndalAI-style */
   --font-sans:    "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-serif:   "Lora", ui-serif, Georgia, serif;
-  --font-mono:    ui-monospace, "Cascadia Code", "SF Mono", "Segoe UI Mono", monospace;
+  --font-mono:    ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
 }
 
 :root {
-  /* Dark Mode — Claude.ai look: warm charcoal + terracotta */
-  --bg-app:         #1A1915;   /* near-black warm charcoal, NOT pure black */
-  --bg-sidebar:     #161512;
-  --bg-header:      rgba(26, 25, 21, 0.85);
-  --bg-card:        #232320;   /* cards, input bar */
-  --bg-card-hover:  #2E2D28;   /* hover states, pills */
-  --bg-input:       #232320;
-  --accent-main:    #D97757;   /* Claude terracotta/coral (was #F97316 orange) */
-  --accent-active:  #C2634A;   /* deeper terracotta for gradient/active */
-  --accent-glow:    rgba(217, 119, 87, 0.18);
-  --text-primary:   #E8E6DC;   /* warm off-white */
-  --text-secondary: #9B9A93;   /* muted gray */
-  --text-muted:     #6E6D66;   /* section headers, timestamps */
-  --border-main:    rgba(255, 255, 255, 0.06);
-  --border-glass:   rgba(255, 255, 255, 0.04);
-  --glass-bg:       rgba(255, 255, 255, 0.02);
+  --bg-app:         #1A1915;  --bg-sidebar:     #161512;
+  --bg-card:        #232320;  --bg-card-hover:  #2E2D28;
+  --accent-main:    #D97757;  --accent-active:  #C2634A;
+  --text-primary:   #E8E6DC;  --text-secondary: #9B9A93;  --text-muted:     #6E6D66;  --border-main:    rgba(255, 255, 255, 0.06);
   --scroll-thumb:   rgba(255, 255, 255, 0.10);
   --scroll-thumb-hover: rgba(255, 255, 255, 0.18);
 
-  /* Status colors */
   --status-success: #4ade80;
   --status-danger:  #f87171;
-  --status-warn:    #fbbf24;
+  --banner-warn:    #fcd34d;
+  --banner-ok:      #6ee7b7;
+  --banner-error:   #f87171;
 
-  /* Radii */
-  --radius-xs:   6px;
-  --radius-sm:   8px;
-  --radius-md:   10px;
-  --radius-lg:   16px;
-  --radius-pill: 999px;
-
-  /* Spacing (4px base) */
-  --space-1:  4px;
-  --space-2:  8px;
-  --space-3:  12px;
-  --space-4:  16px;
-  --space-5:  20px;
-  --space-6:  24px;
-  --space-8:  32px;
-  --space-10: 40px;
-
-  /* Content widths — pixel-fixed supaya konsisten cross-browser
-     (Tailwind max-w-* pakai rem yang Edge/Chrome bisa kalkulasi beda)
-     Sama-sama supaya input bar align dengan chat content */
   --chat-content-max:  820px;
   --input-content-max: 820px;
 
-  /* Shadows */
-  --shadow-accent: 0 10px 30px -10px rgba(217, 119, 87, 0.30);
-  --shadow-card:   0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.06);
-  --shadow-modal:  0 25px 50px -12px rgba(0,0,0,0.50);
-  --shadow-glow:   0 0 0 1px rgba(217, 119, 87, 0.20), 0 10px 24px -8px rgba(217, 119, 87, 0.25);
-
-  /* Motion */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-spring:   cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-fast: 120ms;
-  --dur-base: 200ms;
-  --dur-slow: 400ms;
 }
 
 .light-theme {
-  /* Light Mode — Claude.ai cream + terracotta */
-  --bg-app:         #FAF9F5;   /* warm cream */
-  --bg-sidebar:     #F5F4EF;
-  --bg-header:      rgba(250, 249, 245, 0.85);
+  --bg-app:         #FAF9F5;  --bg-sidebar:     #F5F4EF;
   --bg-card:        #FFFFFF;
   --bg-card-hover:  #F1EFE9;
-  --bg-input:       #FFFFFF;
-  --accent-main:    #D97757;   /* Claude terracotta */
-  --accent-active:  #C2634A;
-  --accent-glow:    rgba(217, 119, 87, 0.14);
+  --accent-main:    #D97757;  --accent-active:  #C2634A;
   --text-primary:   #1A1915;
   --text-secondary: #46443E;
   --text-muted:     #6F6C63;
   --border-main:    rgba(0, 0, 0, 0.06);
-  --border-glass:   rgba(0, 0, 0, 0.04);
-  --glass-bg:       rgba(0, 0, 0, 0.02);
+  --status-success: #16a34a;
+  --status-danger:  #dc2626;
+  --banner-warn:    #92400e;
+  --banner-ok:      #047857;
+  --banner-error:   #b91c1c;
   --scroll-thumb:   rgba(0, 0, 0, 0.10);
   --scroll-thumb-hover: rgba(0, 0, 0, 0.18);
 }
 
 html {
   height: 100%;
-  overflow: hidden;       /* cegah document-level scroll di iOS */
-  overscroll-behavior: none;
-  /* iOS standalone bisa letterbox area bawah (viewport lama ke-cache sampai
-     app di-kill/reinstall). Pita itu dicat pakai background <html> — samakan
-     dengan bg app supaya menyatu, tidak terlihat seperti layar kepotong. */
+  overflow: hidden;  overscroll-behavior: none;
   background-color: var(--bg-app);
 }
 
 body {
-  height: 100%;           /* fixed height, bukan min-height — body tidak bisa tumbuh */
-  overflow: hidden;       /* cegah iOS scroll-to-focus menggeser seluruh layout */
-  overscroll-behavior: none;
+  height: 100%;  overflow: hidden;  overscroll-behavior: none;
   background-color: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-sans);
@@ -118,20 +67,10 @@ body {
   -webkit-overflow-scrolling: auto;
 }
 
-/* Dynamic viewport height for min-h-screen (fixes mobile browser toolbar) */
-.min-h-screen {
-  min-height: 100dvh;
-}
-
-/* ── Micro-detail global ── */
 ::selection {
   background: color-mix(in srgb, var(--accent-main) 26%, transparent);
   color: var(--text-primary);
 }
-/* Ring keyboard-focus HANYA untuk kontrol klik (button/link).
-   JANGAN global — textarea/input dapat kotak outline aneh di dalam pill
-   (container-nya sudah punya focus-within style sendiri), dan border-radius
-   di rule focus bisa menimpa radius asli elemen. */
 button:focus-visible,
 a:focus-visible,
 [role="button"]:focus-visible {
@@ -144,9 +83,6 @@ select:focus-visible {
   outline: none;
 }
 
-/* Quiet Claude: login polos di atas bg — ambient gradient dihapus */
-
-/* Scrollbar utilities */
 .scrollbar-hide {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -155,7 +91,6 @@ select:focus-visible {
   display: none;
 }
 
-/* Thin scrollbar */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
@@ -168,13 +103,11 @@ button, a, [role="button"] {
   user-select: none;
 }
 
-/* App-feel: gambar tidak bisa di-drag / long-press callout (logo, attachment preview) */
 img {
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
 }
 
-/* Status pulse animation */
 @keyframes status-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
@@ -183,27 +116,28 @@ img {
   animation: status-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
-/* Markdown body — Inter sans untuk AI response (AndalAI-style modern, clean).
-   Previously used serif styling. Sans-serif is cleaner here.
-   + readability lebih bagus untuk technical content (tabel, kode, spec).
-   Digit-only mono dihilangkan supaya part number tidak terbelah
-   (YD + 00000075). PN/spec dirender mono via inline code (backtick)
-   atau di tabel (full mono). */
 .markdown-body {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 13.5px;
   font-weight: 400;
-  line-height: 1.68;
+  line-height: 1.65;
   color: var(--text-primary);
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.003em;
 }
+@media (min-width: 768px) { .markdown-body { line-height: 1.7; } }
 
 .markdown-body hr { display: none; }
 
 .markdown-body p {
-  margin-bottom: 0.6rem;
+  margin-bottom: 0.8em;
 }
+.markdown-body li > p { margin-bottom: 0.3em; }
+.markdown-body .md-source {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 0.6em;
+}
+.markdown-body :is(h1, h2, h3) + .md-source { margin-top: -0.15em; }
 
 .markdown-body p:last-child {
   margin-bottom: 0;
@@ -211,9 +145,9 @@ img {
 
 .markdown-body ul,
 .markdown-body ol {
-  padding-left: 1.3rem;
-  margin-bottom: 0.6rem;
-  margin-top: 0.2rem;
+  padding-left: 1.35em;
+  margin-top: 0.2em;
+  margin-bottom: 0.8em;
 }
 
 .markdown-body ul {
@@ -225,22 +159,27 @@ img {
 }
 
 .markdown-body li {
-  margin-bottom: 0.3rem;
-  line-height: 1.68;
+  margin-bottom: 0.3em;
+  padding-left: 0.2em;
 }
+.markdown-body li::marker { color: var(--text-muted); }
+.markdown-body ol > li::marker { font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* Inline code: neutral mono, not accent colored. */
 .markdown-body code {
   font-family: var(--font-mono);
   font-size: 0.88em;
   font-weight: 500;
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.07);
   border: none;
-  border-radius: 4px;
-  padding: 0.1em 0.4em;
+  border-radius: 5px;
+  padding: 0.12em 0.38em;
   letter-spacing: 0;
 }
+.markdown-body :not(pre) > code { white-space: nowrap; }
+.markdown-body :not(pre) > code.code-long { white-space: normal; overflow-wrap: anywhere; }
+.markdown-body .md-cite { font-size: 12px; color: var(--text-muted); }
+.markdown-body { min-width: 0; overflow-wrap: break-word; }
 .light-theme .markdown-body code {
   background: rgba(0, 0, 0, 0.05);
   color: var(--text-primary);
@@ -255,7 +194,6 @@ img {
   margin-bottom: 1rem;
 }
 
-/* Blockquote — kutipan spec/warning dari manual: aksen kiri + tint hangat */
 .markdown-body blockquote {
   margin: 0.6rem 0;
   padding: 0.55rem 0.95rem;
@@ -266,7 +204,6 @@ img {
 }
 .markdown-body blockquote p:last-child { margin-bottom: 0; }
 
-/* Link — accent dengan underline lembut */
 .markdown-body a {
   color: var(--accent-main);
   text-decoration: underline;
@@ -286,68 +223,49 @@ img {
   padding: 0;
 }
 
-/* h1 — judul utama (jarang dipakai AI, tapi kalau ada harus jelas) */
-.markdown-body h1 {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-top: 1.8rem;
-  margin-bottom: 0.35rem;
-  line-height: 1.4;
-}
-
-/* h2/h3 — penanda "bab baru": jarak atas 2rem (≈1.5× jarak paragraf-blok) supaya
-   mata teknisi langsung menangkap pergantian section tanpa harus membaca. */
+.markdown-body h1,
 .markdown-body h2,
 .markdown-body h3 {
-  font-family: "DM Serif Display", var(--font-serif);
-  font-size: 16px;
-  font-weight: 400;
+  font-family: var(--font-sans);
+  font-weight: 650;
   color: var(--text-primary);
-  text-transform: none;
-  letter-spacing: 0;
-  margin-top: 2rem;
-  margin-bottom: 0.5rem;
-  line-height: 1.4;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  text-wrap: balance;
+  margin-top: 1.55em;
+  margin-bottom: 0.4em;
 }
+.markdown-body h1 { font-size: 16px; }
+.markdown-body h2 { font-size: 15px; }
+.markdown-body h3 { font-size: 14px; }
 
-/* First heading di response tidak perlu top margin */
 .markdown-body > h1:first-child,
 .markdown-body > h2:first-child,
 .markdown-body > h3:first-child {
   margin-top: 0.1rem;
 }
 
-/* Strong di Lora — font-weight 700 terlihat distinktif vs body 400 */
 .markdown-body strong {
   color: var(--text-primary);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .markdown-body em {
-  font-style: normal;       /* italic dinonaktifkan — AI tidak pakai italic untuk label teknis */
-}
+  font-style: normal;}
 
-/* ── Tables ── */
 .markdown-table-wrap {
   display: block;
   overflow-x: auto;
-  /* Tabel = blok data padat — beri napas ekstra vs paragraf (0.6rem) di atas & bawah */
   margin: 0.4rem 0 0.85rem;
   border-radius: 12px;
   border: 1px solid var(--border-main);
 }
 
-/* Tables — full monospace karena isinya teknis (PN, qty, item code).
-   Aligned & no fragmentation antar kolom. */
 .markdown-body table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
-  /* Serif (Lora) — sama dengan body jawaban AI. Mono HANYA untuk angka/satuan/PN dalam
-     backtick (via `code`). tabular-nums dipertahankan supaya kolom angka tetap rata. */
-  font-family: var(--font-serif);
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
@@ -357,15 +275,11 @@ img {
 }
 
 .markdown-body thead th {
-  padding: 0.45rem 0.85rem;
+  padding: 0.5rem 0.75rem;
   text-align: left;
   font-weight: 600;
   font-size: 12px;
-  /* Serif (Lora) — seragam dengan isi tabel & body jawaban AI */
-  font-family: var(--font-serif);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   border-bottom: 1px solid var(--border-main);
   white-space: nowrap;
 }
@@ -375,26 +289,22 @@ img {
   transition: background 0.12s;
 }
 
-.markdown-body tbody tr:nth-child(even) {
-  background: rgba(255, 255, 255, 0.02);
-}
-.light-theme .markdown-body tbody tr:nth-child(even) {
-  background: rgba(0, 0, 0, 0.02);
-}
+.markdown-body tbody td { background: var(--bg-app); }
+.markdown-body tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--text-primary) 2.5%, var(--bg-app)); }
 
 .markdown-body tbody tr:last-child {
   border-bottom: none;
 }
 
-.markdown-body tbody tr:hover {
-  background: color-mix(in srgb, var(--accent-main) 3%, var(--bg-card));
+@media (hover: hover) {
+  .markdown-body tbody tr:hover td { background: color-mix(in srgb, var(--accent-main) 4%, var(--bg-app)); }
 }
 
 .markdown-body tbody td {
-  padding: 0.55rem 0.9rem;
+  padding: 0.5rem 0.75rem;
   color: var(--text-primary);
   vertical-align: middle;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .markdown-body tbody td:first-child {
@@ -403,7 +313,6 @@ img {
   color: var(--text-secondary);
 }
 
-/* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 5px;
 }
@@ -421,60 +330,12 @@ img {
   background: var(--scroll-thumb-hover);
 }
 
-.chat-container {
-  max-width: 48rem;
-  margin-left: auto;
-  margin-right: auto;
-  padding-left: 1.5rem;
-  padding-right: 1.5rem;
-}
-
-.premium-glass {
-  background: var(--glass-bg);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--border-glass);
-}
-
-.glass-header {
-  background: var(--bg-header);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: 1px solid var(--border-main);
-}
-
-.glass-input-bar {
-  background: var(--bg-header);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  transition: background-color 0.3s;
-}
-
-.input-ring:focus-within {
-  border-color: color-mix(in srgb, var(--accent-main) 28%, transparent) !important;
-  box-shadow: 0 0 0 3px var(--accent-glow);
-}
-
-.scroll-contain {
-  overscroll-behavior-y: contain;
-}
-
-.tap-native {
-  min-height: 44px;
-  transition: transform 120ms var(--ease-standard), background-color 160ms var(--ease-standard);
-}
-
-.tap-native:active {
-  transform: scale(0.97);
-}
-
-/* Input bar floating wrapper */
 .input-bar-float {
   position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
   z-index: 10;
-  /* Gradient: fade dari chat → solid di bawah input pill */
   background: linear-gradient(
     to bottom,
     transparent 0%,
@@ -484,55 +345,24 @@ img {
   );
 }
 
-/* Chat content bottom padding agar pesan terakhir tidak tertutup input bar */
-/* Clearance daftar chat terhadap input bar yang mengambang di atasnya.
-   --input-bar-h diisi ResizeObserver di App.tsx (tinggi bar sebenarnya); 140px hanya
-   fallback untuk render pertama sebelum observer jalan. +20px = napas antara pesan
-   terakhir/indikator loading dengan tepi atas bar. */
-.chat-messages-list {
-  padding-bottom: calc(var(--input-bar-h, 140px) + 20px) !important;
-}
+.message-input-bar { background: transparent; }
 
-.message-input-bar {
-  position: static;
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  transition: background-color 0.3s;
-}
-
-/* Desktop: .input-bar-float solid, tidak perlu gradient */
 @media (min-width: 768px) {
   .input-bar-float {
     background: var(--bg-app);
   }
 }
 
-/* Safe area spacer di bawah input bar — nilai TETAP (tanpa env, lihat pitfall #14).
-   Browser: gap kecil 6px. Standalone: 10px (iOS auto-inset sudah urus home indicator). */
 .safe-area-spacer {
   height: 6px;
   flex-shrink: 0;
 }
 
-/* Standalone: nilai TETAP (tanpa env). Tanpa viewport-fit=cover iOS sudah
-   meng-inset webview di atas home indicator, jadi clearance 10px sudah cukup
-   & input tampak mentok ke bawah. JANGAN pakai env() di sini — device tertentu
-   return bogus ~83px → input menggantung (pitfall #14). */
 @media all and (display-mode: standalone) {
   .safe-area-spacer {
-    height: 24px;   /* napas dari home indicator — 10px terasa terlalu mepet */
-  }
+    height: 24px;  }
 }
 
-.mono-text {
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-size: 0.7rem;
-}
-
-/* ── Welcome screen ── */
 .welcome-screen {
   flex: 1;
   display: flex;
@@ -543,7 +373,6 @@ img {
   overflow-x: hidden;
   padding: 24px 24px 132px;
   scrollbar-width: none;
-  /* Quiet Claude: polos di atas bg — tanpa ambient gradient */
 }
 .welcome-screen::-webkit-scrollbar { display: none; }
 
@@ -553,24 +382,12 @@ img {
   }
 }
 
-/* Sidebar header */
-.sidebar-header {
-  padding-top: 20px;
-}
+.sidebar-header { padding-top: 20px; }
 
-/* Standalone PWA: nilai tetap (tanpa env — cegah bogus ~83px di footer).
-   Tanpa viewport-fit=cover iOS tidak menaruh konten di bawah status bar/home
-   indicator, jadi 20px/14px sudah pas & konsisten. */
 @media all and (display-mode: standalone) {
-  .sidebar-header {
-    padding-top: 20px;
-  }
-  .sidebar-footer-safe {
-    padding-bottom: 18px;
-  }
+  .sidebar-footer-safe { padding-bottom: 18px; }
 }
 
-/* ── Topbar native ── */
 .topbar-native {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 14px;
@@ -578,21 +395,14 @@ img {
   position: relative; flex-shrink: 0;
 }
 
-/* Mobile: topbar fixed — tidak bisa terseret oleh document scroll iOS.
-   Spacer (.topbar-spacer) mengganti ruang di flow agar ChatWindow tidak
-   mulai dari y=0. Hanya mobile karena desktop tidak punya keyboard issue. */
+/* Mobile topbar is fixed; --topbar-h keeps the spacer and the progress bar aligned with it. */
 @media (max-width: 767px) {
-  .topbar-native {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 30;
-  }
-  .topbar-spacer {
-    height: 56px;
-    flex-shrink: 0;
-  }
+  :root { --topbar-h: 57px; }
+  .topbar-native { position: fixed; top: 0; left: 0; right: 0; z-index: 30; }
+  .topbar-spacer { height: var(--topbar-h); flex-shrink: 0; }
+}
+@media all and (display-mode: standalone) and (max-width: 767px) {
+  :root { --topbar-h: calc(max(10px, env(safe-area-inset-top)) + 49px); }
 }
 
 .topbar-hamburger {
@@ -602,10 +412,10 @@ img {
   cursor: pointer; flex-shrink: 0; transition: background 0.15s, transform 0.12s var(--ease-standard, ease);
 }
 .topbar-hamburger:hover { background: rgba(255,255,255,0.08); }
-/* Pressed: bg naik satu step + scale — jari dapat konfirmasi taktil-visual */
 .topbar-hamburger:active { background: rgba(255,255,255,0.13); transform: scale(0.94); }
 .topbar-center {
   position: absolute; left: 50%; transform: translateX(-50%);
+  min-height: 36px; color: inherit; font: inherit;
   display: flex; align-items: center; gap: 5px;
   cursor: pointer; padding: 5px 12px; border-radius: 999px;
   background: rgba(255,255,255,0.04);
@@ -614,7 +424,11 @@ img {
 }
 .topbar-center:hover { background: rgba(255,255,255,0.07); }
 .topbar-center:active { transform: translateX(-50%) scale(0.97); }
-.topbar-model-name { font-size: 15px; font-weight: 600; letter-spacing: -0.3px; color: var(--text-primary); }
+.topbar-model-name {
+  font-family: var(--font-sans);
+  font-size: 15px; font-weight: 700; letter-spacing: -0.035em; color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
 .topbar-newchat {
   width: 36px; height: 36px; border-radius: 50%; border: none;
   background: var(--accent-main); color: #fff;
@@ -626,10 +440,9 @@ img {
 .topbar-newchat:hover { filter: brightness(1.08); }
 .topbar-newchat:active { transform: scale(0.92); opacity: 0.85; }
 
-/* ── Chat messages ── */
 .chat-messages-list {
   width: 100%; max-width: var(--chat-content-max); margin: 0 auto;
-  padding: 24px 18px 8px;
+  padding: 24px 18px calc(var(--input-bar-h, 140px) + 20px);
   display: flex; flex-direction: column; gap: 24px;
 }
 .msg-user { display: flex; justify-content: flex-end; }
@@ -638,12 +451,9 @@ img {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  max-width: 72%;   /* constrains whole message group (text + attachments) */
-}
+  max-width: 72%;}
 .user-bubble {
   width: fit-content;
-  /* Quiet Claude: bubble user NETRAL (bukan accent) — signature Claude.ai.
-     Teks ink di atas bg-hover, tanpa gradient, tanpa shadow. */
   background: var(--bg-card-hover);
   border: none;
   border-radius: 18px;
@@ -653,39 +463,29 @@ img {
   letter-spacing: -0.005em;
   color: var(--text-primary);
   user-select: text;
-}
-.msg-ts {
-  display: block; font-size: 11px;
-  color: var(--text-muted); margin-top: 5px; opacity: 0.6;
+  overflow-wrap: anywhere;
 }
 .msg-ai { display: flex; flex-direction: column; align-items: flex-start; width: 100%; }
-.ai-msg-wrap { width: 100%; cursor: pointer; }
-.ai-msg-wrap .markdown-body { font-family: var(--font-serif); font-size: 13.5px; line-height: 1.68; font-weight: 400; }
+.ai-msg-wrap { width: 100%; }
 .ai-actions {
-  display: flex; align-items: center; gap: 2px;
+  display: flex; align-items: center; gap: 4px;
   padding-top: 8px; overflow: hidden;
-  transition: opacity 150ms;
+  opacity: 0.6; transition: opacity 150ms;
 }
 .action-btn {
   display: flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: 8px; border: none;
+  width: 36px; height: 36px; border-radius: 10px; border: none;
   background: transparent; color: var(--text-muted);
   cursor: pointer; transition: background 0.12s, color 0.12s, transform 0.12s;
 }
 .action-btn:hover { background: rgba(255,255,255,0.06); color: var(--text-primary); }
 .action-btn:active { transform: scale(0.88); background: rgba(255,255,255,0.10); color: var(--text-primary); }
 .action-btn:disabled { opacity: 0.3; cursor: not-allowed; }
-
-/* Action row SELALU tampil (desktop & mobile) — dulu desktop sembunyi sampai di-hover,
-   bikin tombol copy/rating/bookmark tak ketahuan ada. Subtle saat diam, penuh saat hover. */
-.ai-actions { opacity: 0.6; }
 @media (hover: hover) {
   .ai-msg-wrap:hover .ai-actions { opacity: 1; }
 }
 
-/* Typing indicator — 3 dot bounce (sebelum chunk pertama datang) */
 .typing-dots { display: flex; align-items: center; gap: 5px; padding: 10px 0 6px; }
-/* Varian sebaris untuk indikator agent — tanpa padding vertikal agar tinggi baris tetap. */
 .typing-dots-inline { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; }
 .typing-dots-inline .typing-dot { width: 4px; height: 4px; }
 .typing-dot {
@@ -693,7 +493,6 @@ img {
   background: color-mix(in srgb, var(--accent-main) 70%, var(--text-muted));
 }
 
-/* Typewriter cursor — blinking caret di akhir pesan AI saat streaming */
 .typewriter-cursor {
   display: inline-block;
   vertical-align: text-bottom;
@@ -712,194 +511,67 @@ img {
   51%, 100% { opacity: 0; }
 }
 
-/* -- Welcome -- */
-.welcome-subtitle {
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 400;
-  color: var(--text-muted);
-  letter-spacing: -0.005em;
-  text-align: center;
-  margin-top: -4px;
-}
-/* Desktop: force subtitle ke 1 baris seperti AndalAI. Mobile: wrap natural supaya tidak overflow. */
-@media (min-width: 768px) {
-  .welcome-subtitle-oneline {
-    white-space: nowrap;
-  }
-}
-
+.welcome-inner { width: 100%; max-width: 440px; }
+.welcome-stack { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .welcome-greeting {
-  /* DM Serif Display — editorial, memorable. Sudah dimuat untuk h2/h3 markdown. */
-  font-family: "DM Serif Display", var(--font-serif);
-  font-size: clamp(1.75rem, 4.2vw, 2.15rem);
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  line-height: 1.18;
-  color: var(--text-primary);
-}
-
-/* Judul editorial — serif display utk heading dashboard/modal, match welcome-greeting */
-.font-editorial {
-  font-family: "DM Serif Display", var(--font-serif);
-  font-weight: 400;
-  letter-spacing: 0.002em;
-}
-.model-pill {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: transparent; border: 0.5px solid var(--border-main);
-  border-radius: 999px; padding: 4px 12px;
-}
-.model-pill-label {
-  font-size: 10px; font-weight: 500; color: var(--text-muted);
-  text-transform: uppercase; letter-spacing: 0.05em;
-}
-.model-pill-sep {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--accent-active);
-}
-.model-pill-name {
-  font-size: 13px; font-weight: 500; color: var(--text-primary);
-  letter-spacing: -0.01em;
-}
-.welcome-model-subtitle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 22px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.15;
+  color: var(--text-primary);
+  text-wrap: balance;
+}
+.welcome-badge {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 34px; height: 34px; border-radius: 11px;
+  background: color-mix(in srgb, var(--accent-main) 14%, transparent);
+  color: var(--accent-main);
+}
+.welcome-badge-icon { width: 18px; height: 18px; }
+.welcome-subtitle {
+  font-size: 14px; line-height: 1.75; letter-spacing: -0.005em;
   color: var(--text-muted);
-  letter-spacing: -0.01em;
+  text-align: center; margin-top: -4px;
+  max-width: 400px;
+  text-wrap: pretty;
 }
-.welcome-empty-hint {
-  font-family: var(--font-serif);
-  font-size: 13.5px;
-  color: var(--text-secondary);
-  max-width: 380px;
-  text-align: center;
-  line-height: 1.5;
-  margin-bottom: 20px;
+.welcome-subtitle em { font-style: normal; font-weight: 600; color: var(--accent-main); white-space: nowrap; }
+.welcome-chip {
+  display: inline-flex; align-items: center; gap: 5px; vertical-align: 1px;
+  padding: 1px 9px; border-radius: 8px; white-space: nowrap;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--accent-main);
+  background: color-mix(in srgb, var(--accent-main) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-main) 30%, transparent);
+  cursor: pointer; transition: background 0.15s;
 }
-.chips-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.welcome-chip:hover { background: color-mix(in srgb, var(--accent-main) 15%, transparent); }
+.welcome-chip:focus-visible { outline: 2px solid var(--accent-main); outline-offset: 2px; }
+@media (min-width: 768px) {
+  .welcome-inner { max-width: 620px; }
+  .welcome-stack { gap: 14px; }
+  .welcome-greeting { font-size: 36px; gap: 16px; flex-wrap: nowrap; white-space: nowrap; }
+  .welcome-badge { width: 50px; height: 50px; border-radius: 15px; }
+  .welcome-badge-icon { width: 24px; height: 24px; }
+  .welcome-subtitle { font-size: 15px; max-width: none; white-space: nowrap; }
 }
-@media (min-width: 600px) {
-  .chips-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-}
-.chips-label {
-  font-size: 11px; font-weight: 500;
-  letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted);
-}
-/* Quiet Claude: pill teks-saja — tanpa ikon/emoji, tanpa lift, tanpa shadow.
-   Boundary cukup 1px line; hover = bg-hover + ink. */
-.suggestion-chip {
-  display: block;
-  padding: 12px 16px; border-radius: 16px;
-  background: var(--bg-card); border: 1px solid var(--border-main);
-  font-family: var(--font-sans);
-  font-size: 13.5px; font-weight: 400; color: var(--text-secondary);
-  letter-spacing: -0.006em; line-height: 1.45;
-  cursor: pointer; text-align: left; width: 100%;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-.suggestion-chip:hover {
-  background: var(--bg-card-hover);
-  color: var(--text-primary);
-}
-/* Dark: border sedikit lebih terang supaya pill tidak menyatu dgn bg */
-.dark-theme .suggestion-chip { border-color: rgba(255, 255, 255, 0.10); }
 
-.input-pill-row { display: flex; align-items: flex-end; gap: 8px; max-width: 720px; margin: 0 auto; width: 100%; }
-.pill-side-btn {
-  width: 30px; height: 30px; border-radius: 8px; border: 0.5px solid var(--border-main);
-  background: transparent; color: var(--text-primary);
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer; flex-shrink: 0; transition: background 0.15s, border-color 0.15s; margin-bottom: 1px;
-}
-.pill-side-btn:hover { background: var(--bg-app); border-color: var(--text-muted); }
-.pill-side-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.input-pill {
-  flex: 1; display: flex; align-items: flex-end; gap: 6px;
-  background: var(--bg-card);
-  /* Idle lebih kalem (32%) — full accent disimpan untuk focus, kontras state lebih terasa */
-  border: 1.5px solid color-mix(in srgb, var(--accent-main) 32%, transparent);
-  border-radius: 18px; padding: 10px 10px 10px 16px;
-  transition: border-color 0.18s, box-shadow 0.18s; min-height: 46px;
-}
-.input-pill:focus-within {
-  border-color: var(--accent-main);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-main) 14%, transparent),
-              0 4px 18px -6px color-mix(in srgb, var(--accent-main) 25%, transparent);
-}
-.input-pill-textarea {
-  flex: 1; background: transparent; border: none; outline: none;
-  resize: none; font-family: var(--font-sans);
-  font-size: 14px; font-weight: 400; line-height: 1.5; color: var(--text-primary);
-  caret-color: var(--accent-main); padding: 0;
-  max-height: 120px; overflow-y: auto; scrollbar-width: none;
-  height: 24px; align-self: center;
-}
-.input-pill-textarea::placeholder { color: var(--text-muted); font-weight: 400; }
-.input-pill-textarea::-webkit-scrollbar { display: none; }
-.pill-send-btn {
-  width: 30px; height: 30px; border-radius: 8px; border: none;
-  background: var(--text-primary); color: var(--bg-app);
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer; flex-shrink: 0; transition: opacity 0.15s;
-}
-.pill-send-btn:hover { opacity: 0.8; }
-.pill-send-btn:active { opacity: 0.7; }
-.pill-mic-btn {
-  width: 30px; height: 30px; border-radius: 8px; border: 0.5px solid var(--border-main);
-  background: transparent; color: var(--text-muted);
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer; flex-shrink: 0; transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-.pill-mic-btn:hover { background: var(--bg-app); color: var(--text-primary); border-color: var(--text-muted); }
-.pill-mic-btn--active { color: #ef4444; }
-.pill-mic-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-
-/* ── Send button states ── */
 .send-btn-inactive {
-  background: transparent;
-  color: var(--text-muted);
-  opacity: 0.5;
+  background: color-mix(in srgb, var(--accent-main) 34%, transparent);
+  color: #fff;
 }
 
-/* ── Light theme overrides ── */
 .light-theme .topbar-hamburger { background: transparent; }
 .light-theme .topbar-hamburger:hover { background: rgba(0,0,0,0.06); }
 .light-theme .topbar-hamburger:active { background: rgba(0,0,0,0.10); }
 .light-theme .action-btn:active { background: rgba(0,0,0,0.08); }
-.light-theme .topbar-center { background: rgba(0,0,0,0.04); }
 .light-theme .topbar-center:hover { background: rgba(0,0,0,0.07); }
-.light-theme .pill-side-btn { background: rgba(0,0,0,0.06); }
-.light-theme .pill-side-btn:hover { background: rgba(0,0,0,0.1); }
 .light-theme .action-btn:hover { background: rgba(0,0,0,0.05); }
-.light-theme .pill-mic-btn:hover { background: rgba(0,0,0,0.05); }
 
-/* ── Light theme: konversi bg-white/* hover/active ke bg-black/* ──
-   Tailwind bg-white/5 bg-white/8 invisible di light cream bg,
-   override jadi subtle dark tint supaya hover/active tetap kelihatan. */
 .light-theme .hover\:bg-white\/5:hover,
 .light-theme .hover\:bg-white\/8:hover { background-color: rgba(0,0,0,0.04); }
 .light-theme .active\:bg-white\/8:active { background-color: rgba(0,0,0,0.07); }
-.light-theme .bg-white\/5  { background-color: rgba(0,0,0,0.04); }
-.light-theme .bg-white\/8  { background-color: rgba(0,0,0,0.06); }
 
-/* Suggestion chip hover di light mode — accent border lebih visible */
-.light-theme .suggestion-chip:hover {
-  background: var(--bg-card-hover);
-  border-color: color-mix(in srgb, var(--accent-main) 30%, var(--border-main));
-}
-
-/* ── Mobile enhancements ────────────────────────────────────────────────── */
 @media (max-width: 767px) {
 
-  /* Topbar — solid background (bukan backdrop-filter) supaya status bar warna ikut tema instantly.
-     backdrop-filter blur body yg sedang transition 0.4s → status bar lag. Solid = instant. */
   .topbar-native {
     border-bottom: 1px solid var(--border-main);
     background: var(--bg-app);
@@ -918,59 +590,17 @@ img {
     padding: 5px 14px;
   }
   .topbar-model-name { font-size: 14px; }
-  .topbar-spacer { height: 58px; }
 
-  /* Chat list — tighter padding + smaller gap */
-  .chat-messages-list {
-    padding: 16px 14px 8px;
-    gap: 18px;
-  }
-
-  /* Message group — lebih wide di mobile */
-  .msg-user-group { max-width: 85%; }
-
-  /* AI response — 14px di mobile: teknisi baca di lapangan (outdoor, silau, sarung
-     tangan) — lebih besar dari desktop justru benar, bukan dikecilkan. */
-  .ai-msg-wrap .markdown-body { font-size: 14px; line-height: 1.7; }
-
-  /* Action buttons — lebih mudah di-tap */
-  .action-btn { width: 36px; height: 36px; border-radius: 10px; }
-
-  /* Scroll-FAB — touch target lebih besar di mobile (guideline ≥44px area efektif) */
-  .scroll-fab { width: 42px; height: 42px; }
-
-  /* Suggestion chips — taller touch target (selaras tile ikon) */
-  .suggestion-chip {
-    padding: 10px 14px 10px 10px;
-    border-radius: 14px;
-  }
-  .suggestion-chip:active { opacity: 0.7; background: var(--bg-card-hover); }
-
-  /* Input pill — boundary halus saja (quiet Claude: max shadow 0 1px 2px) */
-  .input-pill {
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
-  }
-
-  /* Welcome — sizing on mobile */
-  .welcome-greeting { font-size: clamp(1.4rem, 6vw, 1.8rem); }
-  .welcome-empty-hint { font-size: 13px; }
-
-  /* Chips container — full width on mobile (overrides 440px inline style) */
-  .chips-container {
-    max-width: 100% !important;
-    padding: 0 2px;
-  }
-  .chips-container .suggestion-chip {
-    font-size: 14px !important;
-  }
-
+  .chat-messages-list { padding-top: 16px; padding-inline: 14px; gap: 18px; }
+  .msg-user-group { max-width: 84%; }
+  .scroll-fab { --fab: 42px; }
 }
 
-/* ── Tabel layar penuh ─────────────────────────────────────────────────── */
-.table-wrap-outer { position: relative; }
+.table-wrap-outer { display: flex; flex-direction: column; }
 .table-expand-btn {
-  position: absolute; top: 5px; right: 5px;
-  width: 30px; height: 30px; border-radius: 8px;
+  align-self: flex-end; margin-top: 6px; gap: 6px;
+  height: 30px; padding: 0 10px; border-radius: 8px;
+  font-size: 12px; font-weight: 500; font-family: var(--font-sans);
   border: 1px solid var(--border-main);
   background: color-mix(in srgb, var(--bg-app) 85%, transparent);
   backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
@@ -982,8 +612,34 @@ img {
 .table-expand-btn:hover { opacity: 1; color: var(--text-primary); }
 .table-expand-btn:active { transform: scale(0.9); }
 
+.table-tools { display: flex; align-self: flex-end; gap: 6px; }
+.table-tools .table-expand-btn { align-self: auto; }
+
+.table-image-body {
+  flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: 18px 14px 28px;
+}
+.table-image-preview {
+  max-width: 100%; height: auto; border-radius: 10px;
+  border: 1px solid var(--border-main);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  -webkit-touch-callout: default;
+  -webkit-user-drag: auto;
+  -webkit-user-select: auto; user-select: auto;
+}
+.table-image-save {
+  display: flex; align-items: center; gap: 8px;
+  height: 42px; padding: 0 18px; border-radius: 12px;
+  font-family: var(--font-sans); font-size: 14px; font-weight: 600;
+  background: var(--accent-main); color: #fff; border: none; cursor: pointer;
+  transition: background 0.15s, transform 0.12s;
+}
+.table-image-save:hover { background: var(--accent-active); }
+.table-image-save:active { transform: scale(0.97); }
+
 .table-modal {
-  position: fixed; inset: 0; z-index: 60;
+  position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100%); z-index: 60;
   background: var(--bg-app);
   display: flex; flex-direction: column;
 }
@@ -1008,20 +664,13 @@ img {
 }
 .table-modal-btn:hover { background: var(--bg-card-hover); }
 .table-modal-btn:active { transform: scale(0.92); }
-.table-modal-scroll {
-  flex: 1; overflow: auto; overscroll-behavior: contain;
-  padding: 14px 14px 28px;
-}
-/* Tabel di modal: lebar natural (boleh melebihi layar, scroll 2 arah), font ikut kontrol A−/A+ */
-.table-modal-body table { font-size: inherit; width: auto; min-width: 100%; }
-.table-modal-body th, .table-modal-body td { white-space: nowrap; }
+.table-modal-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-bottom: 28px; }
 
-/* ── Saku viewer ── */
-.pocket-modal-inner { max-width: 720px; margin: 0 auto; }
+.pocket-modal-inner { max-width: 720px; margin: 0 auto; padding: 16px 18px 28px; }
 .pocket-question {
   font-family: var(--font-sans);
-  font-size: 13px; line-height: 1.5;
-  color: var(--text-secondary);
+  font-size: 14px; line-height: 1.5;
+  color: var(--text-primary);
   background: var(--bg-card-hover);
   border-radius: 14px;
   padding: 9px 13px;
@@ -1030,14 +679,14 @@ img {
 }
 .pocket-delete-btn:hover { color: #f87171; border-color: rgba(248, 113, 113, 0.4); }
 
-/* Scroll-to-bottom FAB — fixed position, hovers above input bar */
 .scroll-fab {
+  --fab: 36px;
   position: fixed;
-  bottom: 90px;
+  top: calc(var(--app-h, 100%) - var(--input-bar-h, 120px) - var(--fab) - 14px);
   right: 16px;
   z-index: 30;
-  width: 36px;
-  height: 36px;
+  width: var(--fab);
+  height: var(--fab);
   border-radius: 50%;
   border: 1px solid var(--border-main);
   background: var(--bg-card);
@@ -1054,30 +703,14 @@ img {
 }
 .scroll-fab:active { transform: scale(0.92); color: var(--text-primary); }
 
-/* Standalone PWA: safe-area-inset-top untuk notch/dynamic island */
 @media all and (display-mode: standalone) and (max-width: 767px) {
-  .topbar-native {
-    padding-top: max(10px, env(safe-area-inset-top));
-  }
-  .topbar-spacer {
-    height: max(58px, calc(42px + env(safe-area-inset-top)));
-  }
+  .topbar-native { padding-top: max(10px, env(safe-area-inset-top)); }
 }
 
-/* Standalone: FAB naik sedikit di atas input bar. Nilai tetap (tanpa env). */
-@media all and (display-mode: standalone) {
-  .scroll-fab {
-    bottom: 108px;
-  }
-}
-
-/* Light theme mobile topbar */
 .light-theme .topbar-center {
   background: color-mix(in srgb, var(--accent-main) 8%, var(--bg-card));
 }
 
-/* ── Aksesibilitas: hormati preferensi reduce-motion (juga hemat baterai di mobile).
-   CSS animation dekoratif (kursor kedip, pulse, dot bounce) dimatikan; layout tetap utuh. */
 @media (prefers-reduced-motion: reduce) {
   .typewriter-cursor,
   .status-pulse,
@@ -1088,3 +721,136 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
+
+.input-tool-btn {
+  width: 40px; height: 40px; border-radius: 12px; border: none;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--text-muted);
+  cursor: pointer; transition: background 0.12s, color 0.12s, transform 0.12s;
+}
+.input-tool-btn:hover { color: var(--text-primary); background: var(--bg-card-hover); }
+.input-tool-btn:active { transform: scale(0.9); }
+.input-tool-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.input-tool-btn-rec { color: #f87171; background: rgba(248,113,113,0.12); }
+
+.model-sheet {
+  width: 100%; max-width: 480px;
+  background: var(--bg-card); border: 1px solid var(--border-main);
+  border-radius: 22px 22px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,0.35);
+  max-height: 85%; overflow-y: auto; overscroll-behavior: contain;
+}
+@media (min-width: 768px) {
+  .model-sheet { border-radius: 22px; margin-bottom: 24px; }
+}
+.model-sheet-item {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  min-height: 48px; padding: 0 12px; border-radius: 12px; border: none;
+  background: transparent; color: var(--text-primary); font-size: 15px; font-family: var(--font-sans);
+  text-align: left; cursor: pointer; transition: background 0.12s;
+}
+.model-sheet-item:active { background: var(--bg-card-hover); }
+.model-sheet-item-active { background: color-mix(in srgb, var(--accent-active) 10%, transparent); font-weight: 600; }
+
+.code-copy { cursor: pointer; border-bottom: 1px dashed color-mix(in srgb, var(--accent-main) 55%, transparent); transition: background 0.12s; }
+.code-copy:active { background: color-mix(in srgb, var(--accent-main) 22%, transparent); }
+
+table.sticky-col-1 th:nth-child(1), table.sticky-col-1 td:nth-child(1),
+table.sticky-col-2 th:nth-child(2), table.sticky-col-2 td:nth-child(2),
+table.sticky-col-3 th:nth-child(3), table.sticky-col-3 td:nth-child(3) {
+  position: sticky; left: 0; z-index: 1;
+}
+.scrolled table.sticky-col-1 th:nth-child(1), .scrolled table.sticky-col-1 td:nth-child(1),
+.scrolled table.sticky-col-2 th:nth-child(2), .scrolled table.sticky-col-2 td:nth-child(2),
+.scrolled table.sticky-col-3 th:nth-child(3), .scrolled table.sticky-col-3 td:nth-child(3) {
+  box-shadow: inset -1px 0 0 var(--border-main), 6px 0 10px -6px rgba(0,0,0,0.45);
+}
+table.sticky-pn thead th { background: var(--bg-card-hover); }
+.markdown-body table .code-copy { border-bottom: none; }
+.markdown-body td.md-num { white-space: nowrap; }
+
+.toast-layer {
+  position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100%); z-index: 60;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+  padding-bottom: calc(var(--input-bar-h, 120px) + 16px); pointer-events: none;
+}
+.app-toast {
+  display: flex; align-items: center; gap: 7px;
+  padding: 9px 14px; border-radius: 999px;
+  background: var(--text-primary); color: var(--bg-app);
+  font-size: 13px; font-weight: 500; font-family: var(--font-sans);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.3); pointer-events: none;
+  max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.resend-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  margin-top: 10px; min-height: 40px; padding: 0 16px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-main) 40%, transparent);
+  background: color-mix(in srgb, var(--accent-main) 10%, transparent);
+  color: var(--accent-main); font-size: 13.5px; font-weight: 600; font-family: var(--font-sans);
+  cursor: pointer; transition: background 0.12s, transform 0.12s;
+}
+.resend-btn:active { transform: scale(0.97); background: color-mix(in srgb, var(--accent-main) 18%, transparent); }
+
+.stream-progress {
+  position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 31; overflow: hidden;
+  background: color-mix(in srgb, var(--accent-main) 15%, transparent);
+}
+.stream-progress::after {
+  content: ''; position: absolute; top: 0; bottom: 0; width: 40%;
+  background: var(--accent-main); border-radius: 2px;
+  animation: stream-slide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes stream-slide { 0% { left: -40%; } 100% { left: 100%; } }
+@media (max-width: 767px) { .stream-progress { position: fixed; top: calc(var(--topbar-h) - 2px); } }
+
+.skeleton { height: 14px; border-radius: 7px; background: var(--bg-card-hover); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.skeleton-user { width: 180px; height: 38px; border-radius: 18px; }
+.skeleton-ai { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+@keyframes skeleton-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+.history-search {
+  display: flex; align-items: center; gap: 7px;
+  margin: 2px 4px 6px; padding: 0 10px; min-height: 34px; border-radius: 10px;
+  background: var(--bg-card); border: 1px solid var(--border-main);
+}
+.history-search input {
+  flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+  font-size: 12.5px; color: var(--text-primary); font-family: var(--font-sans);
+}
+.history-search input::placeholder { color: var(--text-muted); }
+.history-meta { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-muted); font-weight: 400; }
+.history-model { font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--bg-card-hover); color: var(--text-secondary); letter-spacing: 0; }
+
+.offline-pill {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+  padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 600; text-transform: none; letter-spacing: 0;
+  background: rgba(245,158,11,0.12); color: var(--banner-warn);
+}
+
+/* Wordmark is single-color #373435; invert keeps it legible on the dark theme. */
+.sidebar-wordmark {
+  display: block;
+  height: 16px;
+  width: auto;
+}
+.dark-theme .sidebar-wordmark { filter: invert(1); }
+
+/* The logo artwork is made for a light ground; give it one in dark theme instead of recolouring it. */
+.login-logo { display: inline-flex; padding: 10px 16px; border-radius: 14px; }
+.dark-theme .login-logo { background: #FAF9F5; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+
+/* Visible height from visualViewport (shrinks with the keyboard); 100% chain as fallback, never 100dvh. */
+#root { height: var(--app-h, 100%); }
+
+/* Full-screen fixed layers: iOS standalone reports a layout viewport taller than what is visible. */
+.vv-fill { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100%); }
+.vv-side { position: fixed; top: 0; left: 0; height: var(--app-h, 100%); }
+
+.status-banner { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid; font-size: 12.5px; }
+.status-banner--warn  { background: rgba(245,158,11,0.08); border-color: rgba(245,158,11,0.18); color: var(--banner-warn); }
+.status-banner--ok    { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.18); color: var(--banner-ok); }
+.status-banner--error { background: rgba(239,68,68,0.06); border-color: rgba(239,68,68,0.14); color: var(--banner-error); }
+.status-banner button { color: inherit; text-decoration: underline; font-size: 12px; min-height: 32px; }
+
+.login-theme-btn { position: absolute; top: max(20px, env(safe-area-inset-top)); right: 20px; }

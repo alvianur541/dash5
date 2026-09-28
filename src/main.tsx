@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { AuthProvider } from './components/AuthProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ToastProvider } from './components/Toast';
 import { LazyMotion, domAnimation } from 'motion/react';
 import './index.css';
 
@@ -12,12 +13,17 @@ registerSW({ immediate: true });
 import { purgeStaleAnswerCaches } from './services/cacheGen';
 purgeStaleAnswerCaches();
 
+import { trackVisualViewport } from './lib/viewport';
+trackVisualViewport();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       <LazyMotion features={domAnimation}>
         <AuthProvider>
-          <App />
+          <ToastProvider>
+            <App />
+          </ToastProvider>
         </AuthProvider>
       </LazyMotion>
     </ErrorBoundary>

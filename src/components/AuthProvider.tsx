@@ -1,5 +1,6 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
 
 interface AuthUser {
@@ -18,6 +19,16 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function toAuthUser(u: User): AuthUser {
+  const meta = u.user_metadata || {};
+  return {
+    uid: u.id,
+    displayName: meta.display_name || 'Operator',
+    role: meta.role || 'Field Technician',
+    email: u.email ?? null,
+  };
+}
 
 async function resolveAuthEmail(input: string): Promise<string> {
   const trimmed = input.trim();
@@ -44,29 +55,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       clearTimeout(timeout);
-      if (session?.user) {
-        const meta = session.user.user_metadata || {};
-        setUser({
-          uid: session.user.id,
-          displayName: meta.display_name || 'Operator',
-          role: meta.role || 'Field Technician',
-          email: session.user.email ?? null,
-        });
-      }
+      if (session?.user) setUser(toAuthUser(session.user));
       setLoading(false);
     }).catch(() => { clearTimeout(timeout); setLoading(false); });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') setUser(null);
-      if (event === 'SIGNED_IN' && session?.user) {
-        const meta = session.user.user_metadata || {};
-        setUser({
-          uid: session.user.id,
-          displayName: meta.display_name || 'Operator',
-          role: meta.role || 'Field Technician',
-          email: session.user.email ?? null,
-        });
-      }
+      if (event === 'SIGNED_IN' && session?.user) setUser(toAuthUser(session.user));
     });
 
     return () => { clearTimeout(timeout); subscription.unsubscribe(); };
@@ -88,19 +83,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthError('Username atau password salah.');
       } else if (msg.includes('network') || msg.includes('fetch')) {
         setAuthError('Gagal terhubung ke server. Cek koneksi kamu.');
+      } else if (/rate limit|too many/i.test(msg)) {
+        setAuthError('Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi.');
       } else {
-        setAuthError(msg || 'Login gagal. Coba lagi.');
+        console.warn('[auth] login gagal:', msg);
+        setAuthError('Login gagal. Coba lagi.');
       }
       return;
     }
 
-    const meta = data.user.user_metadata || {};
-    setUser({
-      uid: data.user.id,
-      displayName: meta.display_name || 'Operator',
-      role: meta.role || 'Field Technician',
-      email: data.user.email ?? null,
-    });
+    setUser(toAuthUser(data.user));
   };
 
   const logout = async () => {
