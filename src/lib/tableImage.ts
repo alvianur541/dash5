@@ -14,11 +14,22 @@ const HEAD_BG = '#F3F0E9';
 const ACCENT = '#D97757';
 const PAPER = '#FFFFFF';
 
-const SANS = 'Inter, "Helvetica Neue", Arial, sans-serif';
+const SANS = '"Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif';
 const MONO = 'ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace';
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9./-]{4,}$/i;
 const NUM_RE = /^(?:rp\.?\s*)?[\d.,%\s-]*\d[\d.,%\s-]*$/i;
+
+const LOGO_H = 26;
+
+function loadLogo(): Promise<HTMLImageElement | null> {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = '/haplogo.png';
+  });
+}
 
 type TableImageOptions = { unit: string; notes?: string[] };
 
@@ -47,7 +58,7 @@ function rightAligned(g: Grid): boolean[] {
     return cells.length > 0 && cells.every(isNumeric);
   });
 }
-const isCode = (s: string) => CODE_RE.test(s) && /\d/.test(s);
+const isCode = (s: string) => (CODE_RE.test(s) && /\d/.test(s)) || (/\d{1,3}(?:\.\d{3})+/.test(s) && NUM_RE.test(s));
 
 const font = (weight: number, size: number, mono = false) =>
   weight + ' ' + size + 'px ' + (mono ? MONO : SANS);
@@ -95,7 +106,7 @@ function columnWidths(ctx: CanvasRenderingContext2D, g: Grid, avail: number): nu
 }
 
 export async function renderTablePng(table: HTMLTableElement, opts: TableImageOptions): Promise<Blob> {
-  if (document.fonts?.ready) { try { await document.fonts.ready; } catch { /* fall back to system fonts */ } }
+  if (document.fonts?.ready) { try { await document.fonts.ready; } catch {} }
 
   const grid = readTable(table);
   if (!grid.head.length || !grid.rows.length) throw new Error('Tabel kosong');
@@ -124,7 +135,7 @@ export async function renderTablePng(table: HTMLTableElement, opts: TableImageOp
   probe.font = font(400, 13);
   const noteLines = (opts.notes ?? []).filter(Boolean).flatMap(n => wrap(probe, n, tableW));
 
-  const headerH = 92;
+  const headerH = 80;
   const tableH = rowH.reduce((a, b) => a + b, 0);
   const footerH = noteLines.length ? 14 + noteLines.length * 19 : 0;
   const cardH = headerH + tableH + footerH + PAD;
@@ -141,14 +152,15 @@ export async function renderTablePng(table: HTMLTableElement, opts: TableImageOp
   ctx.fillRect(0, 0, cardW, cardH);
 
   const stamp = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  const logo = await loadLogo();
   ctx.fillStyle = INK;
-  ctx.font = font(700, 21);
-  ctx.fillText(opts.unit, PAD, PAD);
+  if (logo) ctx.drawImage(logo, PAD, PAD + 4, LOGO_H * logo.naturalWidth / logo.naturalHeight, LOGO_H);
+  else { ctx.font = font(700, 15); ctx.fillText('HEXINDO', PAD, PAD + 8); }
+  ctx.font = font(600, 13);
+  ctx.fillText(opts.unit, cardW - PAD - ctx.measureText(opts.unit).width, PAD + 19);
   ctx.fillStyle = MUTED;
   ctx.font = font(400, 13);
-  ctx.fillText(stamp, cardW - PAD - ctx.measureText(stamp).width, PAD + 6);
-  ctx.font = font(500, 11.5);
-  ctx.fillText('HEXINDO TECHNICAL ASSISTANT', PAD, PAD + 30);
+  ctx.fillText(stamp, cardW - PAD - ctx.measureText(stamp).width, PAD);
   ctx.fillStyle = ACCENT;
   ctx.fillRect(PAD, headerH - 14, tableW, 2);
 
@@ -195,13 +207,11 @@ export function tableImageName(unit: string): string {
     + '-' + p(d.getHours()) + p(d.getMinutes()) + '.png';
 }
 
-// iOS puts <a download> into Files, never Photos — a long-press preview is the usable path there.
 export function isIosLike(): boolean {
   const ua = navigator.userAgent;
   return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 }
 
-// iOS blocks <a download> into Photos; the share sheet is the only route that reaches it.
 export async function shareImage(blob: Blob, filename: string): Promise<'shared' | 'cancelled' | 'unsupported'> {
   if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return 'unsupported';
   let file: File;

@@ -1,31 +1,41 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ThinkingLevel } from './vertex';
+import type { ResolvedQuestion } from './question';
+import type { StageEvent } from './telemetry';
+import type { AnswerPresentationV1 } from './types';
 
 export type RerankSource = 'google' | 'cohere';
 
-export interface RerankOut { results: { index: number; score: number }[]; error?: string; source?: RerankSource }
+interface RerankOut { results: { index: number; score: number }[]; error?: string; source?: RerankSource }
 
 export interface Deps {
+  requestId?: string;
   supabase: any;
   embed(text: string): Promise<number[]>;
   rerank(query: string, docs: string[], topN: number): Promise<RerankOut>;
   generate(body: any, model: string, enableGoogleSearch?: boolean): Promise<any>;
   stream(body: any, model: string, onChunk: (c: StreamChunk) => void, opts?: StreamOpts): Promise<void>;
+  webPrice?(pn: string): Promise<Array<{ pn: string; nama: string; harga: string }>>;
   thinkOverride?: Exclude<ThinkingLevel, 'minimal'> | null;
   usage: Usage;
   meta: {
+    stages?: StageEvent[];
     modelUsed?: string; cacheable?: boolean; route?: string; confidence?: string; degraded?: boolean;
-    msRag?: number; msRerank?: number; fallbackTo?: string; fallbackSebab?: string;
+    groundingUnknown?: number; msRag?: number; msRerank?: number; fallbackTo?: string; fallbackSebab?: string;
+    presentation?: AnswerPresentationV1;
   };
+  richAnswersEnabled?: boolean;
+  resolvedQuestion?: ResolvedQuestion;
   deadlineAt?: number;
+  langHint?: 'id' | 'en' | 'ja';
 }
 
-export interface StreamChunk {
+interface StreamChunk {
   text?: string; usageMetadata?: any; error?: string; code?: number; live?: boolean; finishReason?: string;
 }
-export interface StreamOpts { enableGoogleSearch?: boolean; signal?: AbortSignal }
+interface StreamOpts { enableGoogleSearch?: boolean; signal?: AbortSignal }
 
-export interface Usage { input: number; output: number; calls: number; thinking: number; cached: number }
+export interface Usage { input: number; output: number; calls: number; thinking: number; cached: number; cost?: number }
 export function newUsage(): Usage { return { input: 0, output: 0, calls: 0, thinking: 0, cached: 0 }; }
 
 const store = new AsyncLocalStorage<Deps>();

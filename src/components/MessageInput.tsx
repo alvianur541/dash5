@@ -1,18 +1,19 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { ArrowUp, Camera, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Camera, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { cn } from '../lib/utils';
-import { UnitModel } from '../types';
+import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
 
 interface MessageInputProps {
-  onSendMessage: (content: string, attachments?: File[]) => void;
+  onSendMessage: (content: string, attachments?: File[], source?: Message['source']) => boolean;
   disabled?: boolean;
   selectedModel: UnitModel;
   isOffline?: boolean;
   isStreaming?: boolean;
   onStop?: () => void;
+  onLive?: () => void;
 }
 
 type RecordingState = 'idle' | 'recording' | 'transcribing';
@@ -87,9 +88,10 @@ async function compressImage(file: File): Promise<CompressResult> {
 }
 
 export function MessageInput({
-  onSendMessage, disabled, selectedModel, isOffline = false, isStreaming = false, onStop,
+  onSendMessage, disabled, selectedModel, isOffline = false, isStreaming = false, onStop, onLive,
 }: MessageInputProps) {
   const [input, setInput] = useState('');
+  const [inputSource, setInputSource] = useState<Message['source']>();
   const [recordingState, setRecordingState] = useState<RecordingState>('idle');
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
   const [recordSec, setRecordSec] = useState(0);
@@ -107,8 +109,8 @@ export function MessageInput({
 
   useEffect(() => {
     const pick = () => { if (!disabled) fileInputRef.current?.click(); };
-    window.addEventListener('hta:pick-photo', pick);
-    return () => window.removeEventListener('hta:pick-photo', pick);
+    window.addEventListener('dash:pick-photo', pick);
+    return () => window.removeEventListener('dash:pick-photo', pick);
   }, [disabled]);
 
   useEffect(() => {
@@ -133,10 +135,11 @@ export function MessageInput({
     el.style.height = `${Math.min(el.scrollHeight, maxH)}px`;
   }, [input]);
 
-  const buzz = () => { try { navigator.vibrate?.(8); } catch { } };
+  const buzz = () => { try { navigator.vibrate?.(8); } catch {} };
 
   const resetBox = () => {
     setInput('');
+    setInputSource(undefined);
     if (textareaRef.current) textareaRef.current.style.height = '24px';
   };
 
@@ -145,7 +148,8 @@ export function MessageInput({
     const text = input.trim();
     if (!text && !pendingImage) return;
     buzz();
-    onSendMessage(text, pendingImage ? [pendingImage.file] : undefined);
+    const accepted = onSendMessage(text, pendingImage ? [pendingImage.file] : undefined, inputSource);
+    if (!accepted) return;
     setPendingImage(null);
     resetBox();
   };
@@ -167,7 +171,6 @@ export function MessageInput({
 
     const { file: ready, compressed } = await compressImage(file);
     if (!compressed) flash('Foto tidak bisa dikecilkan — dikirim dengan ukuran asli.');
-    // Hold the photo so the technician can add what to check before sending.
     setPendingImage({ file: ready, url: URL.createObjectURL(ready) });
     textareaRef.current?.focus();
   };
@@ -194,12 +197,19 @@ export function MessageInput({
             const combined = currentInput ? `${currentInput} ${text}` : text;
             if (streamingRef.current) {
               setInput(combined);
+              setInputSource('voice');
               flash('Jawaban masih berjalan — pesan suaramu disimpan di kotak ketik.');
+              return;
+            }
+            const accepted = onSendMessage(combined, pendingRef.current ? [pendingRef.current.file] : undefined, 'voice');
+            if (!accepted) {
+              setInput(combined);
+              setInputSource('voice');
+              flash('Pesan belum terkirim — tersimpan di kotak ketik. Kirim lagi saat siap.');
               return;
             }
             resetBox();
             buzz();
-            onSendMessage(combined, pendingRef.current ? [pendingRef.current.file] : undefined);
             setPendingImage(null);
           } else {
             flash('Suara tidak tertangkap — coba bicara lebih dekat ke mikrofon.');
@@ -258,12 +268,12 @@ export function MessageInput({
                       transition={{ duration: 1, repeat: Infinity }}
                       className="w-2 h-2 rounded-full bg-red-500 shrink-0"
                     />
-                    <span className="text-[11px] text-red-400 font-medium tabular-nums">Mendengarkan · {recordSec}s / {RECORD_MAX_SEC}s · ketuk untuk selesai</span>
+                    <span className="text-[12px] text-red-400 font-medium tabular-nums">Mendengarkan · {recordSec}s / {RECORD_MAX_SEC}s · ketuk untuk selesai</span>
                   </>
                 ) : (
                   <>
                     <Loader2 className="w-3 h-3 text-[var(--accent-main)] animate-spin shrink-0" />
-                    <span className="text-[11px] text-[var(--accent-main)] font-medium">Menyusun pertanyaan…</span>
+                    <span className="text-[12px] text-[var(--accent-main)] font-medium">Menyusun pertanyaan…</span>
                   </>
                 )}
               </m.div>
@@ -291,7 +301,7 @@ export function MessageInput({
             <textarea
               ref={textareaRef}
               value={input}
-              onChange={e => setInput(e.target.value)}
+              onChange={e => { setInput(e.target.value); if (!e.target.value) setInputSource(undefined); }}
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
               }}
@@ -305,7 +315,7 @@ export function MessageInput({
               rows={1}
               disabled={disabled || isTranscribing}
               style={{ height: '24px', resize: 'none' }}
-              className="w-full bg-transparent border-none outline-none resize-none text-[var(--text-primary)] text-[14px] placeholder:text-[var(--text-muted)] py-0 leading-[24px] max-h-[80px] md:max-h-[120px] overflow-y-auto scrollbar-hide block"
+              className="w-full bg-transparent border-none outline-none resize-none text-[var(--text-primary)] font-ui text-[15px] md:text-[14px] placeholder:text-[var(--text-muted)] py-0 leading-[24px] max-h-[80px] md:max-h-[120px] overflow-y-auto scrollbar-hide block"
             />
           </div>
 
@@ -351,6 +361,18 @@ export function MessageInput({
 
             <div className="flex-1" />
 
+            {onLive && !isOffline && !isStreaming && !input.trim() && !pendingImage && (
+              <button
+                onClick={onLive}
+                disabled={disabled || isRecording || isTranscribing}
+                className="live-start"
+                title="Mulai percakapan Live"
+                aria-label="Mulai percakapan Live"
+              >
+                <AudioLines size={16} /><span>Live</span>
+              </button>
+            )}
+
             {isStreaming && onStop ? (
               <button
                 onClick={onStop}
@@ -384,14 +406,14 @@ export function MessageInput({
             <m.p
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               role="alert"
-              className="text-center text-[11px] text-[var(--status-danger)] font-medium pt-1"
+              className="text-center text-[12px] text-[var(--status-danger)] font-medium pt-1"
             >
               {transcribeError}
             </m.p>
           )}
         </AnimatePresence>
 
-        <div className="hidden md:flex items-center justify-center mt-2 text-[11px] text-[var(--text-muted)] opacity-70">
+        <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)] opacity-70">
           <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>
         </div>
 

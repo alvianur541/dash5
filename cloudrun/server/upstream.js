@@ -45,15 +45,15 @@ async function resolveUpstream(model, { stream }) {
 
 const STALL_MS_NONSTREAM     = 8_000;
 
-const STALL_MS_STREAM_CEPAT  = 5_000;
+const envMs = (name, fallback, max) => Math.min(Math.max(Number(process.env[name]) || fallback, 1_000), max);
+const STALL_MS_STREAM_CEPAT  = envMs('STALL_MS_STREAM_CEPAT', 5_000, 10_000);
 
-const STALL_MS_STREAM_MIKIR  = 30_000;
+const STALL_MS_STREAM_MIKIR  = envMs('STALL_MS_STREAM_MIKIR', 12_000, 20_000);
 
 const STALL_MAX = 3;
 
 const BATAS_TOTAL_MS = 60_000;
 
-// Hedged: a slow connection is kept alive while a spare races it — the first header wins.
 async function fetchAntiMacet(url, opts, signal, label, stallMs = STALL_MS_NONSTREAM) {
   if (signal && signal.aborted) throw new Error('Dibatalkan sebelum request');
   const ctrls = [];
@@ -82,7 +82,6 @@ async function fetchAntiMacet(url, opts, signal, label, stallMs = STALL_MS_NONST
           label, stallMs / 1000, ke, STALL_MAX);
         fetch(url, { ...opts, signal: ctrl.signal }).then(
           res => {
-            // A 429 must not cancel sibling connections that may still succeed.
             if (res.status !== 429) return tutup(resolve, res, ctrl);
             jalan--;
             if (ditolak) ctrl.abort(); else ditolak = { res, ctrl };
@@ -128,7 +127,6 @@ async function vertexFetch(model, body, { stream, signal, label }) {
   if (msAuth > 1000 || msFetch > 3000) {
     console.warn('[upstream] LAMBAT %s auth=%dms fetch=%dms status=%d', label, msAuth, msFetch, upstream.status);
   }
-  // Streaming 429 goes straight to the fallback model in stream.ts; retrying the same model only adds delay.
   for (let i = 0; !stream && upstream.status === 429 && i < UPSTREAM_429_RETRIES; i++) {
     const waitMs = UPSTREAM_429_BACKOFF_MS[i];
     console.warn(`Vertex 429 (${label}) — tunggu ${waitMs}ms lalu coba lagi (${i + 1}/${UPSTREAM_429_RETRIES})`);
@@ -226,7 +224,6 @@ async function cohereRerank(query, documents, topN) {
       return data;
     } catch (err) {
       if (err.status) throw err;
-      // Another key would wait on the same slow server; give up and let retrieval run unranked.
       if (err.name === 'TimeoutError') throw new Error(`Rerank timeout (${RERANK_TIMEOUT_MS / 1000}s)`);
       console.warn('Cohere key error, trying next:', err);
     }
@@ -239,13 +236,29 @@ async function cohereRerank(query, documents, topN) {
 
 const GOOGLE_RANK_TIMEOUT_MS = 4_000;
 
+async function retryRank(fn) {
+  try { return await fn(); } catch (err) {
+    if (!(err.name === 'TimeoutError' || /timeout/i.test(err.message) || err.status >= 500)) throw err;
+    console.warn('[rerank] Google %s — coba sekali lagi', err.status || 'timeout');
+    return fn();
+  }
+}
+
+function rankTitle(content) {
+  const section = content.match(/^Section:[^\n]*/m)?.[0];
+  if (section) return section.slice(0, 200);
+  const chapter = content.match(/^Chapter:\s*([^\n]*)\nTopic:\s*([^\n]*)/m);
+  return chapter ? `Section: ${chapter[1]} - ${chapter[2]}`.slice(0, 200) : '';
+}
+
 async function googleRerank(query, documents, topN) {
   if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
   const token = await getAccessToken();
   const records = documents.map((content, i) => {
-    const title = (content.match(/^Section:[^\n]*/m) || [''])[0].slice(0, 200);
+    const title = rankTitle(content);
     return title ? { id: String(i), title, content } : { id: String(i), content };
   });
+  return retryRank(async () => {
   const upstream = await fetch(
     `https://discoveryengine.googleapis.com/v1/projects/${PROJECT_ID}/locations/global/rankingConfigs/default_ranking_config:rank`, {
       method: 'POST',
@@ -260,6 +273,7 @@ async function googleRerank(query, documents, topN) {
     throw e;
   }
   return (data.records || []).map(r => ({ index: Number(r.id), score: r.score ?? 0 }));
+  });
 }
 
-module.exports = { STALL_MAX, cohereRerank, embedQuery, fetchAntiMacet, getAccessToken, googleRerank, resolveUpstream, vertexFetch };
+module.exports = { STALL_MAX, cohereRerank, retryRank, embedQuery, fetchAntiMacet, getAccessToken, googleRerank, resolveUpstream, vertexFetch };

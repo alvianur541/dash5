@@ -4,24 +4,25 @@
   "description": "Cloud Run proxy + server-side RAG orchestration for Dash5",
   "main": "server.js",
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist/orchestrator.cjs --log-level=warning",
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/orchestrator.cjs --log-level=warning",
     "typecheck": "tsc -p tsconfig.json",
     "pretest": "npm run build",
-    "test": "esbuild test/entry.ts --bundle --platform=node --target=node20 --format=cjs --outfile=test/.build/entry.cjs --log-level=warning && node test/run.cjs",
+    "test": "esbuild test/entry.ts --bundle --platform=node --target=node24 --format=cjs --outfile=test/.build/entry.cjs --log-level=warning && node test/run.cjs && node --test test/live-voice.spec.cjs test/live-http.spec.cjs test/live-usage.spec.cjs test/live-store.spec.cjs test/rerank-retry.spec.cjs test/live-voice-improve.spec.cjs",
     "start": "node server.js"
   },
   "dependencies": {
     "@supabase/postgrest-js": "^1.16.0",
     "express": "^4.19.2",
-    "google-auth-library": "^9.14.2",
-    "undici": "^6.28.0"
+    "google-auth-library": "^10.9.1",
+    "undici": "^6.29.1",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
+    "@types/node": "^24.10.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.6.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   }
 }

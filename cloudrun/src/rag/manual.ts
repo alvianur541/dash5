@@ -1,3 +1,4 @@
+import { registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, rerankDocs } from './rerank';
 import { RAGResult, filterByFaultCode, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
 import { escapeLike, isFaultCode, manualTerms } from './terms';
@@ -36,7 +37,6 @@ export async function searchTechnicalManualMulti(
   const { rankedDocs, allDocs, usedLooseFallback, embedFailed, embedError, msCari } =
     await gatherCandidates(queries, model, faultCode, strictFilter);
 
-  // Empty because search itself failed is not "not in the manual" — surface the error instead.
   if (allDocs.length === 0) return { content: '', hasResults: false, ...(embedFailed ? { ragError: embedError } : {}) };
 
   const filteredDocs = faultCode ? filterByFaultCode(allDocs, primaryQuery) : allDocs;
@@ -62,7 +62,7 @@ export async function searchEngineManual(
 
   const kwSettled = await Promise.allSettled(
     pCodes.map(pCode =>
-      sb().from('documents').select('content')
+      sb().from('documents').select('id, content, metadata')
         .ilike('content', `%${escapeLike(pCode)}%`)
         .contains('metadata', filter)
         .limit(4),
@@ -74,6 +74,7 @@ export async function searchEngineManual(
     for (const d of r.value.data ?? []) {
       if (!d?.content || seen.has(d.content)) continue;
       seen.add(d.content);
+      registerEvidence([d]);
       allDocs.push(d.content);
     }
   }
@@ -101,16 +102,16 @@ const PERF_TOPICS: Array<{ re: RegExp; term: string }> = [
   { re: /swing\s*speed|kecepatan\s*swing|swing\s*revolution|putaran\s*swing/i, term: 'Swing' },
 ];
 
-// MACHINE TEST sections only describe the procedure; the standard values live in PERFORMANCE STANDARD.
 export async function findPerformanceStandard(model: string, topicText: string, have: string): Promise<string | null> {
   const topic = PERF_TOPICS.find(t => t.re.test(topicText));
   if (!topic || !sb()) return null;
   try {
-    const { data } = await sb().from('documents').select('content')
+    const { data } = await sb().from('documents').select('id, content, metadata')
       .contains('metadata', { Model: model })
       .ilike('content', 'Section: PERFORMANCE STANDARD%')
       .ilike('content', `%${escapeLike(topic.term)}%`)
       .limit(2);
+    registerEvidence(data ?? []);
     const fresh = (data ?? []).filter((d: { content?: string }) => d?.content && !have.includes(d.content.split('\n')[0]));
     if (!fresh.length) return null;
     console.info('[perf] %d tabel PERFORMANCE STANDARD (%s) ditambahkan', fresh.length, topic.term);
@@ -128,7 +129,6 @@ const WEIGHT_STOP = new Set([
 ]);
 const WEIGHT_ID_EN: Record<string, string> = { pompa: 'pump', silinder: 'cylinder', kabin: 'cab', mesin: 'engine', rangka: 'frame' };
 
-// Component named around "berat"/"weight": words after it first ("berat swing motor"), else before it ("swing motor beratnya").
 export function weightComponent(text: string): string | null {
   const m = WEIGHT_Q_RE.exec(text);
   if (!m) return null;
@@ -149,17 +149,90 @@ export function weightComponent(text: string): string | null {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// A component's weight is one CAUTION line inside a long removal/disassembly chunk — vectors miss it, a literal match does not.
+const SPEC_ATTRS: Array<{ re: RegExp; line: string; word: string }> = [
+  { re: /\brelief\b/i, line: 'relief[^\\n]{0,40}?pressure|relief valve set', word: 'relief' },
+  { re: /\bcharg(?:e|ing)\b/i, line: 'charg(?:e|ing)[^\\n]{0,30}?pressure|low[- ]pressure relief', word: 'pressure' },
+  { re: /\b(?:pressure|tekanan)\b/i, line: 'pressure', word: 'pressure' },
+  { re: /\b(?:flow|debit|aliran)\b/i, line: 'flow rate|flow', word: 'flow' },
+  { re: /\b(?:ampere|amper|amps?|ah|capacit(?:y|ies)|kapasitas)\b/i, line: 'capacity', word: 'capacit' },
+  { re: /\b(?:torque|torsi)\b/i, line: 'torque|tightening', word: 'torque' },
+  { re: /\b(?:speed|rpm|putaran|kecepatan)\b/i, line: 'speed|rpm', word: 'speed' },
+  { re: /\b(?:voltage|tegangan)\b/i, line: 'voltage', word: 'voltage' },
+  { re: /\b(?:resistance|resistansi|hambatan|tahanan)\b/i, line: 'resistance', word: 'resistance' },
+  { re: /\b(?:current|arus)\b/i, line: 'current', word: 'current' },
+  { re: /\b(?:temperature|suhu|temperatur)\b/i, line: 'temperature', word: 'temperature' },
+  { re: /\b(?:clearance|celah)\b/i, line: 'clearance', word: 'clearance' },
+  { re: /\bdisplacement\b/i, line: 'displacement', word: 'displacement' },
+];
+const SPEC_UNIT = '(?:MPa|kPa|bar|psi|kgf/cm|L/min|N·m|Nm|kgf·m|mm|cm3|cm³|mL|L|kg|rpm|min-1|min⁻¹|km/h|V|Ω|ohm|mA|Ah|A|°C|kW)';
+const SPEC_ID_EN: Record<string, string> = { aki: 'battery', baterai: 'battery', accu: 'battery' };
+const SPEC_NOT_COMPONENT = new Set([
+  'pressure', 'relief', 'charge', 'charging', 'flow', 'rate', 'capacity', 'torque', 'speed', 'rpm', 'voltage', 'resistance',
+  'current', 'temperature', 'clearance', 'displacement', 'value', 'values', 'standard', 'specification', 'spec', 'set',
+  'setting', 'check', 'measure', 'measurement', 'normal', 'maximum', 'minimum', 'max', 'min', 'nominal', 'rated', 'mpa',
+  'kpa', 'bar', 'psi', 'what', 'how', 'much', 'the', 'and', 'for', 'of', 'unit', 'machine', 'test', 'delivery', 'valve',
+  'ampere', 'amper', 'amp', 'amps', 'rating', 'berapa', 'brp', 'yang', 'cek', 'kalau', 'kalo', 'jika', 'ini', 'itu',
+  'pakai', 'pake', 'memakai', 'gunakan', 'using', 'use', 'untuk', 'buat', 'tolong', 'please', 'saja', 'aja', 'jadi',
+  'tekanan', 'debit', 'aliran', 'kapasitas', 'torsi', 'putaran', 'kecepatan', 'tegangan', 'resistansi', 'hambatan',
+  'tahanan', 'arus', 'suhu', 'temperatur', 'celah', 'nilai', 'standar', 'standart', 'exact', 'berikan', 'satu', 'sumber',
+  'manual', 'dari', 'dan', 'pada', 'beserta', 'sesuai', 'data',
+]);
+
+export async function findSpecLines(model: string, query: string, have: string): Promise<string | null> {
+  const attr = SPEC_ATTRS.find(a => a.re.test(query));
+  if (!attr || !sb() || !wantsNumeric(query)) return null;
+  const comp = query.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/)
+    .map(w => w.replace(/(?<=..)(?:nya|ny)$/, '')).map(w => SPEC_ID_EN[w] ?? w)
+    .filter(w => w.length >= 3 && !/^\d/.test(w) && !/^(?:zx|zw|kcm)\d/.test(w) && !SPEC_NOT_COMPONENT.has(w)).slice(0, 3);
+  if (!comp.length) return null;
+  const valueRe = new RegExp(`(?:${attr.line})[^\\n]{0,80}?\\d[\\d.,±~\\-–]*\\s*${SPEC_UNIT}(?![a-z])`, 'gi');
+  try {
+    let q = sb().from('documents').select('id, content, metadata').contains('metadata', { Model: model });
+    for (const w of comp) q = q.ilike('content', `%${escapeLike(w)}%`);
+    const { data } = await q.filter('content', 'imatch', `(${attr.line})[^\\n]{0,80}?\\d[\\d.,±~–-]*\\s*${SPEC_UNIT}`).limit(60);
+    const near = (c: string, span = 800) => [...c.matchAll(valueRe)].some(m => {
+      const before = c.slice(Math.max(0, (m.index ?? 0) - span), m.index).toLowerCase();
+      return comp.some(w => before.includes(w) || m[0].toLowerCase().includes(w));
+    });
+    const title = (c: string) => c.split('\n')[0];
+    const literalBatteryCapacity = (c: string) => {
+      if (attr.word !== 'capacit' || !comp.includes('battery')) return false;
+      const lines = c.split(/\r?\n/);
+      return lines.some((line, i) => /\bbattery\b/i.test(line)
+        && /\bcapacity\b[^\n]{0,80}\d[\d.,]*\s*Ah\b/i.test(lines.slice(i, i + 4).join(' ')));
+    };
+    registerEvidence(data ?? []);
+    const cands = (data ?? []).map((d: { content?: string }) => d?.content)
+      .filter((c: unknown): c is string => typeof c === 'string' && !have.includes(title(c)) && near(c));
+    if (!cands.length) return null;
+    const { docs, error, source } = await rerankDocs(query, capRerankPayload(cands), 2);
+    const literal = cands.filter(literalBatteryCapacity);
+    const ranked = error ? [] : docs.filter((d: { content: string; score: number }) => computeConfidence([d], source).confidence !== 'low');
+    const seenKeep = new Set<string>();
+    const keep: Array<{ content: string; score: number }> = [
+      ...literal.map((content: string) => ({ content, score: docs.find(d => d.content === content)?.score ?? 0 })),
+      ...ranked,
+    ].filter(d => !seenKeep.has(d.content) && !!seenKeep.add(d.content)).slice(0, 2);
+    if (!keep.length) return null;
+    console.info('[spec] %d chunk nilai "%s" (%s) ditambahkan: %s', keep.length, comp.join(' '), attr.word,
+      keep.map(d => `${d.score.toFixed(2)} ${title(d.content).slice(9, 60)}`).join(' | '));
+    return keep.map(d => d.content).join('\n\n---\n\n');
+  } catch {
+    return null;
+  }
+}
+
 export async function findComponentWeight(model: string, text: string, have: string): Promise<string | null> {
   const comp = weightComponent(text);
   if (!comp || !sb()) return null;
   const words = comp.split(' ');
   const lineRe = new RegExp(`\\b${words.map(escapeRe).join('\\s+')}\\w*(?:\\s*\\([^)]{1,8}\\))?(?:\\s+assembly)?\\s+weight\\b`, 'i');
   try {
-    const { data } = await sb().from('documents').select('content')
+    const { data } = await sb().from('documents').select('id, content, metadata')
       .contains('metadata', { Model: model })
       .ilike('content', `%${words.map(escapeLike).join('%')}%weight%`)
       .limit(20);
+    registerEvidence(data ?? []);
     const title = (c: string) => c.split('\n')[0].toLowerCase();
     const hits = (data ?? [])
       .filter((d: { content?: string }) => d?.content && lineRe.test(d.content.replace(/\s+/g, ' ')) && !have.includes(d.content.split('\n')[0]))

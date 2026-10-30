@@ -1,11 +1,14 @@
-import { deps } from '../deps';
+import { deps, type RerankSource } from '../deps';
+import { stage } from '../telemetry';
+import { evidenceFor, registerEvidence, type EvidenceDocument } from '../evidence';
 import { getEmbedding } from './embed';
 import { RERANK_RETURN_N, capRerankPayload, computeConfidence, mmrSelect, rerankDocs } from './rerank';
-import { NUMERIC_INTENT_RE, SPEC_TERMS, STOP_WORDS, batangKata, escapeLike, stripModelFromQuery } from './terms';
+import { NUMERIC_INTENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, stripModelFromQuery } from './terms';
 
 export const sb = () => deps().supabase as any;
 
 export interface SearchResult {
+  id?: number | string;
   content: string;
   metadata: any;
   similarity: number;
@@ -21,6 +24,8 @@ export interface RAGResult {
   ragError?: string;
   confidence?: 'high' | 'medium' | 'low';
   topScore?: number;
+  evidence?: EvidenceDocument[];
+  rerankSource?: RerankSource;
 }
 
 interface Candidates {
@@ -33,6 +38,8 @@ interface Candidates {
 }
 
 export function wantsNumeric(primaryQuery: string): boolean {
+  if (NUMERIC_INTENT_RE.test(primaryQuery)) return true;
+  if (SYMPTOM_RE.test(primaryQuery)) return false;
   return primaryQuery.toLowerCase().split(/\s+/)
       .map(w => w.replace(/[^\w°·/-]/g, ''))
       .some(w => SPEC_TERMS.has(w))
@@ -56,7 +63,7 @@ export async function gatherCandidates(
   );
 
   const ilikeAny = (filter: Record<string, string>, limit: number): Promise<{ data: Array<{ content?: string }> | null }> =>
-    sb().from('documents').select('content')
+    sb().from('documents').select('id, content, metadata')
       .or(normalizedQueries.map(sq => `content.ilike.%${escapeLike(sq)}%`).join(','))
       .contains('metadata', filter)
       .limit(limit);
@@ -78,12 +85,12 @@ export async function gatherCandidates(
     const frasaPenuh = primaryQuery.toLowerCase().trim().split(/\s+/).map(batangKata).join(' ');
     const terms = [...new Set([frasaPenuh, ...bigrams, ...stems])].slice(0, 7);
 
-    const { data, error } = await sb().rpc('match_documents_keyword_ranked', {
+    const { data, error } = await stage('db_search', async () => sb().rpc('match_documents_keyword_ranked', {
       p_terms: terms, p_filter: strictFilter, p_numeric: wantsNumericAnswer, p_match_count: 10,
-    });
+    }));
     if (error) throw new Error(error.message);
     return (Array.isArray(data) ? data : [])
-      .map((d: { content?: string }) => d?.content)
+      .map((d: { content?: string }) => { registerEvidence([d]); return d?.content; })
       .filter((c): c is string => typeof c === 'string');
   })().catch(async err => {
     console.warn('[rank] RPC gagal, fallback keyword lama:', (err as Error)?.message);
@@ -92,7 +99,7 @@ export async function gatherCandidates(
     if (!specWord) return [];
     const comps = words.filter(w => w !== specWord && !STOP_WORDS.has(w)).slice(0, 3);
     const res = await Promise.allSettled(comps.map(comp =>
-      sb().from('documents').select('content')
+      sb().from('documents').select('id, content, metadata')
         .ilike('content', `%${escapeLike(comp)}%`)
         .ilike('content', `%${escapeLike(specWord)}%`)
         .contains('metadata', strictFilter)
@@ -110,9 +117,10 @@ export async function gatherCandidates(
   const vectorPromise: Promise<SearchResult[]> = faultCode
     ? Promise.resolve([])
     : getEmbedding(embeddingQuery).then(async emb => {
-    const { data: vecData } = await sb().rpc('match_documents', {
+    const { data: vecData, error: vecError } = await stage('db_search', async () => sb().rpc('match_documents', {
       query_embedding: emb, match_count: VECTOR_MATCH_COUNT, filter: strictFilter,
-    });
+    }));
+    if (vecError) throw new Error(vecError.message);
     const hasil = (Array.isArray(vecData) ? (vecData as SearchResult[]) : [])
       .filter(d => typeof d?.similarity === 'number' && d.similarity >= VECTOR_SIMILARITY_THRESHOLD);
     console.info('[vektor] %d hasil, sim %s..%s | atas: %s',
@@ -139,11 +147,11 @@ export async function gatherCandidates(
   }
 
   if (kwSettled.status === 'fulfilled') {
-    for (const d of kwSettled.value.data ?? []) if (d?.content) kwDocs.push(d.content);
+    for (const d of kwSettled.value.data ?? []) if (d?.content) { registerEvidence([d]); kwDocs.push(d.content); }
   }
 
   if (vectorSettled.status === 'fulfilled') {
-    for (const d of vectorSettled.value) if (d.content) vecDocs.push(d.content);
+    for (const d of vectorSettled.value) if (d.content) { registerEvidence([d]); vecDocs.push(d.content); }
   }
 
   const seen  = new Set<string>();
@@ -196,15 +204,17 @@ export async function rankAndSelect(
   const tRerank = Date.now();
   const { docs: reranked, error: rerankErr, source: rerankSource } = await rerankDocs(primaryQuery, rerankInput, rerankPool);
   const msRerank = Date.now() - tRerank;
-  let top = mmrSelect(reranked, topN, 0.7);
+  let top = await stage('selection', async () => mmrSelect(reranked, topN, 0.7), { document_count: reranked.length });
 
   const KW_DIJAMIN = 2;
+  let hasUnscoredNumericPin = false;
   if (wantsNumericAnswer && top.length > 0) {
     const kandidat = rankedDocs
       .slice(0, KW_DIJAMIN)
       .filter(c => c && !top.some(t => t.content === c));
     if (kandidat.length > 0) {
-      top = [top[0], ...kandidat.map(c => ({ content: c, score: top[0].score })), ...top.slice(1)]
+      hasUnscoredNumericPin = kandidat.some(c => !reranked.some(r => r.content === c));
+      top = [top[0], ...kandidat.map(c => ({ content: c, score: reranked.find(r => r.content === c)?.score ?? 0 })), ...top.slice(1)]
         .slice(0, topN);
       console.info('[jaminan-keyword] %d chunk disisipkan', kandidat.length);
     }
@@ -212,24 +222,37 @@ export async function rankAndSelect(
 
   const { confidence, topScore } = computeConfidence(top, rerankSource);
 
-  const effectiveConfidence = (usedLooseFallback || rerankErr) && confidence === 'high'
+  const effectiveConfidence = (usedLooseFallback || rerankErr || hasUnscoredNumericPin) && confidence === 'high'
     ? 'medium'
     : confidence;
 
-  const alasanTurun = rerankErr ? ' (rerank GAGAL — skor semu)' : usedLooseFallback ? ' (loose filter)' : '';
+  const alasanTurun = rerankErr ? ' (rerank GAGAL — skor semu)'
+    : usedLooseFallback ? ' (loose filter)'
+      : hasUnscoredNumericPin ? ' (keyword pin tanpa skor)'
+        : '';
   console.info('[confidence] tm tier=%s%s topScore=%s pool=%d→%d (MMR) | cari=%dms rerank=%dms (%s)',
     effectiveConfidence, alasanTurun, topScore.toFixed(2), reranked.length, top.length, msCari, msRerank, rerankSource ?? '-');
   try {
     const m = deps().meta;
     m.msRag = (m.msRag || 0) + msCari;
     m.msRerank = (m.msRerank || 0) + msRerank;
-  } catch { /* di luar konteks request */ }
+  } catch {}
 
   console.info('[chunks] %s', top.map((t, i) =>
     `#${i + 1}(${t.score.toFixed(2)}) ${t.content.split('\n').filter(Boolean).slice(0, 3).join(' / ').slice(0, 90)}`
   ).join('  ||  '));
+  const missingIds = top.map(t => evidenceFor(t.content)).filter(d => d.document_id === null);
+  if (missingIds.length && sb()) {
+    try {
+      const model = missingIds[0].model;
+      let lookup = sb().from('documents').select('id, content, metadata').in('content', missingIds.map(d => d.content));
+      if (model) lookup = lookup.contains('metadata', { Model: model });
+      const { data } = await stage('db_search', () => lookup) as { data: Array<{ id?: number; content?: string; metadata?: any }> | null };
+      registerEvidence((data ?? []).filter(d => missingIds.some(m => m.content === d.content)));
+    } catch {}
+  }
   const content = top.map(t => t.content).join('\n\n---\n\n');
-  return { content, hasResults: true, confidence: effectiveConfidence, topScore, ...(rerankErr ? { ragError: rerankErr } : {}) };
+  return { content, hasResults: top.length > 0, evidence: top.map(t => ({ ...evidenceFor(t.content, wantsNumericAnswer && rankedDocs.slice(0, 2).includes(t.content) ? 'numeric' : 'retrieved'), score: t.score, score_source: reranked.some(r => r.content === t.content) ? rerankSource : undefined })), rerankSource, confidence: effectiveConfidence, topScore, ...(rerankErr ? { ragError: rerankErr } : {}) };
 }
 
 export type HybridResult = { content: string; similarity?: number; match_type?: string; metadata?: any };
@@ -238,8 +261,8 @@ export function hybrid(
   queryText: string, embedding: number[], matchCount: number,
   filter: Record<string, string>, threshold: number,
 ): Promise<{ data: HybridResult[] | null }> {
-  return sb().rpc('match_documents_hybrid', {
+  return stage('db_search', () => sb().rpc('match_documents_hybrid', {
     query_text: queryText, query_embedding: embedding, match_count: matchCount,
     filter, similarity_threshold: threshold,
-  }) as unknown as Promise<{ data: HybridResult[] | null }>;
+  }).then((r: { data: HybridResult[] | null }) => { registerEvidence(r.data ?? []); return r; })) as unknown as Promise<{ data: HybridResult[] | null }>;
 }

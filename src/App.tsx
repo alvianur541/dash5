@@ -1,7 +1,8 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
+import { LiveBar } from './components/LiveVoice';
 import { LoginPage } from './components/LoginPage';
 import { PocketModal } from './components/PocketModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -19,6 +20,9 @@ import { useSwipeSidebar } from './hooks/useSwipeSidebar';
 import { useAppRefresh } from './hooks/useAppRefresh';
 import { useChat } from './hooks/useChat';
 import { useModelSwitch } from './hooks/useModelSwitch';
+import { useLiveVoice } from './hooks/useLiveVoice';
+
+const LIVE_ENABLED = import.meta.env?.VITE_LIVE_VOICE_ENABLED === 'true';
 
 export default function App() {
   const { user, loading: authLoading } = useAuth();
@@ -29,15 +33,24 @@ export default function App() {
     messages, isTyping, isStreaming, error, setError, agentEvents,
     sessionList, currentSessionId, loadingSession,
     deleteConfirmId, setDeleteConfirmId, deleteAllConfirm, setDeleteAllConfirm,
-    mountedRef, messagesRef, lastSentRef, queued, setQueued,
+    mountedRef, messagesRef, lastSentRef,
     stopStreaming, startNewSession, handleSelectSession,
     confirmDelete, confirmDeleteAll, handleSendMessage, retryLast,
+    liveUpsert, livePersist,
   } = useChat(user, isOnline);
 
+  const onLiveEnd = useCallback((err?: string) => { livePersist(); if (err) setError(err); }, [livePersist, setError]);
+  const { phase: livePhase, active: liveActive, allowed: liveAllowed, start: liveStart, stop: liveStop, interrupt: liveInterrupt } = useLiveVoice(user?.uid, selectedModel, liveUpsert, livePersist, onLiveEnd, () => messagesRef.current);
+  const startLive = useCallback(() => { setError(null); void liveStart(); }, [liveStart, setError]);
+  const newChat = useCallback(() => { liveStop(); startNewSession(); }, [liveStop, startNewSession]);
+  const selectSession = useCallback((id: string) => { liveStop(); return handleSelectSession(id); }, [liveStop, handleSelectSession]);
+  useEffect(() => () => liveStop(), [user?.uid, liveStop]);
+
   const onSwitchUnit = useCallback((model: UnitModel) => {
+    liveStop();
     setSelectedModel(model);
     startNewSession();
-  }, [setSelectedModel, startNewSession]);
+  }, [liveStop, setSelectedModel, startNewSession]);
 
   const { modelSheet, setModelSheet, switchConfirm, setSwitchConfirm, handleSelectModel, confirmSwitch } =
     useModelSwitch({ selected: selectedModel, hasMessages: messages.length > 0, onSwitch: onSwitchUnit });
@@ -55,7 +68,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="vv-fill flex items-center justify-center bg-[var(--bg-app)]">
+      <div className="relative h-full flex items-center justify-center bg-[var(--bg-app)]">
         <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
       </div>
     );
@@ -66,14 +79,15 @@ export default function App() {
   const userName = (user.displayName || 'Operator').split(' ')[0];
 
   return (
-    <div className="flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <>
+    <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
       <Sidebar
         selectedModel={selectedModel}
         onSelectModel={handleSelectModel}
-        onNewChat={startNewSession}
+        onNewChat={newChat}
         sessions={sessionList}
         currentSessionId={currentSessionId}
-        onSelectSession={handleSelectSession}
+        onSelectSession={selectSession}
         onDeleteSession={setDeleteConfirmId}
         onDeleteAllSessions={() => setDeleteAllConfirm(true)}
         isCollapsed={isSidebarCollapsed}
@@ -92,9 +106,9 @@ export default function App() {
         <AnimatePresence>
           {isSidebarCollapsed && (
             <m.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1, transitionEnd: { willChange: 'auto' } }}
+              exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               className="shrink-0 topbar-native"
             >
@@ -114,7 +128,7 @@ export default function App() {
                 <button onClick={toggleTheme} className="topbar-hamburger" aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}>
                   {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
                 </button>
-                <button onClick={startNewSession} className="topbar-newchat" aria-label="Chat baru">
+                <button onClick={newChat} className="topbar-newchat" aria-label="Chat baru">
                   <SquarePen size={16} />
                 </button>
               </div>
@@ -130,10 +144,7 @@ export default function App() {
         <StatusBanner id="online" show={showBackOnline} tone="ok" icon={<Wifi size={13} />}>
           <strong className="font-semibold">Sinyal kembali</strong> — Koneksi aktif, siap bertanya lagi.
         </StatusBanner>
-        <StatusBanner id="queued" show={!!queued && !isOnline} tone="warn" icon={<Loader2 size={13} className="animate-spin" />}
-          action={<button onClick={() => setQueued(null)}>Batal</button>}>
-          <strong className="font-semibold">Menunggu sinyal</strong> — pertanyaan akan terkirim otomatis saat online.
-        </StatusBanner>
+
         <StatusBanner id="error" show={!!error} tone="error" icon={<AlertCircle size={15} />}
           action={<div className="flex items-center gap-3">
             {lastSentRef.current && !isTyping && !isStreaming && (
@@ -145,6 +156,7 @@ export default function App() {
         </StatusBanner>
 
         <ChatWindow
+          key={`${user.uid}:${currentSessionId ?? "new"}`}
           messages={messages}
           isTyping={isTyping}
           isStreaming={isStreaming}
@@ -158,14 +170,20 @@ export default function App() {
         />
 
         <div ref={inputBarRef} className="input-bar-float">
-          <MessageInput
-            onSendMessage={handleSendMessage}
-            disabled={isTyping}
-            selectedModel={selectedModel}
-            isOffline={!isOnline}
-            isStreaming={isTyping || isStreaming}
-            onStop={stopStreaming}
-          />
+          {liveActive ? (
+            <LiveBar phase={livePhase} unit={selectedModel} onStop={liveStop} onInterrupt={liveInterrupt} />
+          ) : (
+            <MessageInput
+              key={user.uid}
+              onSendMessage={handleSendMessage}
+              disabled={isTyping}
+              selectedModel={selectedModel}
+              isOffline={!isOnline}
+              isStreaming={isTyping || isStreaming}
+              onStop={stopStreaming}
+              onLive={LIVE_ENABLED && liveAllowed ? startLive : undefined}
+            />
+          )}
         </div>
       </main>
 
@@ -200,5 +218,6 @@ export default function App() {
         onCancel={() => setDeleteConfirmId(null)}
       />
     </div>
+    </>
   );
 }

@@ -4,8 +4,8 @@ import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
-  const baseEnv = loadEnv('', '.', '');
+export default defineConfig(({ mode }) => {
+  const baseEnv = loadEnv(mode, '.', '');
   return {
     plugins: [
       react(),
@@ -14,11 +14,12 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         workbox: {
           cleanupOutdatedCaches: true,
+          importScripts: ['/sw-cache-cleanup-v1.js'],
           skipWaiting: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,woff2}'],
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/(?:api|v1|supabase)(?:\/|$)/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/[^/]+\/(rest|auth|storage|realtime)\/v1\//i,
@@ -29,7 +30,7 @@ export default defineConfig(() => {
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: /^https:\/\/dash5\.my\.id\/(api|v1)\//i,
+              urlPattern: /^https:\/\/[^/]+\/(?:api|v1|supabase)(?:\/|$)/i,
               handler: 'NetworkOnly',
             },
             {
@@ -45,7 +46,7 @@ export default defineConfig(() => {
         },
         manifest: {
           name: 'Hexindo Technical Assistant',
-          short_name: 'Dash⁵',
+          short_name: 'Hexindo',
           description: 'AI-powered heavy equipment troubleshooting assistant for field technicians',
           lang: 'id',
           theme_color: '#1A1915',
@@ -63,7 +64,10 @@ export default defineConfig(() => {
       }),
     ],
 
-    define: {},
+    define: {
+      'import.meta.env.VITE_LIVE_VOICE_ENABLED': JSON.stringify(baseEnv.VITE_LIVE_VOICE_ENABLED ?? (mode === 'production' ? 'true' : 'false')),
+      'import.meta.env.VITE_LIVE_BACKEND_URL': JSON.stringify(baseEnv.VITE_LIVE_BACKEND_URL ?? (mode === 'production' ? 'https://dash5-vertexai-proxy-esv2f6y7ya-as.a.run.app' : '')),
+    },
 
     resolve: {
       alias: {
@@ -76,6 +80,7 @@ export default defineConfig(() => {
         '/api': {
           target: baseEnv.DEV_API_TARGET,
           changeOrigin: true,
+          ws: true,
           rewrite: p => p.replace(/^\/api/, ''),
         },
       },

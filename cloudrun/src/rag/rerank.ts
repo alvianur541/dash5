@@ -27,7 +27,6 @@ interface RerankedDoc { content: string; score: number }
 
 interface RerankResult { docs: RerankedDoc[]; error?: string; source?: RerankSource }
 
-// Whole chunk, not the first 2500 chars (#1 45→50/59 in the v3 benchmark); the cap only bounds 28k-char outliers.
 const RERANK_DOC_CAP = 8000;
 
 export async function rerankDocs(query: string, docs: string[], topN: number): Promise<RerankResult> {
@@ -36,7 +35,9 @@ export async function rerankDocs(query: string, docs: string[], topN: number): P
   const scoringDocs = docs.map(d => d.length > RERANK_DOC_CAP ? d.slice(0, RERANK_DOC_CAP) : d);
 
   try {
-    const out = await deps().rerank(query, scoringDocs, topN);
+    const request = deps().resolvedQuestion;
+    const scoringQuery = request ? `${query}\n\nKonteks teknisi: ${request.text}` : query;
+    const out = await deps().rerank(scoringQuery, scoringDocs, topN);
     if (out.error) throw new Error(out.error);
     const ranked = out.results
       .map(r => ({ content: docs[r.index], score: r.score }))
@@ -50,7 +51,6 @@ export async function rerankDocs(query: string, docs: string[], topN: number): P
   }
 }
 
-// Google scores run lower than Cohere for the same relevance; thresholds are per source.
 const THRESHOLDS: Record<RerankSource, { high: number; medium: number }> = {
   cohere: { high: 0.45, medium: 0.25 },
   google: { high: Number(process.env.GOOGLE_RANK_HIGH) || 0.30, medium: Number(process.env.GOOGLE_RANK_MEDIUM) || 0.10 },
@@ -77,7 +77,9 @@ function mmrJaccard(a: Set<string>, b: Set<string>): number {
 
 export function mmrSelect(docs: RerankedDoc[], finalN: number, lambda = 0.7): RerankedDoc[] {
   if (docs.length <= finalN) return docs;
-  const pool = docs.map(d => ({ d, tok: mmrTokens(d.content) }));
+  const positive = docs.filter(d => d.score > 0);
+  const candidates = positive.length >= finalN ? positive : docs;
+  const pool = candidates.map(d => ({ d, tok: mmrTokens(d.content) }));
   pool.sort((a, b) => b.d.score - a.d.score);
   const selected = [pool.shift()!];
   while (selected.length < finalN && pool.length > 0) {

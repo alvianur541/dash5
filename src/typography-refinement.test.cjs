@@ -1,0 +1,69 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const read = file => readFileSync(path.join(__dirname, file), 'utf8');
+const css = read('index.css').replace(/\/\*[\s\S]*?\*\//g, '');
+const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].trim() === selector).map(m => m[2]).join(';');
+const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1].trim();
+
+test('conversation prose and user messages are 14px to sit level with the sidebar', () => {
+  for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
+    assert.equal(property(selector, 'font-size'), '14px');
+    assert.equal(property(selector, 'line-height'), '1.65');
+  }
+  assert.doesNotMatch(css, /@media[^{}]*\{\s*\.markdown-body\s*\{/);
+  assert.equal(property('body', 'font-size'), '14px');
+});
+
+test('AI answers read in a local serif; tables and source tags stay sans', () => {
+  assert.equal(property('.markdown-body', 'font-family'), 'var(--font-serif)');
+  assert.match(css, /font-family: 'Source Serif 4'[^}]*url\('\/fonts\/source-serif-4-v1\.woff2'\)/);
+  assert.ok(readFileSync(path.join(__dirname, '../public/fonts/source-serif-4-v1.woff2')).subarray(0, 4).equals(Buffer.from('wOF2')));
+  assert.equal(property('.markdown-body table', 'font-family'), 'var(--font-sans)');
+});
+
+test('heading size, weight and spacing establish a relative hierarchy', () => {
+  const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
+  assert.deepEqual(sizes, [17, 16, 15]);
+  assert.ok(sizes.every(size => size > 14));
+  assert.match(css, /font-weight: 650;[\s\S]*margin-top: 1\.55em;\s*margin-bottom: 0\.4em/);
+});
+
+test('composer is 15px on phones (zoom locked by maximum-scale=1), 14px on desktop, 24px leading', () => {
+  const input = read('components/MessageInput.tsx');
+  assert.match(input, /font-ui text-\[15px\] md:text-\[14px\][^\n]+leading-\[24px\]/);
+});
+
+test('surrounding navigation and modal roles stay subordinate to conversation prose', () => {
+  const sidebar = read('components/Sidebar.tsx');
+  assert.match(sidebar, /className="sb-unit truncate"/);
+  assert.doesNotMatch(sidebar, /text-\[11\.5px\]|font-semibold uppercase tracking/);
+  assert.equal(property('.sb-unit', 'font-size'), '13.5px');
+  assert.equal(property('.sb-row', 'font-size'), '14px');
+  assert.equal(property('.sb-head', 'font-size'), '14px');
+  assert.doesNotMatch(css, /text-transform: uppercase; letter-spacing: 0.07em/);
+  assert.equal(property('.sidebar-font', 'font-family'), 'var(--font-ui)');
+  assert.match(css, /font-family: 'Plus Jakarta Sans'[^}]*plus-jakarta-sans-v1.woff2/);
+  assert.match(sidebar, /sidebar-font/);
+  assert.match(read('components/ConfirmDialog.tsx'), /font-heading font-semibold text-\[17px\]/);
+  assert.match(read('components/ModelSheet.tsx'), /text-\[17px\] font-heading/);
+  assert.match(read('components/ChangePasswordDialog.tsx'), /font-heading font-semibold text-\[17px\]/);
+  assert.match(read('components/SupportModal.tsx'), /text-\[17px\] font-heading/);
+  assert.equal(property('.topbar-model-name', 'font-size'), '15px');
+});
+
+test('table rows remain dense, nowrap and deliberately horizontally scrollable', () => {
+  assert.equal(property('.markdown-body table', 'font-size'), '13px');
+  assert.match(rule('.markdown-body table'), /width: max-content; min-width: 100%/);
+  assert.equal(property('.markdown-table-wrap', 'overflow-x'), 'auto');
+  assert.match(css, /\.markdown-body tbody td, \.markdown-body td\.md-text \{ white-space: nowrap; \}/);
+  assert.match(css, /\.markdown-body td\.md-long \{ white-space: normal; min-width: 16em; max-width: 22em; \}/);
+  assert.equal(property('.markdown-body table code.code-copy', 'font-size'), '14px');
+  assert.equal(property('.markdown-body code', 'font-family'), 'var(--font-mono)');
+  assert.equal(property('.markdown-body code', 'font-size'), '14px');
+  assert.equal(property('.markdown-body table code', 'font-family'), 'var(--font-mono)');
+  assert.equal(property('.markdown-body td.md-num', 'font-family'), 'var(--font-mono)');
+  assert.equal(property('.markdown-body td.md-price', 'font-family'), 'var(--font-mono)');
+  assert.match(read('components/ChatWindow.tsx'), /overflow-x-hidden/);
+});

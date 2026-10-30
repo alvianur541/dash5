@@ -29,9 +29,24 @@ interface UsageMeta {
   thoughtsTokenCount?: number; cachedContentTokenCount?: number;
 }
 
+const SAKIT_MS = 5 * 60_000;
+const sakitSampai = new Map<string, number>();
+export function resetPemutus(): void { sakitSampai.clear(); }
+function tandaiSakit(model: string, sebab: string): void {
+  if (!sakitSampai.has(model)) console.warn('[pemutus] %s ditandai sakit %d mnt (%s)', model, SAKIT_MS / 60_000, sebab);
+  sakitSampai.set(model, Date.now() + SAKIT_MS);
+}
+function urutanModel(): string[] {
+  const now = Date.now();
+  for (const [m, t] of sakitSampai) if (t <= now) sakitSampai.delete(m);
+  const sehat = MODEL_CHAIN.filter(m => !sakitSampai.has(m));
+  if (sehat.length === MODEL_CHAIN.length || !sehat.length) return [...MODEL_CHAIN];
+  console.warn('[pemutus] lewati dulu %s → %s', MODEL_CHAIN.filter(m => sakitSampai.has(m)).join(','), sehat[0]);
+  return [...sehat, ...MODEL_CHAIN.filter(m => sakitSampai.has(m))];
+}
+
 function catatSebab(sebab: string): void {
-  // First cause only — that is what made the primary model fail.
-  try { const m = deps().meta; if (!m.fallbackSebab) m.fallbackSebab = sebab; } catch { /* di luar konteks */ }
+  try { const m = deps().meta; if (!m.fallbackSebab) m.fallbackSebab = sebab; } catch {}
 }
 
 function pastDeadline(): boolean {
@@ -50,7 +65,6 @@ export async function callProxyStream(
   enableGoogleSearch = false,
 ): Promise<string> {
   const STREAM_TIMEOUT_MS = 90_000;
-  // 45 s, not 25 — two stall retries burn 20 s, leaving the third connection no time to finish.
   const FIRST_TOKEN_TIMEOUT_MS = 45_000;
 
   const MAX_ATTEMPT = Math.max(3, MODEL_CHAIN.length);
@@ -58,16 +72,21 @@ export async function callProxyStream(
   let fullText = '';
   let modelUsed = MODEL;
   let usage: UsageMeta | null = null;
-  const modelAt = (n: number) => MODEL_CHAIN[Math.min(n - 1, MODEL_CHAIN.length - 1)];
+  const chain = urutanModel();
+  const modelAt = (n: number) => chain[Math.min(n - 1, chain.length - 1)];
 
   while (true) {
     attempt++;
     fullText = '';
     usage = null;
     modelUsed = modelAt(attempt);
+    if (attempt === 1 && modelUsed !== MODEL) {
+      try { deps().meta.fallbackTo = modelUsed; } catch {}
+      catatSebab('pemutus');
+    }
     if (attempt > 1) {
       console.warn('[fallback] percobaan %d → model %s', attempt, modelUsed);
-      try { deps().meta.fallbackTo = modelUsed; } catch { /* di luar konteks */ }
+      try { deps().meta.fallbackTo = modelUsed; } catch {}
     }
     let upstreamError: string | null = null;
     let quotaFull = false;
@@ -86,8 +105,32 @@ export async function callProxyStream(
       }
     }, FIRST_TOKEN_TIMEOUT_MS);
 
-    try {
-      await deps().stream(clampThinking(body, modelUsed), modelUsed, c => {
+    type Lane = { model: string; ctrl: AbortController; done: boolean };
+    const lanes: Lane[] = [];
+    const running: Promise<void>[] = [];
+    let winner: Lane | null = null;
+    const ambil = (lane: Lane) => {
+      if (winner) return;
+      winner = lane;
+      for (const l of lanes) if (l !== lane) l.ctrl.abort();
+      if (lane.model !== modelUsed) {
+        console.warn('[hedge] %s lebih dulu menjawab dari %s', lane.model, modelUsed);
+        modelUsed = lane.model;
+        try { deps().meta.fallbackTo = modelUsed; } catch {}
+        catatSebab('hedge');
+      }
+    };
+    const masihAdaLain = (lane: Lane) => !winner && lanes.some(l => l !== lane && !l.done);
+    const startLane = (m: string) => {
+      const lane: Lane = { model: m, ctrl: new AbortController(), done: false };
+      lanes.push(lane);
+      if (ctrl.signal.aborted) lane.ctrl.abort();
+      ctrl.signal.addEventListener('abort', () => lane.ctrl.abort());
+      running.push(deps().stream(clampThinking(body, m), m, c => {
+        if (winner && winner !== lane) return;
+        if (c.error && masihAdaLain(lane)) { lane.ctrl.abort(); return; }
+        if (!c.error && (c.live || c.text)) ambil(lane);
+
         if (c.error) {
           if (c.code === 429) { quotaFull = true; ctrl.abort(); return; }
           upstreamError = String(c.error);
@@ -105,10 +148,30 @@ export async function callProxyStream(
             ctrl.abort();
           }
         }
-      }, { enableGoogleSearch, signal: ctrl.signal });
-    } catch (err) {
-      if (!ctrl.signal.aborted) upstreamError = (err as Error)?.message ?? 'Stream gagal';
+      }, { enableGoogleSearch, signal: lane.ctrl.signal }).then(
+        () => { lane.done = true; },
+        err => {
+          lane.done = true;
+          if (lane.ctrl.signal.aborted || masihAdaLain(lane)) return;
+          if (!ctrl.signal.aborted) upstreamError = (err as Error)?.message ?? 'Stream gagal';
+        },
+      ));
+    };
+    const cadangan = chain.find(m => m !== modelUsed);
+    const lvl = clampThinking(body, modelUsed).generationConfig?.thinkingConfig?.thinkingLevel;
+    const hedgeMs = Number(process.env.HEDGE_MS) || (lvl === 'low' || lvl === 'minimal' ? 10_000 : 20_000);
+    const hedgeTimer = cadangan ? setTimeout(() => {
+      if (!winner && !ctrl.signal.aborted && !lanes[0]?.done && !pastDeadline()) {
+        console.warn('[hedge] %s belum menjawab %d dtk — kirim %s paralel', modelUsed, hedgeMs / 1000, cadangan);
+        startLane(cadangan);
+      }
+    }, hedgeMs) : null;
+
+    try {
+      startLane(modelUsed);
+      for (let n = 0; n !== running.length;) { n = running.length; await Promise.all(running); }
     } finally {
+      if (hedgeTimer) clearTimeout(hedgeTimer);
       clearTimeout(watchdog);
       clearTimeout(hardTimer);
     }
@@ -117,6 +180,7 @@ export async function callProxyStream(
       if (attempt < MAX_ATTEMPT && !pastDeadline()) {
         console.warn('[fallback] %s 429 (kapasitas penuh) — pindah model', modelUsed);
         catatSebab('429');
+        tandaiSakit(modelUsed, '429');
         continue;
       }
       throw new Error('KUOTA_PENUH');
@@ -149,10 +213,10 @@ export async function callProxyStream(
     if (!firstTokenSeen && !fullText.trim() && canRetry) {
       console.warn('[stream] tak ada token sama sekali — percobaan %d/%d, pindah model', attempt, MAX_ATTEMPT);
       catatSebab('hang');
+      tandaiSakit(modelUsed, 'hang');
       await tunggu(300);
       continue;
     }
-    // A finished Vertex stream always ends with finishReason; none means the connection was cut.
     if (!finishReason && fullText.trim()) {
       if (canRetry) {
         console.warn('[stream] jawaban sepotong (%d huruf, tanpa finishReason) — percobaan %d/%d, ulangi', fullText.trim().length, attempt, MAX_ATTEMPT);
@@ -167,7 +231,6 @@ export async function callProxyStream(
       break;
     }
     if (finishReason === 'MAX_TOKENS') {
-      // Same cap would truncate again; retrying only burns quota and drops to the fallback model.
       console.warn('[stream] finishReason=MAX_TOKENS setelah %d huruf — batas panjang, tidak diulang', fullText.trim().length);
       fullText += STREAM_LONG_NOTE;
       onChunk(STREAM_LONG_NOTE);
@@ -187,7 +250,7 @@ export async function callProxyStream(
   }
 
   const u = usage as UsageMeta | null;
-  addUsage(u?.promptTokenCount, u?.candidatesTokenCount, u?.thoughtsTokenCount, u?.cachedContentTokenCount);
+  addUsage(u?.promptTokenCount, u?.candidatesTokenCount, u?.thoughtsTokenCount, u?.cachedContentTokenCount, modelUsed);
   const inp = u?.promptTokenCount ?? 0;
   const cache = u?.cachedContentTokenCount ?? 0;
   deps().meta.modelUsed = modelUsed;

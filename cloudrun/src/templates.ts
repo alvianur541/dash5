@@ -3,19 +3,21 @@ import { UNIT_MODELS } from './types';
 export type Lang = 'id' | 'en' | 'ja';
 
 const JP_RE = /[぀-ヿ一-鿿]/;
-const EN_RE = /\b(what|who|whose|how|why|when|where|which|can|could|would|should|do|does|did|is|are|was|were|please|tell|explain|show|about|the|and|for)\b/i;
-const ID_RE = /\b(apa|siapa|kenapa|mengapa|gimana|bagaimana|kapan|dimana|yang|itu|ini|nggak|ngga|tidak|bisa|tolong|kamu|aku|saya|untuk|dari|dengan|kalau|sudah|belum)\b/i;
+const EN_RE = /\b(what|who|whose|how|why|when|where|which|could|would|should|do|does|did|is|are|was|were|please|tell|explain|show|about|the|and|for|i|i[’']m|i[’']ve|i[’']ll|i[’']d|am|it|it[’']s|its|my|this|that|these|have|has|had|been|not|still|so|you|your|we|they|with|to|of|but|if|there|already|using|checked|need|want|will|english)\b/i;
+const ID_RE = /\b(apa|siapa|kenapa|mengapa|gimana|bagaimana|kapan|dimana|yang|itu|ini|nggak|ngga|tidak|bisa|tolong|kamu|aku|saya|untuk|dari|dengan|kalau|sudah|belum|saat|pakai|pake|ganti|masih|udah|gak|enggak|aja|dong|nih|sih|kok|ada|mau|coba|cek|harus|lagi|juga|atau|kalo|klo|dan|berapa|brp|pada|di|ke|semua|hasil|jika|jadi|terus|tapi|karena|nilai|apakah|mana|nya)\b/i;
 
 export function detectLang(text: string): Lang | null {
   if (JP_RE.test(text)) return 'ja';
-  const id = ID_RE.test(text);
-  const en = EN_RE.test(text);
+  const t = text.replace(/\bthanks?\s*(?:you|u)\b/gi, ' ').replace(/\bCAN\b/g, ' ');
+  const id = ID_RE.test(t);
+  const en = EN_RE.test(t);
   if (id && !en) return 'id';
   if (en && !id) return 'en';
   return null;
 }
 
-export function sessionLang(current: string, history: { role: string; content: string }[] = []): Lang {
+export function sessionLang(current: string, history: { role: string; content: string }[] = [], hint?: Lang | null): Lang {
+  if (hint) return hint;
   const now = detectLang(current);
   if (now) return now;
   for (let i = history.length - 1; i >= 0; i--) {
@@ -31,10 +33,9 @@ function pick<T>(lang: Lang, opts: { id: T; en: T; ja: T }): T {
   return opts[lang];
 }
 
-// Photo turns wrap the caption in Indonesian instructions; without this the model answers in Indonesian.
 export function langDirective(lang: Lang): string {
   return pick(lang, {
-    id: '',
+    id: '[BAHASA: Teknisi menulis dalam bahasa Indonesia. Tulis SELURUH jawaban dalam bahasa Indonesia, walau jawaban sebelumnya berbahasa lain. Salin part number, kode, angka, dan satuan persis.]',
     en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English — headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly.]',
     ja: '[言語: 技術者は日本語で書いています。回答はすべて日本語で書いてください（見出し・説明・手順・締めくくりまで）。上の指示とマニュアルデータは内部用でインドネシア語の場合がありますが、その言語をまねしないでください。部品番号・コード・数値・単位はそのまま写してください。]',
   });
@@ -63,8 +64,9 @@ export const RERANK_DEGRADED_NOTE =
   '\n\n[PERINGATAN SISTEM — WAJIB DISAMPAIKAN] Mesin pemeringkat (reranker) sedang tidak bisa dihubungi, '
   + 'kemungkinan kena batas pemakaian. Data manual di bawah TETAP ASLI dan boleh dipakai, tapi URUTANNYA '
   + 'belum tersaring — chunk paling relevan bisa saja tidak di urutan pertama. '
-  + 'BUKA jawabanmu dengan satu kalimat singkat yang memberi tahu hal ini, lalu jawab seperti biasa. '
-  + 'Ingatkan sekali agar angka/PN penting diverifikasi ke manual. JANGAN mengarang untuk menutupi kekurangan urutan.';
+  + 'BUKA jawabanmu dengan satu kalimat singkat berbahasa awam, mis. "Pencarian manual sedang kurang optimal, jadi cek ulang angka penting ke manual ya", lalu jawab seperti biasa. '
+  + 'Jangan sebut istilah teknis sistem (reranker, mesin pemeringkat, chunk, server). '
+  + 'JANGAN mengarang untuk menutupi kekurangan urutan.';
 
 export function faultCodeNotFoundTemplate(faultQuery: string, model: string, lang: Lang = 'id'): string {
   if (lang === 'en') {
@@ -151,8 +153,8 @@ export function foreignModelTemplate(foreign: string, activeModel: string, lang:
     : `Manual **${foreign}** belum ada di sistemku. Aku cuma pegang data unit: ${UNIT_MODELS.join(', ')}.\n\nAku ngga bisa bantu diagnosa unit itu — jawabanku harus dari manual resmi, bukan kira-kira.\n\nAda yang mau dicek di **${activeModel}**?`;
 }
 
-export function offTopicTemplate(query = '', history: { role: string; content: string }[] = []): string {
-  const lang = sessionLang(query, history);
+export function offTopicTemplate(query = '', history: { role: string; content: string }[] = [], hint?: Lang | null): string {
+  const lang = sessionLang(query, history, hint);
   if (lang === 'ja') {
     return `すみません、その質問は対応範囲外です。
 ユニットに関すること（フォルトコード、トラブルシューティング、スペック、パーツ）ならお答えできます。
@@ -181,6 +183,6 @@ export const FALLBACK_RESPONSE = 'Maaf, AI tidak berhasil menyusun jawaban kali 
 export const EXTERNAL_DIRECTIVE = (model: string): string =>
   `[SUMBER EKSTERNAL] Manual internal ${model} tidak memuat data spesifik untuk pertanyaan ini. Jawab profesional memakai prinsip teknik umum + hasil penelusuran web. ATURAN WAJIB:
 - Sampaikan sekali di awal, natural: jawaban ini rujukan umum industri, bukan dari manual resmi ${model}.
-- Angka eksekusi-kritis (torque, tekanan, PN, clearance, fault code) DILARANG diklaim sebagai spec resmi unit. Kalau memberi angka, tandai sebagai "kisaran umum" dan minta verifikasi ke manual fisik unit.
+- Angka eksekusi-kritis (torque, tekanan, PN, clearance, fault code) DILARANG diklaim sebagai spec resmi unit. Nilai ukur komponen (resistansi, tegangan, arus, tekanan setel, clearance) JANGAN ditulis angkanya sama sekali — beri metode pembanding dengan komponen kembaran di unit yang sama + arahkan ke Technical Support Department.
 - Fokus: prinsip kerja, alur diagnosa sistematis, penyebab probable, praktik standar industri.
 - Ringkas, actionable, register rekan teknisi. Jangan menyalin mentah hasil web — sintesiskan.`;

@@ -4,6 +4,9 @@ import { AlertCircle, LogIn, Loader2, Sun, Moon, Eye, EyeOff } from 'lucide-reac
 import { m, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { useAuth } from './AuthProvider';
+import { DemoBanner } from './DemoBanner';
+
+
 
 interface LoginPageProps {
   theme: 'dark' | 'light';
@@ -18,6 +21,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
   const [loginLoading, setLoginLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
 
+
   const isDark = theme === 'dark';
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -27,7 +31,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
   };
 
   const inputClass = cn(
-    "w-full px-4 py-3 rounded-xl text-[14px] outline-none transition-all",
+    "w-full px-4 py-3 rounded-xl text-[16px] outline-none transition-all",
     "bg-[var(--bg-card)] border text-[var(--text-primary)] placeholder-[var(--text-muted)]",
     "focus:ring-2 focus:ring-[var(--accent-main)]/20 focus:border-[var(--accent-main)]/50",
     isDark ? "border-[var(--border-main)]" : "border-black/10 shadow-sm"
@@ -35,7 +39,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
 
   return (
     <div className={cn(
-      "vv-fill overflow-y-auto flex flex-col items-center justify-center px-4 transition-colors duration-400 bg-[var(--bg-app)]"
+      "relative h-full w-full overflow-y-auto flex flex-col items-center justify-center px-4 bg-[var(--bg-app)]"
     )}>
       <button
         onClick={onThemeToggle}
@@ -56,7 +60,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
       >
         <div className="flex flex-col items-center gap-3">
           <div className="flex items-center justify-center">
-            <span className="login-logo"><img src="/haplogo.png" alt="Hexindo Technical Assistant" className="h-14 w-auto" decoding="sync" fetchPriority="high" /></span>
+            <span className="login-logo"><img src="/haplogo.png" alt="Hexindo Technical Assistant" className="logo-light h-[56px] w-auto" decoding="sync" fetchPriority="high" /><img src="/hexindo-logo-dark-v5.png" alt="Hexindo Technical Assistant" className="logo-dark h-[68.6px] w-auto" decoding="sync" fetchPriority="high" /></span>
           </div>
           <h1 className="text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
             Hexindo Technical Assistant
@@ -135,9 +139,11 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
                 : <><span>Masuk</span><LogIn className="w-4 h-4" /></>
               }
             </button>
+            <DemoBanner />
           </m.form>
         </div>
       </m.div>
+
 
     </div>
   );

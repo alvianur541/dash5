@@ -1,7 +1,6 @@
 import { UNIT_MODELS } from '../types';
 
 const FAULT_CODE_RE = /^(?:[A-Z]{1,3}\s*:?\s*(?:(?=[0-9A-F]*\d)[0-9A-F]{4,6}-[0-9A-F]{1,4}|\d{2,6}-[0-9A-F]{1,4}|\d{4,6})|\d{3,6}(?:-[0-9A-F]{1,4})?)$/i;
-// Currency, unit and interval words before a number ("rp 50000", "pkt 2000") are not fault-code prefixes.
 const NOT_CODE_PREFIX_RE = /^(?:rp|pm|pkt|jam|hm|hr|pn|no|kg|mm|cm|km|hp|kw|rpm)\s/i;
 
 export function isFaultCode(query: string): boolean {
@@ -9,16 +8,25 @@ export function isFaultCode(query: string): boolean {
   return FAULT_CODE_RE.test(q) && !NOT_CODE_PREFIX_RE.test(q);
 }
 
-const PARTS_KEYWORDS_RE = /\b(part\s*number\w*|part\s*no\.?|p\/?n[\s:]+\w|spare\s*part|suku\s*cadang|nomor\s*part|kode\s*part|harga\s*part|katalog\s*part|parts?\s*catalog|cross[-\s]?ref(?:erence)?|kompatibel|compatibility|substitu(?:te|si)|pengganti\s*part)\b/i;
+const PARTS_KEYWORDS_RE = /\b(part\s*number\w*|part\s*no\.?|p\/?n[\s:]+\w|spare\s*part|suku\s*cadang|nomor\s*part|kode\s*part|harga\s*part|katalog\s*part|parts?\s*catalog|cross[-\s]?ref(?:erence)?|kompatibel|compatibility|substitu(?:te|si)|pengganti\s*part|hexindo\s*parts?)\b/i;
 
-const HARGA_COMPONENT_RE = /\b(?:harga|price)\s+(?:promo\s+)?(?:seal|kit|pump|valve|motor|cylinder|filter|gasket|bearing|o-?ring|element|hose|sensor|coupling|grease|oil|oli|coolant|breaker|controller|reman|rotor|piston|spring|nozzle|injector|alternator|starter|battery|belt|fan|radiator|shaft|roller|idler|sprocket|track|link|shoe|tooth|teeth|adapter|cutting\s*edge|undercarriage|bucket)\b/i;
+const HARGA_COMPONENT_RE = /\b(?:harga\w*|harg\w*|hrga\w*|hrg|hraga\w*|price)\s+(?:promo\s+)?(?:seal|kit|pump|valve|motor|cylinder|filter|gasket|bearing|o-?ring|element|hose|sensor|coupling|grease|oil|oli|coolant|breaker|controller|reman|rotor|piston|spring|nozzle|injector|alternator|starter|battery|belt|fan|radiator|shaft|roller|idler|sprocket|track|link|shoe|tooth|teeth|adapter|cutting\s*edge|undercarriage|bucket)\b/i;
 
 const PART_NUMBER_RE = /\b([A-Z]{1,3}\d{5,8}-\d{4,6}|[A-Z]{1,3}\d{6,12}|\d{7,10}|\d{2,4}-\d{2,3}-\d{4,6}|\d[0-9A-Z]{4}-\d{5})\b/;
 
+export const KATA_HARGA_RE = /\b(?:harg\w*|hrg\w*|hraga\w*|price\w*|prise|biaya|cost)\b/i;
+
 export function isPartsQuery(query: string): boolean {
   return PARTS_KEYWORDS_RE.test(query)
+    || KATA_HARGA_RE.test(query)
     || HARGA_COMPONENT_RE.test(query)
-    || PART_NUMBER_RE.test(query.toUpperCase());
+    || PART_NUMBER_RE.test(query.toUpperCase())
+    || kodeKatalogSaja(query);
+}
+
+function kodeKatalogSaja(query: string): boolean {
+  const tok = query.trim().replace(/^(?:(?:cek|check|harga\w*|hrga\w*|hrg|brp|berapa)\s+)+/i, '').split(/\s+/);
+  return tok.length === 1 && tok[0].length >= 6 && /\d/.test(tok[0]) && /[A-Z]/i.test(tok[0]) && !/^(?:ZX|ZW)\d/i.test(tok[0]) && !!extractCatalogCode(tok[0]);
 }
 
 export function extractPartNumber(query: string): string | null {
@@ -28,7 +36,6 @@ export function extractPartNumber(query: string): string | null {
 
 const CATALOG_CODE_RE = /^(?:(?:HTC|HAP|MOHD)[A-Z0-9]{2,12}(?:-[A-Z]{1,3})?|SOS-IR|4S\d{5}[A-Z]{0,4}|(?:[A-Z]{1,3}\d{6,12}|\d{6,10})(?:-?[A-Z]{1,6}){1,2})$/;
 
-// Photo-only: lubricant and suffixed promo codes (HTCDH1C, 4249339-F) never match PART_NUMBER_RE.
 export function extractCatalogCode(token: string): string | null {
   const t = token.toUpperCase().replace(/\s+/g, '').replace(/[.;:]+$/, '');
   return CATALOG_CODE_RE.test(t) ? t : extractPartNumber(t);
@@ -145,6 +152,13 @@ export const STOP_WORDS = new Set([
   'how', 'what', 'why', 'when', 'where', 'please', 'help', 'tell', 'me', 'about',
 ]);
 
+export const SYMPTOM_RE = new RegExp([
+  '\\b(?:ngga?k?|nggak|gak|ga|tidak|tdk|tak|kurang|belum)\\s+(?:bisa|mau|jalan|nyala|hidup|kuat|normal|berfungsi|fungsi|bekerja|kerja|keluar|naik|turun|stabil|respon\\w*)\\b',
+  '\\b(?:mati\\w*|mogok|macet|lambat|lemot|lemah|bocor|rembes|overheat\\w*|panas|rusak|error|eror|trouble\\w*|alarm|warning|buzzer|indikator|bunyi|berisik|getar\\w*|goyang|tersendat|selip|slip|n?gedrop|drop(?:s|ped|ping)?|anjlok|ngempos|asap|berasap|hunting|melorot|kedip\\w*|blank|restart|gangguan|keluhan)\\b',
+  '\\b(?:susah|sulit)\\s+(?:start|hidup|nyala|distarter)\\b|\\bnaik\\s+turun\\b|\\bturun\\s+sendiri\\b|\\bberat\\s+sebelah\\b|\\b(?:stir|setir|steering)\\s+berat\\b',
+  '\\bnot\\s+(?:work\\w*|operat\\w*|start\\w*|mov\\w*|rotat\\w*|function\\w*)\\b|\\b(?:slow|weak|stall\\w*|leak\\w*|nois[ey]|abnormal|faulty|malfunction\\w*|fail\\w*|hunts?|hunting|drifts?|vibrat\\w*|intermittent\\w*|smoke|does\\s*n[o\']t|won\'t)\\b',
+].join('|'), 'i');
+
 export const NUMERIC_INTENT_RE = /\b(berapa|nilai|standar|standard|spesifikasi|spec|minimum|minimal|maksimum|maksimal|normal|batas|limit|toleransi|range)\b/i;
 
 export const SPEC_TERMS = new Set([
@@ -152,13 +166,14 @@ export const SPEC_TERMS = new Set([
   'displacement', 'capacity', 'kapasitas', 'rpm', 'voltage', 'tegangan',
   'resistance', 'flow', 'dimension', 'dimensi', 'gap', 'speed',
   'diameter', 'dia', 'length', 'panjang', 'width', 'lebar', 'height', 'tinggi',
-  'thickness', 'tebal', 'size', 'ukuran', 'stroke', 'depth', 'bore',
+  'thickness', 'tebal', 'size', 'ukuran', 'stroke', 'depth', 'bore', 'ampere', 'amper', 'ah',
 ]);
 
 export function expandQuery(query: string): string {
   const seen = new Set<string>();
   const extras: string[] = [];
-  for (const w of query.toLowerCase().split(/\s+/)) {
+  for (const raw of query.toLowerCase().split(/\s+/)) {
+    const w = EXPAND[raw] ? raw : raw.replace(/(?<=...)(?:nya|ny)$/, '');
     const exp = EXPAND[w];
     if (!exp) continue;
     for (const tok of exp.split(/\s+/)) {
@@ -172,7 +187,6 @@ export function expandQuery(query: string): string {
   return extras.length ? `${query} ${extras.join(' ')}` : query;
 }
 
-// Workshop Manual names the main pump assembly "pump device"; its weight and R/I steps exist only under that name.
 export function manualTerms(q: string): string {
   return /\bmain\s+pump\b/i.test(q) && /\b(?:weight|berat|removal|installation|install|disassembl\w*|assembl\w*|lifting)\b/i.test(q)
     ? q.replace(/\bmain\s+pump\b/gi, 'pump device')

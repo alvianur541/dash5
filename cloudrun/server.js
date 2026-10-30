@@ -11,13 +11,14 @@ setGlobalDispatcher(new Agent({
 const orch = require('./dist/orchestrator.cjs');
 const { rateLimit, securityHeaders, verifyToken } = require('./server/auth');
 const { ALLOWED_MODELS, BASE64_RE, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, REQUEST_DEADLINE_MS, RERANKER, SUPABASE_ANON_KEY, SUPABASE_URL, UPSTREAM_TIMEOUT_MS, imageMagicMatches } = require('./server/config');
-const { _stat, catatPemakaian, catatStat, registerMetrics, ringkasTanya } = require('./server/observability');
+const { _stat, catatLive, catatPemakaian, catatStat, registerMetrics, ringkasTanya } = require('./server/observability');
 const { cohereRerank, embedQuery, getAccessToken, googleRerank, vertexFetch } = require('./server/upstream');
 const registerTranscribe = require('./server/transcribe');
 
 const ASK_MODELS = new Set(orch.UNIT_MODELS);
 
 const app = express();
+let requestCount = 0;
 
 const BIG_BODY_PATHS = new Set(['/v1/transcribe', '/v1/ask']);
 
@@ -30,6 +31,9 @@ app.use((req, res, next) => (BIG_BODY_PATHS.has(req.path) ? next() : smallJson(r
 securityHeaders(app);
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+app.get('/v1/live/access', verifyToken, (req, res) => res.json({
+  allowed: process.env.LIVE_VOICE_ENABLED === 'true' && require('./server/live-voice').liveAllowed(req.authUser.id),
+}));
 
 registerMetrics(app);
 
@@ -42,7 +46,7 @@ function sseWrite(res, event, payload) {
   res.write(`data: ${JSON.stringify({ ev: event, ...payload })}\n\n`);
 }
 
-async function vertexStreamParsed(model, body, onChunk, signal) {
+async function vertexStreamParsed(model, body, onChunk, signal, requestId) {
   const t0 = Date.now();
   let tHeader = 0, tChunk1 = 0;
   const upstream = await vertexFetch(model, body, { stream: true, signal, label: '/v1/ask' });
@@ -50,7 +54,7 @@ async function vertexStreamParsed(model, body, onChunk, signal) {
   if (!upstream.ok) {
     const errText = await upstream.text();
     let reason = '', message = '';
-    try { const e = JSON.parse(errText).error; reason = e.status || ''; message = e.message || ''; } catch { }
+    try { const e = JSON.parse(errText).error; reason = e.status || ''; message = e.message || ''; } catch {}
     console.error('[upstream] %s HTTP %d %s: %s', model, upstream.status, reason, (message || errText).slice(0, 160).replace(/\s+/g, ' '));
     onChunk({ error: `Upstream ${upstream.status} ${reason}`.trim(), code: upstream.status });
     return;
@@ -64,7 +68,7 @@ async function vertexStreamParsed(model, body, onChunk, signal) {
       if (done) break;
       if (!tChunk1) {
         tChunk1 = Date.now() - t0;
-        console.info('[vertex-stream] header=%dms chunk1=%dms', tHeader, tChunk1);
+        console.info('[vertex-stream] rid=%s model=%s header=%dms chunk1=%dms', requestId, model, tHeader, tChunk1);
       }
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
@@ -118,9 +122,11 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
   }
 
   const userInput = typeof b.userInput === 'string' ? b.userInput : '';
+  if (userInput.length > HISTORY_MAX_CHARS) return res.status(413).json({ error: `Pertanyaan terlalu panjang (maks ${HISTORY_MAX_CHARS} karakter)` });
   if (!userInput.trim() && images.length === 0) {
     return res.status(400).json({ error: 'userInput atau attachments wajib diisi' });
   }
+
   const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   res.setHeader('Content-Type', 'text/event-stream');
@@ -139,22 +145,26 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
   });
 
   const deps = {
+    requestId,
     supabase,
     thinkOverride: think,
+    langHint: ['id', 'en', 'ja'].includes(b.lang) ? b.lang : undefined,
     usage: orch.newUsage(),
     meta: {},
+    richAnswersEnabled: process.env.RICH_ANSWERS_ENABLED !== 'false' && b.source !== 'live' && images.length === 0,
     deadlineAt,
     embed: (text) => embedQuery(text, 'RETRIEVAL_QUERY'),
+    webPrice: (pn) => orch.fetchHexParts(pn, ctrl.signal),
     rerank: async (query, documents, topN) => {
       if (RERANKER === 'google') {
         try {
-          return { results: await googleRerank(query, documents, topN), source: 'google' };
+          return { results: await orch.stage('rerank', () => googleRerank(query, documents, topN), { provider: 'google' }), source: 'google' };
         } catch (err) {
           console.warn('[rerank] Google gagal (%s) — cadangan Cohere', err.message);
         }
       }
       try {
-        const data = await cohereRerank(query, documents, topN);
+        const data = await orch.stage('rerank', () => cohereRerank(query, documents, topN), { provider: 'cohere', recovery: RERANKER === 'google' });
         return { results: (data.results || []).map(r => ({ index: r.index, score: r.relevance_score })), source: 'cohere' };
       } catch (err) {
         return { results: [], error: err.message || 'Rerank gagal' };
@@ -179,45 +189,47 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       const payload = { ...body };
       if (opts.enableGoogleSearch) payload.tools = [...(payload.tools || []), { googleSearch: {} }];
       const signal = opts.signal ? AbortSignal.any([opts.signal, ctrl.signal]) : ctrl.signal;
-      await vertexStreamParsed(model, payload, onChunk, signal);
+      await vertexStreamParsed(model, payload, onChunk, signal, requestId);
     },
   };
 
   const tMulai = Date.now();
+  orch.instrumentDeps(deps);
+  const processFirstRequest = requestCount++ === 0;
   let ttft = 0;
   const onChunk = (text) => {
-    if (!ttft) ttft = Date.now() - tMulai;
+    if (!ttft) { ttft = Date.now() - tMulai; void orch.stage('first_text', async () => {}); }
     sseWrite(res, 'text', { text });
   };
   const onEvent = (event) => sseWrite(res, 'agent_event', { event });
 
   try {
-    const answer = await orch.runWithDeps(deps, async () => {
+    const answer = await orch.runWithDeps(deps, () => orch.stage('request', async () => {
       if (images.length > 0) {
         return orch.generateResponse(unit, userName, history, userInput, images, onChunk, onEvent);
       }
       return orch.generateResponseStream(unit, userName, history, userInput, onChunk, onEvent);
-    });
+    }, { process_first_request: processFirstRequest }));
     const totalMs = Date.now() - tMulai;
     const m = deps.meta;
-    const biaya = deps.usage.input / 1e6 * 0.30 + (deps.usage.output + deps.usage.thinking) / 1e6 * 2.50;
+    const biaya = deps.usage.cost || 0;
     console.info(
       '[ask] rid=%s user=%s unit=%s q="%s" route=%s conf=%s model=%s ' +
       'ttft=%d rag=%d rerank=%d total=%d in=%d out=%d calls=%d cost=%s%s%s',
       requestId, userName, unit, ringkasTanya(userInput, images.length),
       m.route || '-', m.confidence || '-', m.modelUsed || orch.MODEL,
       ttft, m.msRag || 0, m.msRerank || 0, totalMs,
-      deps.usage.input, deps.usage.output + deps.usage.thinking, deps.usage.calls,
+      deps.usage.input, deps.usage.output, deps.usage.calls,
       biaya.toFixed(5),
       m.degraded ? ' degraded=1' : '',
       m.fallbackTo ? ` fallback=${m.fallbackTo}${m.fallbackSebab ? `(${m.fallbackSebab})` : ''}` : '');
     catatPemakaian(req, {
       requestId, userName, unit, usage: deps.usage, meta: m,
-      ttft, totalMs, biaya, sessionId: typeof b.sessionId === 'string' ? b.sessionId : null,
+      ttft, totalMs, biaya, sessionId: typeof b.sessionId === 'string' ? b.sessionId : null, source: b.source === 'live' ? 'live' : undefined,
     });
     catatStat(_stat.req, {
       t: Date.now(), ttft, total: totalMs, unit, route: m.route || '-',
-      in: deps.usage.input, out: deps.usage.output + deps.usage.thinking,
+      in: deps.usage.input, out: deps.usage.output,
       cost: biaya, fallback: !!m.fallbackTo, sebabFallback: m.fallbackSebab || null, degraded: m.degraded === true,
     });
     sseWrite(res, 'meta', {
@@ -226,6 +238,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       cacheable: deps.meta.cacheable === true,
       full: answer,
     });
+    if (deps.meta.presentation) sseWrite(res, 'presentation', { presentation: deps.meta.presentation });
   } catch (err) {
     if (ctrl.signal.aborted && !deadlineHit) {
       console.info('[ask] rid=%s dibatalkan klien setelah %dms', requestId, Date.now() - tMulai);
@@ -245,8 +258,40 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
 });
 
 const PORT = process.env.PORT || 8080;
-app.listen(PORT, () => {
-  console.info('[boot] Dash5 proxy siap di port %d', PORT);
+const server = require('node:http').createServer(app);
+require('./server/live-voice').registerLiveVoice(server, {
+  verifyToken, units: ASK_MODELS, store: catatLive, detectLang: orch.detectLang,
+  ask: async (token, unit, question, signal, history, userName, lang) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/ask`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: unit, userInput: question, history, userName, source: 'live', think: 'low', lang }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+    });
+    if (!response.ok) throw new Error('Technical agent unavailable');
+    const reader = response.body.getReader();
+    let buffer = '', answer = '', bytes = 0;
+    const decoder = new TextDecoder();
+    try {
+      while (true) {
+        const { done, value } = await reader.read(); if (done) break;
+        bytes += value.length; if (bytes > 256000) throw new Error('Answer too large');
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n'); buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const event = JSON.parse(line.slice(6));
+          if (event.ev === 'error') throw new Error('Technical agent failed');
+          if (event.ev === 'text') answer += event.text || '';
+          if (event.ev === 'meta' && typeof event.full === 'string') answer = event.full;
+        }
+      }
+    } finally { await reader.cancel().catch(() => {}); }
+    if (!answer.trim() || answer.length > 24000) throw new Error('No bounded answer');
+    return answer;
+  },
+});
+server.listen(PORT, () => {
+  console.info('[boot] Dash5 proxy siap di port %d (node %s)', PORT, process.version);
   getAccessToken()
     .then(() => console.info('[boot] kredensial GCP siap'))
     .catch(e => console.warn('[boot] kredensial GCP belum siap:', e && e.message));

@@ -1,5 +1,6 @@
 import { Message } from './types';
 import { callProxy, getText, INTENT_MODEL } from './vertex';
+import { stage } from './telemetry';
 
 interface IntentAnalysis {
   shouldSearch: boolean;
@@ -52,12 +53,17 @@ Output ONLY valid JSON — no markdown, no preamble, no explanation.
 
 "parts"    → Part numbers, spare parts lookup, cross-reference, compatibility, service interval parts (CPM),
              maintenance schedule per X jam/hm, promo harga parts.
+             ALSO overhaul / reseal package part lists ("paket OH travel motor", "part apa saja untuk reseal control valve",
+             "BOM overhaul engine") → "parts". Only overhaul PROCEDURES (langkah, cara, urutan bongkar) → "technical".
              RULE: ANY query mentioning interval (500/1000/2000 jam/hm/hr) → "parts".
              optimizedQuery MUST be ≥3 words. Interval pattern: "X hour service maintenance parts".
 
 "technical" → Diagnosis, troubleshooting, fault codes, specs (torque/pressure/displacement/clearance/
               weight/diameter/length/dimension/size/capacity), procedures (teardown/assembly),
               oil/fuel/coolant capacity, electrical circuit, hydraulic flow, operating procedure.
+              ALSO fuel/lubricant/coolant types & grades (solar, Dexlite, biodiesel B30/B40/B50, SAE oil grade),
+              basic technical/electrical concepts used on the machine (ampere, ohm, CAN bus, relay), and
+              calculations from unit specs (travel time from travel speed) — these are NEVER off_topic.
               RULE: berat/dimensi/diameter/ukuran/clearance sebuah komponen = "technical" (ada di
               Workshop/Technical Manual), BUKAN "parts" — walau komponennya sebuah part.
               NOTE: "harga promo" / "promo Q4" without interval → "parts". With procedure context → "technical".
@@ -95,6 +101,12 @@ Rules (apply in order):
    - Symptom+component: 3-4  → "hydraulic pump no suction", "swing motor slow"
    - Procedure/multi-factor: 5-7 → "engine no start after fuel filter replacement"
    - NEVER pad short queries. NEVER truncate complex queries.
+9. SHORT FOLLOW-UP REPLY ("iya di gigi 2", "listrik dulu", "berapa standarnya", "yang kiri") answers the AI's
+   last question → restate the WHOLE topic from context: component + symptom + the new detail.
+   A bare "2nd gear" or "electrical" finds nothing.
+10. SYMPTOM WORDS → the manual's own wording: ngedrop/drop/anjlok → "speed drops"/"stalls", mati sendiri → "stops",
+   lemah → "weak", lambat → "slow", tersendat → "hesitation", berisik → "abnormal noise", warning/lampu/buzzer
+   nyala → "warning indicator lights" + "buzzer". Keep the operation that triggers it (travel, swing, boom raise).
 
 ═══ EXAMPLES ═══
 
@@ -114,6 +126,14 @@ Technical — specs & symptoms:
 "engine tidak mau hidup setelah ganti filter" → technical, "engine no start after fuel filter replacement"
 "tekanan hydraulic turun saat boom diangkat"  → technical, "hydraulic pressure drop boom lift"
 "masih bocor juga tuh" [ctx: hydraulic cyl]  → technical, "hydraulic cylinder leak"
+"handle travel digerakkan mesin ngedrop"      → technical, "engine speed drops stalls when traveling"
+"warning transmisi & buzzer nyala sesekali"   → technical, "HST warning indicator buzzer lights intermittently"
+"iya di gigi2" [ctx: warning transmisi muncul di atas 13 km/jam] → technical, "HST warning indicator buzzer 2nd speed above 13 km/h"
+"listrik dulu" [ctx: mundur lemah, cek listrik atau hidrolik?]   → technical, "reverse travel weak electrical solenoid check"
+"berapa standarnya" [ctx: ukur resistansi reverse solenoid]     → technical, "reverse solenoid resistance standard"
+"solar Dexlite B50 itu apa?"                  → technical, "biodiesel B50 fuel"
+"apa itu ampere"                              → technical, "ampere electrical current"
+"unit jalan 20 km berapa lama"                → technical, "travel speed"
 
 Technical — wheel loader (KCM/ZW: steering, transmission, lift arm, brake):
 "steering berat sebelah"                      → technical, "steering heavy one side"
@@ -166,7 +186,7 @@ Single-line JSON only. Exactly 3 fields. No extra fields, no arrays, no nested o
 {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}
 shouldSearch=false → searchType="general" or "off_topic", optimizedQuery=""`;
 
-  const prompt = `${ctx ? `Conversation context:\n${ctx}\n\n` : ''}Technician query: "${userInput}"
+  const prompt = `${ctx ? `Conversation context (AI turns describe conversation only, never evidence for numbers, wiring or applicability):\n${ctx}\n\n` : ''}Technician query: "${userInput}"
 
 Output ONLY this JSON shape (single line, no other text):
 {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 word English phrase>"}
@@ -175,11 +195,11 @@ shouldSearch=true: technical/parts queries → optimizedQuery filled.
 shouldSearch=false: "general" (greetings/acknowledgment kerja) atau "off_topic" (di luar alat berat) → optimizedQuery="".`;
 
   try {
-    const res = await callProxy({
+    const res = await stage('intent', () => callProxy({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       systemInstruction: { parts: [{ text: systemPrompt }] },
       generationConfig: { maxOutputTokens: 200, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
-    }, false, INTENT_MODEL);
+    }, false, INTENT_MODEL));
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     const jsonStart = raw.indexOf('{');
     const jsonEnd   = raw.lastIndexOf('}');
@@ -314,11 +334,11 @@ Single information-need → return ONE item:
   const userMsg = ctx ? `Conversation so far:\n${ctx}\n\nDecompose this latest query: "${query}"` : `Decompose: "${query}"`;
   let subs: string[] = [];
   try {
-    const res = await callProxy({
+    const res = await stage('intent', () => callProxy({
       contents: [{ role: 'user', parts: [{ text: userMsg }] }],
       systemInstruction: { parts: [{ text: SYS }] },
       generationConfig: { maxOutputTokens: 150, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
-    }, false, INTENT_MODEL);
+    }, false, INTENT_MODEL));
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     const start = raw.indexOf('['), end = raw.lastIndexOf(']');
     const arr = start >= 0 && end > start ? JSON.parse(raw.slice(start, end + 1)) : [];

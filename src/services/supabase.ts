@@ -65,7 +65,7 @@ export async function fetchUserSessionList(userId: string): Promise<import('../t
   }));
 }
 
-export async function fetchSessionData(sessionId: string, userId: string): Promise<import('../types').ChatSession | null> {
+export async function fetchSessionData(sessionId: string, userId: string): Promise<import('../types').ChatSession | 'gone' | null> {
   if (!supabase) return null;
 
   const { data, error } = await supabase
@@ -74,8 +74,9 @@ export async function fetchSessionData(sessionId: string, userId: string): Promi
     .eq('id', sessionId)
     .eq('user_id', userId)
     .is('deleted_at', null)
-    .single();
+    .maybeSingle();
 
+  if (!error && !data) return 'gone';
   if (error || !data) {
     console.error('Failed to fetch session data:', error?.message);
     return null;
@@ -97,7 +98,6 @@ export async function deleteChatSession(id: string, userId: string): Promise<boo
   return !error;
 }
 
-// Only rows last touched before `before`, so a retry never deletes chats made after the clear.
 export async function deleteAllChatSessions(userId: string, before: number): Promise<boolean> {
   if (!supabase) return false;
   const { error } = await supabase.from('chat_sessions')
@@ -168,20 +168,23 @@ export async function saveFeedback(payload: {
 
 export interface CatalogEntry { model: string; kategori: string; count: number }
 
-let _catalogCache: { data: CatalogEntry[]; expiresAt: number } | null = null;
+let _catalogCache: { token: string; data: CatalogEntry[]; expiresAt: number } | null = null;
 const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export async function fetchDocumentCatalog(): Promise<CatalogEntry[]> {
   if (!supabase) return [];
-  if (_catalogCache && Date.now() < _catalogCache.expiresAt && _catalogCache.data.length > 0) {
+  const token = await getAuthToken();
+  if (!token) { _catalogCache = null; return []; }
+  if (_catalogCache?.token === token && Date.now() < _catalogCache.expiresAt && _catalogCache.data.length > 0) {
     return _catalogCache.data;
   }
   const { data, error } = await supabase.rpc('document_catalog');
+  if (await getAuthToken() !== token) return [];
   if (error || !Array.isArray(data)) {
     console.error('Catalog fetch error:', error?.message);
     return [];
   }
   const result = (data as CatalogEntry[]).filter(r => r.model && r.kategori);
-  _catalogCache = { data: result, expiresAt: Date.now() + CATALOG_CACHE_TTL_MS };
+  _catalogCache = { token, data: result, expiresAt: Date.now() + CATALOG_CACHE_TTL_MS };
   return result;
 }

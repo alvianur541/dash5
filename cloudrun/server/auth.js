@@ -17,6 +17,7 @@ function rateLimit(req, res, next) {
   next();
 }
 
+
 function securityHeaders(app) {
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -68,8 +69,13 @@ async function fetchAuthUser(token) {
   });
   if (!r.ok) { _userCache.delete(token); return null; }
   const user = await r.json();
+  let expiresAt = Date.now() + AUTH_CACHE_TTL_MS;
+  try {
+    const exp = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).exp;
+    if (typeof exp === 'number' && Number.isFinite(exp)) expiresAt = Math.min(expiresAt, exp * 1000);
+  } catch {}
   if (_userCache.size >= 200) _userCache.delete(_userCache.keys().next().value);
-  _userCache.set(token, { user, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+  _userCache.set(token, { user, expiresAt });
   return user;
 }
 

@@ -71,7 +71,7 @@ const FAQS = [
   },
   {
     q: 'Jenis pertanyaan apa yang dapat diajukan?',
-    a: 'Arti dan penanganan fault code, analisa gejala kerusakan, langkah troubleshooting sistem hydraulic, electrical, dan engine, spesifikasi komponen, kapasitas fluida, prosedur pembongkaran dan pemasangan, part number, harga promo parts, serta daftar parts Periodic Maintenance per interval jam kerja.',
+    a: 'Arti dan penanganan fault code, analisa gejala kerusakan, langkah troubleshooting sistem hydraulic, electrical, dan engine, spesifikasi komponen, kapasitas fluida, prosedur pembongkaran dan pemasangan, part number, harga parts, serta daftar parts Periodic Maintenance per interval jam kerja.',
   },
   {
     q: 'Bagaimana cara bertanya agar jawabannya tepat?',
@@ -87,7 +87,7 @@ const FAQS = [
   },
   {
     q: 'Apa yang berada di luar cakupan?',
-    a: 'Unit di luar daftar model yang tersedia, topik non-teknis, pemesanan parts, klaim warranty, dan keputusan komersial. Harga promo bersifat informasi, belum termasuk PPN, dan perlu dikonfirmasi ke Parts Counter sebelum transaksi.',
+    a: 'Unit di luar daftar model yang tersedia, topik non-teknis, pemesanan parts, klaim warranty, dan keputusan komersial. Harga parts bersumber dari Hexindoparts.com.',
   },
   {
     q: 'Apakah riwayat percakapan tersimpan?',
@@ -259,7 +259,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
                 <div className="w-8 h-8 rounded-xl bg-[var(--accent-main)]/12 flex items-center justify-center shrink-0">
                   <MessageCircleQuestion size={16} className="text-[var(--accent-main)]" />
                 </div>
-                <p className="text-[14px] font-semibold text-[var(--text-primary)]">Bantuan & Support</p>
+                <p className="text-[17px] font-heading font-semibold text-[var(--text-primary)]">Bantuan & Support</p>
               </div>
               <button
                 onClick={onClose}
@@ -307,12 +307,12 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
             <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--border-main)] bg-[var(--bg-app)]">
               <p className="text-[11.5px] text-[var(--text-muted)] mb-2">Hubungi kami untuk saran dan support lainnya:</p>
               <a
-                href="mailto:admin@dash5.my.id"
+                href="mailto:alvianur@dash5.id"
                 className="flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-[var(--accent-main)]/8 border border-[var(--accent-main)]/20 hover:bg-[var(--accent-main)]/14 active:scale-[0.98] transition-all group"
               >
                 <div className="flex items-center gap-3">
                   <Mail size={14} className="text-[var(--accent-main)]" />
-                  <span className="text-[12.5px] font-medium text-[var(--accent-main)]">admin@dash5.my.id</span>
+                  <span className="text-[12.5px] font-medium text-[var(--accent-main)]">alvianur@dash5.id</span>
                 </div>
                 <ExternalLink size={12} className="text-[var(--accent-main)]/60 group-hover:text-[var(--accent-main)] transition-colors" />
               </a>

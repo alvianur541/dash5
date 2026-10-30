@@ -1,9 +1,9 @@
 
-import { createContext, useContext, useEffect, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
+import { createContext, isValidElement, useContext, useEffect, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
 import type { Components } from 'react-markdown';
 import { Message, UnitModel } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { ThumbsUp, ThumbsDown, Check, Search, Sparkles, Loader2, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Camera, MessageCircleMore } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, Check, Search, Sparkles, Loader2, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Camera, MessageCircleMore, BookOpen, Tag, Mic } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
 import { getGreeting } from '../lib/greeting';
@@ -11,6 +11,8 @@ import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
 import type { AgentEvent } from '../types';
 import { tidyStreamingTail } from '../lib/streamPacer';
+import { validateAnswerPresentation } from '../lib/presentation';
+import { AnswerPresentation } from './AnswerPresentation';
 
 const Markdown = lazy(() => import('./Markdown'));
 
@@ -42,9 +44,10 @@ function partNoColumn(children: ReactNode): number {
     if (cells.length >= 12 || d > 8) return;
     if (Array.isArray(n)) { n.forEach(c => walk(c, d + 1)); return; }
     if (!n || typeof n !== 'object' || !('props' in n)) return;
-    const el = n as { type?: unknown; props: { children?: unknown } };
-    if (el.type === 'th') { cells.push(text(el.props.children).trim()); return; }
-    if (el.type === 'tbody') return;
+    const el = n as { type?: unknown; props: { children?: unknown; node?: { tagName?: string } } };
+    const tag = el.props.node?.tagName ?? el.type;
+    if (tag === 'th') { cells.push(text(el.props.children).trim()); return; }
+    if (tag === 'tbody') return;
     walk(el.props.children, d + 1);
   };
   walk(children);
@@ -58,7 +61,7 @@ function stickyClass(children: ReactNode): string | undefined {
   return c ? `sticky-pn sticky-col-${c}` : undefined;
 }
 
-const NOTE_RE = /^[\s*>|-]*((?:periode|masa berlaku|berlaku)[^\n|]{0,110}|[^\n|]{0,60}(?:belum termasuk|exclude|excl\.?)\s*ppn[^\n|]{0,40})$/gim;
+const NOTE_RE = /^[\s*>|-]*((?:periode|masa berlaku|berlaku)[^\n|]{0,110}|[^\n|]{0,60}(?:belum termasuk|exclude|excl\.?)\s*ppn[^\n|]{0,40}|[^\n|]{0,60}hexindoparts\.com[^\n|]{0,110}|[^\n|]{0,60}belum tersedia di[^\n|]{0,110})$/gim;
 
 function tableNotes(content: string): string[] {
   const seen = new Set<string>();
@@ -104,19 +107,36 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
   );
 }
 
-// The model sometimes wraps its "(Manual — Section)" citation in backticks; as nowrap code it widens the whole chat.
 const CITE_RE = /\b(manual|catalog|katalog|bulletin|brosur|diagram|principle)\b[^()`]*[—–-]/i;
 const LONG_CODE = 28;
+const VALUE_RE = /^[±~≈<>≤≥]?\s?[\d∞][\d.,]*\s?(?:[±~–-]\s?[\d.,]+\s?)?(?:[a-zµ°·/³²⁻¹Ω%]{1,12}(?:\s\([^()]{1,24}\))?)?$/i;
+const PN_SUFFIX_RE = /^\d{5,}[A-Z]{1,4}$/;
+const isValue = (t: string) => t.length <= LONG_CODE && !PN_SUFFIX_RE.test(t) && /\s|[a-zµ°Ω%]/i.test(t) && VALUE_RE.test(t);
+const stripParens = (t: string) => t.replace(/^\(\s*/, '').replace(/\s*\)\.?$/, '');
+
+function Cite({ text }: { text: string }) {
+  return <span className="md-cite"><BookOpen size={11} strokeWidth={2.2} aria-hidden="true" />{stripParens(text)}</span>;
+}
+
+const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle)\b[^()]{0,140}\))/;
+
+function withCites(children: ReactNode): ReactNode {
+  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : part));
+  if (typeof children === 'string') return INLINE_CITE_RE.test(children) ? split(children, 'c') : children;
+  if (Array.isArray(children)) return children.map((c, i) => (typeof c === 'string' && INLINE_CITE_RE.test(c) ? split(c, `c${i}`) : c));
+  return children;
+}
 
 function CodeSpan({ children }: { children?: ReactNode }) {
   const toast = useToast();
   const text = typeof children === 'string' ? children : Array.isArray(children) ? children.join('') : String(children ?? '');
   const t = text.trim();
-  if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <span className="md-cite">{t}</span>;
+  if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <Cite text={t} />;
+  if (isValue(t)) return <span className="md-val">{t}</span>;
   const copyable = PN_CODE_RE.test(t) && /\d/.test(text);
   if (!copyable) return <code className={t.length > LONG_CODE ? 'code-long' : undefined}>{children}</code>;
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text.trim()); toast('Disalin: ' + text.trim()); try { navigator.vibrate?.(6); } catch { } } catch { }
+    try { await navigator.clipboard.writeText(text.trim()); toast('Disalin: ' + text.trim()); try { navigator.vibrate?.(6); } catch {} } catch {}
   };
   return (
     <code className="code-copy" onClick={copy} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copy(); } }}
@@ -139,18 +159,53 @@ function StrongText({ children }: { children?: ReactNode }) {
         || (/^[A-Za-z°]+$/.test(words[1]) && words[1].length <= 5))
     && text.length <= 30
   );
+  if (isPartLike && isValue(text.trim())) return <span className="md-val">{text}</span>;
   return isPartLike ? <code>{text}</code> : <strong>{children}</strong>;
 }
 
-// Module-level so component types never change: a new table type per chunk would rebuild the table DOM.
 type HNode = { type: string; value?: string; children?: HNode[] };
 const nodeText = (n?: HNode): string => (n ? (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(nodeText).join('')) : '');
 const NUM_CELL_RE = /^(rp\s?)?[\d.,±~–-]+\s?(%|[a-zµ°·/³²⁻¹]{1,8})?$/i;
 const SOURCE_RE = /^\([^()]*(manual|catalog|katalog|bulletin|news|brosur|promo|diagram|principle)[^()]*\)\.?$/i;
+const PRICE_SRC_RE = /^\s*(sumber harga|price source|価格の出典)\s*[:：]\s*hexindoparts\.com\.?\s*$/i;
+
+const RP_CELL_RE = /^rp\.?\s?[\d.,]+$/i;
+const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|ketik pn untuk cek|not available)\.?$/i;
+const PRICE_HEAD_RE = /^(harga(?:\s+satuan|\s+total)?|sub-?total|total|(?:unit\s+)?price|価格)(?:\s*\(?(?:rp|idr)\)?)?$/i;
+const tanpaRp = (c: React.ReactNode): React.ReactNode =>
+  typeof c === 'string' ? c.replace(/^\s*rp\.?\s?/i, '')
+    : Array.isArray(c) ? c.map((x, i) => (i === 0 ? tanpaRp(x) : x))
+    : isValidElement<{ children?: React.ReactNode }>(c) ? <strong>{tanpaRp(c.props.children)}</strong>
+    : c;
+
+function PriceSource() {
+  return (
+    <a className="md-price-src" href="https://hexindoparts.com" target="_blank" rel="noopener noreferrer">
+      <Tag size={12} strokeWidth={2.2} aria-hidden="true" />
+      <b>Hexindoparts.com</b>
+    </a>
+  );
+}
 
 export const MD_COMPONENTS: Components = {
-  p: ({ node, children }) => <p className={SOURCE_RE.test(nodeText(node as HNode).trim()) ? 'md-source' : undefined}>{children}</p>,
-  td: ({ node, children, ...rest }) => <td {...rest} className={NUM_CELL_RE.test(nodeText(node as HNode).trim()) ? 'md-num' : undefined}>{children}</td>,
+  p: ({ node, children }) => {
+    const t = nodeText(node as HNode).trim();
+    if (PRICE_SRC_RE.test(t.replace(/[*_`]/g, ''))) return <p className="md-source"><PriceSource /></p>;
+    return SOURCE_RE.test(t) ? <p className="md-source"><Cite text={t} /></p> : <p>{withCites(children)}</p>;
+  },
+  li: ({ node: _node, children, ...rest }) => <li {...rest}>{withCites(children)}</li>,
+  td: ({ node, children, ...rest }) => {
+    const t = nodeText(node as HNode).trim();
+    if (RP_CELL_RE.test(t)) return <td {...rest} className="md-num md-price" style={{ ...rest.style, textAlign: 'right' }}>{tanpaRp(children)}</td>;
+    if (PRICE_STATUS_RE.test(t)) return <td {...rest} className="md-price-note" style={{ ...rest.style, textAlign: 'right' }}>{children}</td>;
+    const cls = NUM_CELL_RE.test(t) ? 'md-num' : t.length > 44 ? 'md-long' : t.length > 16 && /\s/.test(t) ? 'md-text' : undefined;
+    return <td {...rest} className={cls}>{children}</td>;
+  },
+  th: ({ node, children, ...rest }) => {
+    const m = nodeText(node as HNode).trim().match(PRICE_HEAD_RE);
+    if (!m) return <th {...rest}>{children}</th>;
+    return <th {...rest} style={{ ...rest.style, textAlign: 'right' }}>{`${m[1]} IDR`}</th>;
+  },
   table: ({ children }) => <TableBlock sticky={stickyClass(children)}>{children}</TableBlock>,
   code: ({ children }) => <CodeSpan>{children}</CodeSpan>,
   strong: ({ children }) => <StrongText>{children}</StrongText>,
@@ -260,7 +315,7 @@ const AgentThinkingIndicator = memo(function AgentThinkingIndicator({
           {view.icon === 'check'   && <Check  size={12} style={{ color: current.found ? 'var(--status-success, #22c55e)' : 'var(--text-muted)' }} />}
           {view.icon === 'spark'   && <Sparkles size={12} className="text-[var(--accent-main)]" />}
           {view.icon === 'compose' && <Loader2 size={12} className="animate-spin text-[var(--accent-main)]" />}
-          <span>{view.text}</span>
+          <span className="agent-thinking-text">{view.text}</span>
           {view.icon !== 'check' && (
             <span className="typing-dots-inline">
               {[0, 1, 2].map(i => (
@@ -300,6 +355,8 @@ const MessageItem = memo(function MessageItem({
     [onSaveTable],
   );
 
+  const presentation = validateAnswerPresentation(message.presentation, message.content);
+
   if (message.role === 'user') {
     return (
       <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
@@ -315,6 +372,7 @@ const MessageItem = memo(function MessageItem({
             )}
             {message.content && (
               <div className="user-bubble">
+                {message.source === 'voice' && <Mic size={14} strokeWidth={2} className="voice-message-icon" role="img" aria-label="Dikirim lewat suara" />}
                 <span>{message.content}</span>
               </div>
             )}
@@ -328,6 +386,7 @@ const MessageItem = memo(function MessageItem({
     <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
       <div className="msg-ai">
         <div className="ai-msg-wrap">
+          {!isStreaming && presentation && <AnswerPresentation presentation={presentation} />}
           <div className="markdown-body">
             <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
               <TableSaveCtx.Provider value={!isStreaming && onSaveTable ? saveTable : undefined}>
@@ -418,7 +477,6 @@ export function ChatWindow({
   const prevLenRef = useRef(0);
   const firstIdRef = useRef<string | undefined>(undefined);
 
-  // Latest values behind stable callbacks: new function props would defeat MessageItem's memo on every chunk.
   const latest = useRef({ feedback, messages, user, selectedModel, onTogglePocket, onResend });
   useEffect(() => { latest.current = { feedback, messages, user, selectedModel, onTogglePocket, onResend }; });
 
@@ -469,7 +527,6 @@ export function ChatWindow({
     const el = scrollRef.current;
     const list = el?.querySelector('.chat-messages-list');
     if (!el || !list) return;
-    // Markdown loads lazily and grows the list after render; keep an opened chat on its latest answer.
     const ro = new ResizeObserver(() => { if (pinnedRef.current) el.scrollTop = el.scrollHeight; });
     ro.observe(list);
     return () => ro.disconnect();
@@ -513,7 +570,7 @@ export function ChatWindow({
                   transition={{ duration: 0.3, delay: 0.12 }}
                 >
                   Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>, atau kirim{' '}
-                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('hta:pick-photo'))}>
+                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
                     <Camera size={13} strokeWidth={2.2} /> Foto monitor
                   </button>
                 </m.div>
