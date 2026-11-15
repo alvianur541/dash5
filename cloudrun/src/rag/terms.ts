@@ -125,6 +125,7 @@ const EXPAND: Record<string, string> = {
   torsi: 'torque', kecepatan: 'speed',
   perawatan: 'maintenance', servis: 'service',
   sistem: 'system', kopling: 'clutch', rem: 'brake', rantai: 'chain',
+  maju: 'forward transmission', mundur: 'reverse transmission', transmisi: 'transmission clutch',
   cyl: 'cylinder', cyls: 'cylinders', cilinder: 'cylinder',
   kit: 'assembly o-ring',
   seal: 'o-ring gasket',

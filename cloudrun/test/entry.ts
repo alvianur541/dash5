@@ -7,7 +7,7 @@ export { MODEL_CHAIN, clampThinking, biayaPanggilan } from '../src/vertex';
 export { scrubLeaks, generateResponse, generateResponseStream } from '../src/orchestrator';
 export { stripMeasuredValues, stripModelFromQuery } from '../src/rag';
 export { isCasualExact, docKategoriFor, resolvePartsQuery, resolveMultiAspectQuery, isPromoPriceLine } from '../src/routes';
-export { exactPartRows, findComponentWeight, findSpecLines, weightComponent, findPerformanceStandard, engineSectionRows, searchTechnicalManualMulti, manualTerms } from '../src/rag';
+export { exactPartRows, findCheckAdjustment, findComponentWeight, findSpecLines, weightComponent, findPerformanceStandard, engineSectionRows, searchTechnicalManualMulti, manualTerms } from '../src/rag';
 export { STREAM_LONG_NOTE } from '../src/stream';
 export { isMultiAspectQuery } from '../src/intent';
 export { isShortFollowUp } from '../src/orchestrator';

@@ -1,7 +1,7 @@
 import { registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, rerankDocs } from './rerank';
 import { RAGResult, filterByFaultCode, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
-import { escapeLike, isFaultCode, manualTerms } from './terms';
+import { SYMPTOM_RE, escapeLike, isFaultCode, manualTerms } from './terms';
 import type { UnitModel } from '../types';
 
 
@@ -241,6 +241,39 @@ export async function findComponentWeight(model: string, text: string, have: str
     if (!hits.length) return null;
     console.info('[berat] %d chunk berat "%s" ditambahkan', hits.length, comp);
     return hits.map((d: { content: string }) => d.content).join('\n\n---\n\n');
+  } catch {
+    return null;
+  }
+}
+
+const CA_MODELS: ReadonlySet<string> = new Set(['KCM 60ZV']);
+const CA_TOPICS: Array<{ re: RegExp; prefix: string; requireSymOrNum?: boolean }> = [
+  { re: /(?:maju|mundur|forward|reverse|does\s+not\s+move|tidak\s+(?:bisa|mau)\s+jalan|clutch|transmisi|transmission|t\/c|t\/m|selip|slip)/i, prefix: 'Section: T/C & T/M C&A - Clutch Oil Pressure%' },
+  { re: /\bdrift\b|melorot|turun\s+sendiri/i, prefix: 'Section: HYDRAULIC C&A - Cylinder Drift%' },
+  { re: /(?:relief|hidrolik|hydraulic|tekanan|pressure|boom|bucket|arm|lift|tilt)/i, prefix: 'Section: HYDRAULIC C&A - Relief Valve Setting Pressures%', requireSymOrNum: true },
+  { re: /(?:controller|electrical|kelistrikan|wiring|solenoid|failure\s*code|tidak\s+(?:bisa|mau)\s+(?:maju|mundur|jalan))/i, prefix: 'Section: ELECTRICAL C&A - Flowchart for Troubleshooting%' },
+];
+
+export async function findCheckAdjustment(model: string, topicText: string, have: string): Promise<string | null> {
+  if (!CA_MODELS.has(model) || !sb()) return null;
+  const symOrNum = SYMPTOM_RE.test(topicText) || wantsNumeric(topicText);
+  const prefixes = CA_TOPICS
+    .filter(t => t.re.test(topicText) && (!t.requireSymOrNum || symOrNum))
+    .map(t => t.prefix)
+    .slice(0, 2);
+  if (!prefixes.length) return null;
+  try {
+    const { data } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model, Kategori: 'WORKSHOP MANUAL' })
+      .or(prefixes.map(p => `content.ilike.${p}`).join(','))
+      .limit(4);
+    registerEvidence(data ?? []);
+    const fresh = (data ?? [])
+      .filter((d: { content?: string }) => d?.content && !have.includes(d.content.split('\n')[0]))
+      .slice(0, 2);
+    if (!fresh.length) return null;
+    console.info('[ca] %d chunk C&A ditambahkan', fresh.length);
+    return fresh.map((d: { content: string }) => d.content).join('\n\n---\n\n');
   } catch {
     return null;
   }

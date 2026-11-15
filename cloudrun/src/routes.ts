@@ -1,6 +1,6 @@
 import { UnitModel, Message, AgentEvent, UNIT_MODELS } from './types';
 import type { RAGResult } from './rag/retrieve';
-import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findPerformanceStandard, findComponentWeight, findSpecLines, findSymptomSections, extractCatalogCode, isFaultCode, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
+import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
 import type { HasilWeb } from './rag';
 import { modelHasSource } from './constants';
 import { Part, VContent, InlineDataPart, callProxy, getText, INTENT_MODEL } from './vertex';
@@ -435,7 +435,14 @@ export async function resolveNaturalLanguageQuery(
   }
 
   const resolved = questionFor(trimmed, history, model);
-  const intent = unitFeatureIntent(resolved.text, await analyzeIntent(resolved.text, history));
+  // A fresh symptom query without inherited context must not inherit prior parts history.
+  const keluhanBaru = isSymptomQuery(resolved.text) && !isPartsQuery(resolved.text);
+  const intentHistory = keluhanBaru && resolved.userContext.length === 0 ? [] : history;
+  const rawIntent = await analyzeIntent(resolved.text, intentHistory);
+  const coercedIntent = keluhanBaru && rawIntent.searchType === 'parts'
+    ? { ...rawIntent, searchType: 'technical' as const, shouldSearch: true }
+    : rawIntent;
+  const intent = unitFeatureIntent(resolved.text, coercedIntent);
   if (intent.searchType === 'off_topic') return { type: 'rag_canned', text: offTopicTemplate(trimmed, history, deps().langHint) };
   if (!intent.shouldSearch) return { type: 'google_search', mode: 'casual' };
 
@@ -446,13 +453,14 @@ export async function resolveNaturalLanguageQuery(
   const rawOpt = intent.optimizedQuery?.trim() ?? '';
   const query  = stripModelFromQuery(rawOpt.split(/\s+/).length >= 2 ? rawOpt : trimmed);
   emit({ type: 'tool_call', tool: 'search_technical_manual' });
-  const prevUser = trimmed.split(/\s+/).length < 4 ? ([...history].reverse().find(m => m.role === 'user')?.content ?? '') : '';
+  const prevUser = trimmed.split(/\s+/).length < 4 ? (resolved.userContext.at(-1) ?? '') : '';
   const complaint = resolved.text;
   const symptomPromise = findSymptomSections(model, [query, complaint], complaint, `${trimmed} ${query} ${prevUser}`);
   const extrasPromise = Promise.all([
     findPerformanceStandard(model, `${trimmed} ${query} ${prevUser}`, ''),
     findComponentWeight(model, resolved.text, ''),
     findSpecLines(model, `${trimmed} ${query}`, ''),
+    findCheckAdjustment(model, `${trimmed} ${query} ${prevUser}`, ''),
   ]);
   const featureQuery = UNIT_FEATURE_RE.test(trimmed);
   const doc = featureQuery
@@ -467,17 +475,18 @@ export async function resolveNaturalLanguageQuery(
     ragResult = null;
   }
   if (!ragResult) ragResult = await searchTechnicalManualMulti([query], model, REDO_RE.test(trimmed) ? 7 : 4);
-  const [[perfRaw, beratRaw, nilai], simtom] = await Promise.all([extrasPromise, symptomPromise]);
+  const [[perfRaw, beratRaw, nilai, caRaw], simtom] = await Promise.all([extrasPromise, symptomPromise]);
   const have = ragResult.content;
   const belumAda = (c: string | null): string | null => c
     && (c.split('\n\n---\n\n').filter(p => !have.includes(p.split('\n')[0])).join('\n\n---\n\n') || null);
   const perf = belumAda(perfRaw);
   const berat = belumAda(beratRaw);
+  const ca = belumAda(caRaw);
   const simtomFresh = simtom.filter(c => !have.includes(c.split('\n')[0]));
   const simtomNote = simtom.length
     ? `[SIMTOM MANUAL PALING MIRIP: ${simtom.map(c => `"${c.split('\n')[0].replace(/^Section:\s*/, '').replace(/\r/g, '').trim()}"`).join(', ')} — pakai prosedurnya HANYA kalau gejalanya cocok dengan keluhan teknisi. Kalau tidak persis sama, sebut sebagai "simtom terdekat di manual" dan jelaskan bedanya; jangan bilang prosedurnya belum ketemu.]\n\n`
     : '';
-  const extraParts = [perf, berat, nilai, ...simtomFresh].filter((c): c is string => !!c && !have.includes(c));
+  const extraParts = [perf, berat, nilai, ca, ...simtomFresh].filter((c): c is string => !!c && !have.includes(c));
   const extra = extraParts.join('\n\n---\n\n');
   if (extra) {
     ragResult = {

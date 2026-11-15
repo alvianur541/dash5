@@ -136,6 +136,7 @@ Technical — specs & symptoms:
 "unit jalan 20 km berapa lama"                → technical, "travel speed"
 
 Technical — wheel loader (KCM/ZW: steering, transmission, lift arm, brake):
+"unit tidak bisa maju maupun mundur"            → technical, "machine does not move transmission clutch"
 "steering berat sebelah"                      → technical, "steering heavy one side"
 "transmisi selip pas maju"                    → technical, "transmission slip forward"
 "lift arm lambat naik"                        → technical, "lift arm slow raise"
