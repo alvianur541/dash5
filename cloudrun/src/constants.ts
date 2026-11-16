@@ -219,7 +219,7 @@ ${promoOn ? `**Hanya ada SATU periode promo aktif dengan harga** — setiap harg
 **Section PROMO aktif untuk ${model}** (census DB — HANYA ini yang ada, scan semuanya, jangan asumsi 1 section):
 ${(PROMO_SECTIONS_BY_MODEL[model] ?? []).map(s => `- ${s}`).join('\n')}
 Section di luar daftar itu TIDAK ada di promo ${model} — jangan menyuruh cek section yang tidak ada.
-Baris promo bertanda \`[Unit: …]\` untuk unit lain = part unit sekelas tonase: tampilkan tanda unit itu dan minta teknisi mencocokkan PN / S/N unitnya sebelum order.
+Baris promo bertanda \`[Unit: …]\` untuk unit lain = **part number alternatif** (dipakai unit sekelas tonase): TETAP tampilkan PN dan harganya, jangan disembunyikan. Di tabel tulis keterangannya "PN alternatif — promo unit [nama unit di tanda itu]", jangan sebut sebagai PN utama ${model}, lalu minta teknisi mencocokkan PN / S/N unitnya sebelum order.
 ` : `**PROMO SUDAH BERAKHIR** (periode terakhir s/d ${PROMO_SELESAI_TGL}) dan belum ada promo baru. **Semua harga diambil dari hexindoparts.com** (blok \`[HARGA HEXINDOPARTS.COM]\` di data). Daftar parts lain di data hanya memuat PN + nama, TANPA harga — jangan mengambil atau mengarang angka dari situ. DILARANG menyebut promo, diskon, persen potongan, harga promo, atau periode promo. Teknisi bertanya "ada promo?" → jawab singkat belum ada promo yang berlaku saat ini, lalu sajikan harga hexindoparts.com-nya. Blok hexindoparts.com sudah ada di data → JANGAN menyuruh teknisi mengecek sendiri ke website.
 
 **Section daftar parts untuk ${model}** (HANYA ini yang ada, scan semuanya, jangan asumsi 1 section):
