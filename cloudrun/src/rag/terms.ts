@@ -1,7 +1,7 @@
 import { UNIT_MODELS } from '../types';
 
 const FAULT_CODE_RE = /^(?:[A-Z]{1,3}\s*:?\s*(?:(?=[0-9A-F]*\d)[0-9A-F]{4,6}-[0-9A-F]{1,4}|\d{2,6}-[0-9A-F]{1,4}|\d{4,6})|\d{3,6}(?:-[0-9A-F]{1,4})?)$/i;
-const NOT_CODE_PREFIX_RE = /^(?:rp|pm|pkt|jam|hm|hr|pn|no|kg|mm|cm|km|hp|kw|rpm)\s/i;
+const NOT_CODE_PREFIX_RE = /^(?:rp|pm|pkt|jam|hm|hr|pn|no|kg|mm|cm|km|hp|kw|rpm)\s|^(?:ps|pms)\s*\d/i;
 
 export function isFaultCode(query: string): boolean {
   const q = query.trim();

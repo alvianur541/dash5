@@ -1,6 +1,9 @@
 import type { Message } from './types';
 import { deps } from './deps';
-import { SYMPTOM_RE, isPartsQuery } from './rag/terms';
+import { STOP_WORDS, SYMPTOM_RE, isPartsQuery } from './rag/terms';
+
+const KATA_PENGISI = new Set(['berapa', 'brp', 'brapa', 'gimana', 'gmna', 'gmn', 'bgmn', 'kalau', 'kalo', 'klo', 'jam', 'sekali', 'kali', 'cek', 'check', 'coba', 'dong', 'sih', 'aja', 'saja', 'mana', 'kapan', 'harus', 'perlu', 'boleh', 'gitu', 'begitu', 'semua', 'cuma', 'hanya', 'mau', 'nggak', 'ngga', 'gak', 'kok', 'tau', 'tahu', 'jelaskan', 'jelasin', 'info', 'data', 'dong', 'tolong', 'bisa', 'kan', 'lah', 'deh']);
+const kataIsi = (s: string): string[] => (s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter(w => !STOP_WORDS.has(w) && !KATA_PENGISI.has(w));
 
 export interface ResolvedQuestion {
   readonly raw: string;
@@ -20,13 +23,19 @@ const ATTRIBUTE_RE = /berat|weight|pressure|tekanan|resistance|resistansi|kapasi
 export function resolveQuestion(raw: string, history: Message[], model: string, acceptedOffer: string | null = null): ResolvedQuestion {
   const explicit = COMPONENT_RE.exec(raw)?.[0] ?? null;
   const prior = history.filter(m => m.role === 'user' && m.content?.trim()).slice(-3).map(m => m.content);
-  const refers = /\b(?:itu|ini|nya|tadi|tersebut|fokus|diputus|dilepas|masih|standarnya|yang|lanjut)\b|\b\w+(?:nya|ny)\b/i.test(raw);
+  const refers = /\b(?:itu|ini|nya|tadi|tersebut|fokus|diputus|dilepas|masih|standarnya|yang|lanjut|jadi|berarti|brarti|terus|trus|nih|bukan|bkn|dll|dsb|list|daftar|lagi|lg|ulang)\b|\b\w+(?:nya|ny)\b/i.test(raw);
   const short = raw.trim().split(/\s+/).length <= 8 && !explicit && !ATTRIBUTE_RE.test(raw);
   const priorComponent = COMPONENT_RE.exec(prior.at(-1) ?? '')?.[0] ?? null;
   const sameCircuit = /^(?:fuse|terminal)/i.test(explicit ?? '') && /^(?:fuse|terminal)/i.test(priorComponent ?? '');
   const newComponent = !!explicit && (!priorComponent || (explicit.toLowerCase() !== priorComponent.toLowerCase() && !sameCircuit));
   const keluhanBaru = SYMPTOM_RE.test(raw) && !isPartsQuery(raw);
-  const userContext = !newComponent && (refers || short || acceptedOffer) ? prior.filter(p => !keluhanBaru || !isPartsQuery(p)) : [];
+  const isi = kataIsi(raw);
+  const teksLalu = prior.join(' ').toLowerCase();
+  const terakhir = history.at(-1);
+  const menjawabAi = terakhir?.role === 'assistant' && (terakhir.content ?? '').slice(-300).includes('?');
+  const jawabSingkat = /^\s*(?:iya|ya|yes|betul|benar|bener|udah|sudah|sdh|belum|blm|tidak|tdk|nggak|ngga|gak|enggak|no)\b/i.test(raw);
+  const topikBaru = !refers && !acceptedOffer && !menjawabAi && !jawabSingkat && !SYMPTOM_RE.test(raw) && isi.length > 0 && isi.every(w => !teksLalu.includes(w.slice(0, 5)));
+  const userContext = !newComponent && !topikBaru && (refers || short || acceptedOffer) ? prior.filter(p => !keluhanBaru || !isPartsQuery(p)) : [];
   const text = [...userContext, acceptedOffer ? `Permintaan diterima: ${acceptedOffer}` : '', raw].filter(Boolean).join('\nLanjutan teknisi: ');
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);
   return Object.freeze({ raw, text, model, component: explicit ?? COMPONENT_RE.exec(userContext.join(' '))?.[0] ?? null,

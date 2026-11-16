@@ -210,7 +210,7 @@ export async function resolveFaultCodeQuery(
   };
 }
 
-export const SERVICE_INTERVAL_RE = /\b(\d{3,5})\s*(?:jam|hm|h(?:our)?r?|hours?)\b|\b(?:servis|service|maintenance|perawatan|pm|paket|pket|pkt)\s+(\d{3,5})\b/i;
+export const SERVICE_INTERVAL_RE = /\b(\d{3,5})\s*(?:jam|hm|h(?:our)?r?|hours?)\b|\b(?:servis|service|maintenance|perawatan|pm|ps|pms|paket|pket|pkt)\s*(\d{3,5})\b/i;
 
 export function extractCpmPartsForInterval(content: string, hours: number): string {
   const lines = content.split('\n');
