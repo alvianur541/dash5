@@ -3,7 +3,7 @@ set -euo pipefail
 DAYS="${1:-2}"
 SINCE="$(date -u -d "-${DAYS} days" +%Y-%m-%dT%H:%M:%SZ)"
 gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"dash5-vertexai-proxy\" AND textPayload:\"[stage]\" AND timestamp>=\"${SINCE}\"" \
-  --project=project-85bfc388-3106-4361-a9f --limit=20000 --format='value(textPayload)' \
+  --project="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}" --limit=20000 --format='value(textPayload)' \
 | node -e '
 const lines = require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean);
 const ev = lines.map(l => { try { return JSON.parse(l.slice(l.indexOf("{"))); } catch { return null; } }).filter(Boolean);
