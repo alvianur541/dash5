@@ -51,7 +51,6 @@ export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef
   if (!figures.length) return null;
   return (
     <section className="figure-strip" aria-label="Gambar dari manual">
-      <div className="figure-strip-head">Gambar dari manual</div>
       <div className="figure-row">
         {figures.map(f => <FigureCard key={f.id} figure={f} onOpen={() => onOpen(f)} />)}
       </div>

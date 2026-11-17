@@ -1005,10 +1005,6 @@ table.sticky-pn thead th { background: var(--bg-card-hover); }
 .figure-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .figure-chip:hover { background: color-mix(in srgb, var(--text-primary) 5%, transparent); color: var(--text-primary); }
 .figure-chip:focus-visible { outline: 2px solid var(--accent-main); outline-offset: 2px; }
-.figure-strip-head {
-  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--text-muted); margin-bottom: 8px;
-}
 .figure-row {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr);
   gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
