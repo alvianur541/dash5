@@ -45,6 +45,9 @@ module.exports = async function () {
     t(none === null, 'gejala biasa tidak menarik tabel standar');
     const dup = await runWithDeps(d, () => findPerformanceStandard('ZX200-5G', 'cycle time', PERF.content));
     t(dup === null, 'tabel yang sudah ada di konteks tidak digandakan');
+    const re = new RegExp(calls.find(c => c[0] === 'filter' && c[2] === 'imatch')[3], 'i');
+    t(re.test('Section: STANDARD - Operational Performance Standard Table (Part 1)') && re.test(PERF.content), 'judul STANDARD ZX48U-5A (TAEA-EN-01) & PERFORMANCE STANDARD sama-sama dikenali');
+    t(!re.test('Section: STANDARD - STANDARD TABLE (Engine Speed, Lubricant Consumption)') && !re.test('Section: STANDARD - Main Pump P-Q Diagram'), 'tabel ZW140 (angka hilang) & P-Q diagram tidak ikut');
   }
 
   {

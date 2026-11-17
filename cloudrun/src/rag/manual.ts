@@ -102,13 +102,15 @@ const PERF_TOPICS: Array<{ re: RegExp; term: string }> = [
   { re: /swing\s*speed|kecepatan\s*swing|swing\s*revolution|putaran\s*swing/i, term: 'Swing' },
 ];
 
+const PERF_SECTION_RE = '^Section: (PERFORMANCE STANDARD|STANDARD - Operational Performance Standard)';
+
 export async function findPerformanceStandard(model: string, topicText: string, have: string): Promise<string | null> {
   const topic = PERF_TOPICS.find(t => t.re.test(topicText));
   if (!topic || !sb()) return null;
   try {
     const { data } = await sb().from('documents').select('id, content, metadata')
       .contains('metadata', { Model: model })
-      .ilike('content', 'Section: PERFORMANCE STANDARD%')
+      .filter('content', 'imatch', PERF_SECTION_RE)
       .ilike('content', `%${escapeLike(topic.term)}%`)
       .limit(2);
     registerEvidence(data ?? []);
