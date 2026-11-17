@@ -150,6 +150,7 @@ module.exports = async function () {
     op('Make-Up Valve (Swing Device)', ['swing device', 'swing', 'make-up valve']),
     op('CAN Circuit (Controller) · TDAA-02-05-001', ['can', 'can bus', 'komunikasi can']),
     op('CAN Circuit (Controller) · TDCD-02-01-002', ['can', 'can bus', 'komunikasi can']),
+    op('Signal Control Valve (Component Layout) · T1V1-01-02-014', ['signal control valve', 'katup sinyal', 'layout komponen']),
   ];
   const mix = terms => {
     const opHits = OP.map(r => { const hay = n(`${r.title} ${r.keywords.join(' ')}`); const hits = terms.filter(x => hay.includes(n(x))).length; return { ...r, pn_hit: false, lex_rank: hits * 0.2, trgm_sim: hits ? 0.8 : 0, cos_sim: null }; }).filter(r => r.lex_rank > 0);
@@ -169,5 +170,21 @@ module.exports = async function () {
   t(new Set(labels).size === labels.length, 'chip tidak kembar walau beda kode gambar (CAN Circuit 2×)', JSON.stringify(can?.suggestions?.map(f => f.title)));
   t(!(pilih('travel kiri lambat, pressure pompa normal')?.suggestions ?? []).some(f => /Control System/.test(f.title)), 'diagram logika Control System tidak jadi chip untuk keluhan');
   t(planFigureQuery('undercarriage parts number', [], false, true) === null && planFigureQuery('Klo bushing center joint brpa part numberny', [], false, true) === null, '"parts number"/"part numberny" = pertanyaan part, tanpa gambar/chip');
+
+  // Kasus produksi 17 Nov sore (10:09–10:13 UTC): stopword lapangan, akhiran -nya pada kata benda, dan promo
+  t(planFigureQuery('promo bulan ini apa', [], false, true) === null, 'pertanyaan promo tidak memicu lookup gambar otomatis');
+  const qShuttle = planFigureQuery('shuttle valve namanya apa', [], false, true);
+  t(!!qShuttle && !qShuttle.terms.some(w => /namanya/.test(w)) && selectFigures(qShuttle, recallTerms(figureSearchTerms(qShuttle))).figures.some(f => /Shuttle/i.test(f.title)),
+    '"shuttle valve namanya apa" → tidak terjebak kata "namanya"', JSON.stringify(qShuttle?.terms));
+  const qCari = planFigureQuery('carikan signal control valve', [], false, true);
+  t(!!qCari && !qCari.terms.some(w => /carikan/.test(w)) && selectFigures(qCari, mix(figureSearchTerms(qCari))).figures.some(f => /Signal Control Valve/i.test(f.title)),
+    '"carikan signal control valve" → bersih dari "carikan"', JSON.stringify(qCari?.terms));
+  const qDmna = planFigureQuery('bukan, relay dmna?', [], false, false);
+  t(!!qDmna && !qDmna.terms.some(w => /bukan|dmna/.test(w)) && qDmna.terms.includes('relay'),
+    '"bukan, relay dmna?" → hanya cari "relay"', JSON.stringify(qDmna?.terms));
+  const qNya = planFigureQuery('monitornya kedip-kedip', [], false, true);
+  t(!!qNya && qNya.terms.includes('monitor') && !qNya.terms.some(w => /monitornya|kedip/.test(w)),
+    '"monitornya kedip-kedip" → stem "monitor", buang "kedip"', JSON.stringify(qNya?.terms));
+
   return done();
 };

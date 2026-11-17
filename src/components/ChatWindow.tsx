@@ -1,5 +1,5 @@
 
-import { createContext, isValidElement, useContext, useEffect, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
+import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence } from 'motion/react';
@@ -347,7 +347,7 @@ const MessageItem = memo(function MessageItem({
   onTogglePocket?: (messageId: string) => void;
   resendText?: string;
   onResend?: (text: string) => void;
-  onOpenFigure?: (figure: ManualFigureRef) => void;
+  onOpenFigure?: (figure: ManualFigureRef, gallery?: ManualFigureRef[]) => void;
 }) {
   const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
   const contentRef = useRef(message.content);
@@ -355,6 +355,14 @@ const MessageItem = memo(function MessageItem({
   const saveTable = useCallback(
     (el: HTMLTableElement) => onSaveTable?.(el, tableNotes(contentRef.current)),
     [onSaveTable],
+  );
+  const gallery = useMemo(
+    () => [...(message.figures ?? []), ...(message.figureSuggestions ?? [])],
+    [message.figures, message.figureSuggestions],
+  );
+  const openFig = useCallback(
+    (f: ManualFigureRef) => onOpenFigure?.(f, gallery),
+    [onOpenFigure, gallery],
   );
 
 
@@ -400,13 +408,13 @@ const MessageItem = memo(function MessageItem({
 
           {!isStreaming && !!message.figures?.length && onOpenFigure && (
             <Suspense fallback={null}>
-              <FigureStrip figures={message.figures} onOpen={onOpenFigure} />
+              <FigureStrip figures={message.figures} onOpen={openFig} />
             </Suspense>
           )}
 
           {!isStreaming && !!message.figureSuggestions?.length && onOpenFigure && (
             <Suspense fallback={null}>
-              <FigureChips figures={message.figureSuggestions} onOpen={onOpenFigure} />
+              <FigureChips figures={message.figureSuggestions} onOpen={openFig} />
             </Suspense>
           )}
 
@@ -506,7 +514,13 @@ export function ChatWindow({
     saveFeedback({ userId: user.uid, messageId: id, rating: next, question, answer, model: selectedModel }).catch(() => {});
   }, []);
   const togglePocket = useCallback((id: string) => latest.current.onTogglePocket?.(id), []);
-  const [openFigure, setOpenFigure] = useState<ManualFigureRef | null>(null);
+  const [openFigure, setOpenFigure] = useState<{ figure: ManualFigureRef; gallery: ManualFigureRef[] } | null>(null);
+  const handleOpenFigure = useCallback((figure: ManualFigureRef, gallery?: ManualFigureRef[]) => {
+    setOpenFigure({ figure, gallery: gallery?.length ? gallery : [figure] });
+  }, []);
+  const selectGalleryFigure = useCallback((figure: ManualFigureRef) => {
+    setOpenFigure(prev => prev ? { ...prev, figure } : null);
+  }, []);
   const closeFigure = useCallback(() => setOpenFigure(null), []);
   const resend = useCallback((text: string) => latest.current.onResend?.(text), []);
 
@@ -617,7 +631,7 @@ export function ChatWindow({
                 onSaveTable={saveTableImage}
                 inPocket={pocketIds?.has(message.id) ?? false}
                 onTogglePocket={onTogglePocket ? togglePocket : undefined}
-                onOpenFigure={setOpenFigure}
+                onOpenFigure={handleOpenFigure}
                 resendText={isLast ? prevUser : undefined}
                 onResend={onResend ? resend : undefined}
               />
@@ -650,7 +664,7 @@ export function ChatWindow({
 
       {openFigure && (
         <Suspense fallback={null}>
-          <FigureLightbox figure={openFigure} onClose={closeFigure} />
+          <FigureLightbox figure={openFigure.figure} figures={openFigure.gallery} onSelect={selectGalleryFigure} onClose={closeFigure} />
         </Suspense>
       )}
 

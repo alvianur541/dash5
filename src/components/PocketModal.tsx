@@ -77,7 +77,7 @@ export function PocketModal({ item, onClose, onDelete }: {
           </div>
           {openFigure && (
             <Suspense fallback={null}>
-              <FigureLightbox figure={openFigure} onClose={() => setOpenFigure(null)} />
+              <FigureLightbox figure={openFigure} figures={item.figures} onSelect={setOpenFigure} onClose={() => setOpenFigure(null)} />
             </Suspense>
           )}
         </m.div>

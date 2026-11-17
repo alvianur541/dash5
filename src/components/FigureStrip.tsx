@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { m, AnimatePresence } from 'motion/react';
-import { X, Crosshair, ZoomIn, ZoomOut, Maximize2, Copy, ImageOff, RotateCcw, Image as ImageIcon } from 'lucide-react';
+import { X, Crosshair, ZoomIn, ZoomOut, Maximize2, Copy, ImageOff, RotateCcw, Image as ImageIcon, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import type { ManualFigureRef } from '../types';
 import { figureObjectUrl, figureSourceLabel, sanitizeFigures } from '../lib/figures';
 import { useToast } from './Toast';
@@ -25,11 +25,13 @@ const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 
 function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
   const { url, error, retry } = useFigureUrl(figure.storagePath);
+  const pnCount = figure.partNumbers?.length ?? 0;
   return (
     <div className="figure-card">
-      <button type="button" className="figure-thumb" onClick={url ? onOpen : retry} aria-label={url ? `Buka gambar: ${figure.title}` : `Muat ulang gambar: ${figure.title}`}
-        style={{ aspectRatio: `${figure.width} / ${figure.height}` }}>
+      <button type="button" className="figure-thumb" onClick={url ? onOpen : retry}
+        aria-label={url ? `Buka gambar: ${figure.title}` : `Muat ulang gambar: ${figure.title}`}>
         {url && <img src={url} alt={figure.title} decoding="async" draggable={false} />}
+        {url && <span className="figure-zoom-cue" aria-hidden="true"><ZoomIn size={13} /></span>}
         {!url && !error && <span className="figure-loading" aria-hidden="true" />}
         {error && (
           <span className="figure-error">
@@ -40,7 +42,7 @@ function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () =>
       </button>
       <div className="figure-meta">
         <span className="figure-title">{figure.title}</span>
-        <span className="figure-source">{figureSourceLabel(figure)}</span>
+        <span className="figure-source">{figureSourceLabel(figure)}{pnCount ? ` · ${pnCount}\u00A0PN` : ''}</span>
       </div>
     </div>
   );
@@ -64,47 +66,74 @@ export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef
 export function FigureChips({ figures: raw, onOpen }: { figures: ManualFigureRef[]; onOpen: (figure: ManualFigureRef) => void }) {
   const figures = useMemo(() => sanitizeFigures(raw).slice(0, 3), [raw]);
   if (!figures.length) return null;
+  const baseNames = figures.map(chipBase);
   return (
     <nav className="figure-chips" aria-label="Gambar manual lain">
       {figures.map(f => (
         <button key={f.id} type="button" className="figure-chip" onClick={() => onOpen(f)} title={`${f.title} — ${figureSourceLabel(f)}`}>
           <ImageIcon size={13} aria-hidden="true" />
-          <span>{chipLabel(f)}</span>
+          <span>{chipLabel(f, baseNames)}</span>
         </button>
       ))}
     </nav>
   );
 }
 
-function chipLabel(f: ManualFigureRef): string {
+function chipBase(f: ManualFigureRef): string {
   if (f.kind === 'sheet') return /hydraulic/i.test(f.title) ? 'Diagram hidrolik lengkap' : /electrical/i.test(f.title) ? 'Diagram kelistrikan lengkap' : f.title.replace(/\s*\(lembar penuh\)\s*$/i, '');
-  const inti = f.title.replace(/\s+·\s+.*$/, '').replace(/\s*\[\d+\/\d+\]/g, '').replace(/\s*\(Component Layout\)/i, '').replace(/\s*\(\+.*$/, '').replace(/\s+—\s+Hidrolik\s+(Standard|Optional)$/i, (_, v: string) => v === 'Optional' ? ' (Optional)' : '');
-  return inti.length > 34 ? `${inti.slice(0, 32).trimEnd()}…` : inti;
+  return f.title
+    .replace(/\s+—\s+gambar urai.*$/i, '')
+    .replace(/\s+·\s+.*$/, '')
+    .replace(/\s*\[\d+\/\d+\]/g, '')
+    .replace(/\s*\(Component Layout\)/i, '')
+    .replace(/\s*\(\+.*$/, '')
+    .replace(/\s+—\s+Hidrolik\s+(Standard|Optional)$/i, (_, v: string) => v === 'Optional' ? ' (Optional)' : '');
+}
+
+function chipLabel(f: ManualFigureRef, bases: string[]): string {
+  const base = chipBase(f);
+  const dup = bases.filter(b => b === base).length > 1;
+  const suffix = dup || f.kind === 'exploded' ? ` · ${f.figCode || `Hal. ${f.pageNum}`}` : '';
+  const max = Math.max(16, 36 - suffix.length);
+  const head = base.length > max ? `${base.slice(0, max - 1).trimEnd()}…` : base;
+  return `${head}${suffix}`;
 }
 
 const MIN_S = 1;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-export function FigureLightbox({ figure, onClose }: { figure: ManualFigureRef | null; onClose: () => void }) {
+export function FigureLightbox({ figure, figures, onSelect, onClose }: { figure: ManualFigureRef | null; figures?: ManualFigureRef[]; onSelect?: (figure: ManualFigureRef) => void; onClose: () => void }) {
+  const list = useMemo(() => sanitizeFigures(figures ?? []), [figures]);
+  const pos = figure ? list.findIndex(f => f.id === figure.id) : -1;
+  const go = useCallback((dir: -1 | 1) => {
+    if (pos < 0 || list.length < 2 || !onSelect) return;
+    onSelect(list[(pos + dir + list.length) % list.length]);
+  }, [pos, list, onSelect]);
   useEffect(() => {
     if (!figure) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowLeft') go(-1);
+      else if (e.key === 'ArrowRight') go(1);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [figure, onClose]);
+  }, [figure, onClose, go]);
   return (
     <AnimatePresence>
       {figure && (
         <m.div key="figure-lightbox" className="table-modal figure-lightbox" role="dialog" aria-modal="true" aria-label={`Gambar: ${figure.title}`}
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-          <LightboxBody figure={figure} onClose={onClose} />
+          <LightboxBody figure={figure} galleryCount={list.length} galleryIndex={pos} onPrev={pos >= 0 && list.length > 1 && onSelect ? () => go(-1) : undefined} onNext={pos >= 0 && list.length > 1 && onSelect ? () => go(1) : undefined} onClose={onClose} />
         </m.div>
       )}
     </AnimatePresence>
   );
 }
 
-function LightboxBody({ figure, onClose }: { figure: ManualFigureRef; onClose: () => void }) {
+function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onNext, onClose }: {
+  figure: ManualFigureRef; galleryCount?: number; galleryIndex?: number; onPrev?: () => void; onNext?: () => void; onClose: () => void;
+}) {
   const { url, error, retry } = useFigureUrl(figure.storagePath);
   const toast = useToast();
   const [view, setView] = useState({ s: 1, x: 0, y: 0 });
@@ -119,6 +148,7 @@ function LightboxBody({ figure, onClose }: { figure: ManualFigureRef; onClose: (
   const lastTap = useRef(0);
   const [fit, setFit] = useState({ w: 0, h: 0 });
 
+  useEffect(() => { setView({ s: 1, x: 0, y: 0 }); }, [figure.id]);
   useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
     const el = bodyRef.current;
@@ -197,21 +227,46 @@ function LightboxBody({ figure, onClose }: { figure: ManualFigureRef; onClose: (
   const copyPn = async (pn: string) => {
     try { await navigator.clipboard.writeText(pn); toast(`Disalin: ${pn}`); } catch {}
   };
+  const saveFile = () => {
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${figure.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'diagram'}.webp`;
+    a.click();
+    toast('Gambar diunduh');
+  };
 
   return (
     <>
       <div className="table-modal-bar">
-        <span className="table-modal-title figure-lightbox-title">{figure.title}</span>
+        <div className="figure-lightbox-head">
+          <span className="table-modal-title figure-lightbox-title">{figure.title}</span>
+          {galleryCount > 1 && galleryIndex >= 0 && (
+            <span className="figure-gallery-count">{galleryIndex + 1}/{galleryCount}</span>
+          )}
+        </div>
         <div className="table-modal-actions">
+          {onPrev && onNext && (
+            <>
+              <button className="table-modal-btn" onClick={onPrev} aria-label="Gambar sebelumnya"><ChevronLeft size={17} /></button>
+              <button className="table-modal-btn" onClick={onNext} aria-label="Gambar berikutnya"><ChevronRight size={17} /></button>
+            </>
+          )}
           {!!figure.focus?.length && (
             <button className="table-modal-btn" onClick={() => setShowFocus(v => !v)} aria-pressed={showFocus}
               aria-label={showFocus ? 'Sembunyikan sorotan komponen' : 'Tampilkan sorotan komponen'} title="Sorotan komponen">
               <Crosshair size={16} style={showFocus ? { color: 'var(--accent-main)' } : undefined} />
             </button>
           )}
-          <button className="table-modal-btn figure-zoom-btn" onClick={() => step(1 / 1.6)} aria-label="Perkecil"><ZoomOut size={16} /></button>
+          {view.s > 1.05 && (
+            <button className="figure-zoom-badge" onClick={() => setView({ s: 1, x: 0, y: 0 })} aria-label="Reset zoom">
+              {view.s.toFixed(1)}×
+            </button>
+          )}
+          <button className="table-modal-btn figure-zoom-btn" onClick={() => step(1 / 1.6)} aria-label="Perkecil" disabled={view.s <= 1.01}><ZoomOut size={16} /></button>
           <button className="table-modal-btn figure-zoom-btn" onClick={() => step(1.6)} aria-label="Perbesar" disabled={view.s >= maxS - 0.01}><ZoomIn size={16} /></button>
-          <button className="table-modal-btn" onClick={() => setView({ s: 1, x: 0, y: 0 })} aria-label="Ukuran awal" disabled={view.s === 1}><Maximize2 size={15} /></button>
+          <button className="table-modal-btn figure-zoom-btn" onClick={() => setView({ s: 1, x: 0, y: 0 })} aria-label="Ukuran awal" disabled={view.s === 1}><Maximize2 size={15} /></button>
+          {url && <button className="table-modal-btn" onClick={saveFile} aria-label="Unduh gambar" title="Unduh gambar"><Download size={16} /></button>}
           <button ref={closeRef} className="table-modal-btn" onClick={onClose} aria-label="Tutup"><X size={17} /></button>
         </div>
       </div>

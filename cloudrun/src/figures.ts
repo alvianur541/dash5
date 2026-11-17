@@ -39,7 +39,7 @@ export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 25
 const MIN_COS = 0.62;
 const VARIANT_WORDS = new Set(['breaker', 'attachment', 'att', 'aux']);
 
-export const FIGURE_INTENT_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|fig\.|pinout|pin\s*out|penampakan|tampilan|bentuk\w*|tunjuk\w*|tampilk\w*|lihatk\w*|letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana)\b/i;
+export const FIGURE_INTENT_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|fig\.|pinout|pin\s*out|penampakan|tampilan|bentuk\w*|tunjuk\w*|tampilk\w*|lihatk\w*|letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana|dmna|dimna|dmn)\b/i;
 const VISUAL_WORD_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|pinout)\b/i;
 const FOLLOWUP_RE = /^(?:(?:coba|cb|ada|minta|mana|mna|kirim\w*|tunjuk\w*|tampilk\w*|lihat\w*)\s+)*(?:gambar\w*|gbr|skema\w*|skematik\w*|diagram\w*|circuit\w*|wiring\w*|rangkaian\w*|sirkuit\w*|fotonya|bentuknya|posisinya|letaknya)(?:\s+(?:nya|ny|coba|cb|mana|mna|dimana|dong|donk|ya|yg|yang|itu|tsb|tadi|juga|lagi|aja|saja|ada|gak|nggak|ga|\?))*\s*\??$/i;
 
@@ -61,7 +61,8 @@ const STOP_UMUM = new Set(['tidak', 'tdk', 'gk', 'mau', 'jalan', 'mati', 'hidup'
   'trouble', 'problem', 'masalah', 'keluhan', 'bermasalah', 'sering', 'kadang', 'tiba', 'tolong', 'bantu', 'jelaskan', 'jelasin', 'dari', 'sampai', 'hingga',
   'antara', 'dengan', 'dgn', 'sama', 'tentang', 'soal', 'mengenai', 'akan', 'harus', 'perlu', 'gak', 'apakah', 'kalau', 'klo', 'kalo', 'jika', 'bila',
   'code', 'kode', 'fault', 'rpm', 'naik', 'turun', 'bocor', 'rembes', 'panas', 'overheat', 'susah', 'sulit', 'bunyi', 'getar', 'biasanya', 'gangguan', 'muncul',
-  'begini', 'berikut', 'silakan', 'silahkan', 'maaf', 'halo', 'baik', 'oke', 'siap']);
+  'begini', 'berikut', 'silakan', 'silahkan', 'maaf', 'halo', 'baik', 'oke', 'siap',
+  'nama', 'namanya', 'sebutkan', 'disebut', 'artinya', 'istilah', 'kedip', 'berkedip', 'bukan', 'bukannya']);
 const GENERIK = new Set(['motor', 'sensor', 'switch', 'sw', 'valve', 'relay', 'pompa', 'pump', 'silinder', 'cylinder', 'solenoid', 'controller', 'filter', 'oil',
   'oli', 'tekanan', 'pressure', 'lampu', 'light', 'temp', 'suhu', 'spool', 'control', 'pilot', 'main', 'utama', 'engine', 'mesin', 'air', 'water', 'kabel',
   'konektor', 'unit', 'alarm', 'tombol', 'harness']);
@@ -77,9 +78,9 @@ const ALIAS: Array<[RegExp, string]> = [
   [/\b(?:ground\s*line|kabel\s*massa|kabel\s*ground)\b/gi, 'gnd'],
 ];
 const aliasKan = (text: string): string => ALIAS.reduce((s, [re, ganti]) => s.replace(re, ganti), text);
-const HARGA_RE = /\b(?:harg\w*|hrg\w*|price|biaya|parts?\s*numb\w*|partnumb\w*|parts?\s*no\b|p\/n|nomor\s*parts?|kode\s*parts?|no\s*parts?)\b/i;
+const HARGA_RE = /\b(?:harg\w*|hrg\w*|price|biaya|promo\w*|diskon|potongan|parts?\s*numb\w*|partnumb\w*|parts?\s*no\b|p\/n|nomor\s*parts?|kode\s*parts?|no\s*parts?)\b/i;
 const SPEK_RE = /\b(?:berat|weight|kapasitas|capacity|spesifikasi|spec\w*|volume|dimensi|ukuran|isi\s+oli|liter)\b/i;
-const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah', 'mna', 'mn', 'dmn', 'dmana', 'mane', 'nya', 'ny', 'dlm', 'dalam', 'pd', 'luar', 'kabin']);
+const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'cari', 'carikan', 'cariin', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah', 'mna', 'mn', 'dmn', 'dmana', 'dmna', 'dimna', 'mane', 'brpa', 'apaan', 'nya', 'ny', 'dlm', 'dalam', 'pd', 'luar', 'kabin']);
 const KONEKTOR_TYPO_RE = /^(?:komentor|konektro|konektr|konektornya|conector|konector|kontektor|konetor|konnektor)$/;
 const isStop = (w: string): boolean => STOP.has(w) || STOP_EXTRA.has(w) || STOP_UMUM.has(w) || STOP_PREFIX_RE.test(w) || KONEKTOR_TYPO_RE.test(w);
 const SINONIM: Record<string, string[]> = {
@@ -121,7 +122,9 @@ export function figureTerms(text: string): string[] {
     .split(/\s+/)
     .map(w => w.replace(/^[^0-9a-z#]+|[^0-9a-z]+$/g, ''))
     .filter(Boolean);
-  const keep = words.filter(w => !isStop(w) && !isStop(w.replace(/nya$|ny$/i, '')) && !MODEL_TOKEN_RE.test(w) && !PN_TOKEN_RE.test(w) && !/^\d+(?:-\d+)*$/.test(w) && w.length >= 2);
+  const keep = words
+    .filter(w => !isStop(w) && !isStop(w.replace(/nya$|ny$/i, '')) && !MODEL_TOKEN_RE.test(w) && !PN_TOKEN_RE.test(w) && !/^\d+(?:-\d+)*$/.test(w) && !w.split('-').every(isStop) && w.length >= 2)
+    .map(w => { const s = w.replace(/(?:nya|ny)$/i, ''); return s.length >= 3 && !PN_TOKEN_RE.test(w) ? s : w; });
   const out: string[] = [];
   for (const w of keep) if (!out.includes(w)) out.push(w);
   for (let i = 0; i + 1 < keep.length; i++) {
