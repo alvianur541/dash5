@@ -57,14 +57,14 @@ frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ─
    Mengetuk chip membuka lightbox yang sama. AI diberi tahu ada tombol, jadi tidak bilang "gambar tidak tersedia".
    Chip bergaya netral (garis tipis, tanpa warna aksen). Label kembar (judul sama, beda kode gambar) hanya tampil sekali.
    Pertanyaan part number ("parts number", "part numberny") juga tidak memicu gambar.
-9. **Dua sumber gambar.** Selain Circuit Diagram ada Operational Principle ZX200-5G (TODCD-EN-00, 298 gambar letak
+8. **Dua sumber gambar.** Selain Circuit Diagram ada Operational Principle ZX200-5G (TODCD-EN-00, 298 gambar letak
    komponen, penampang, dan cara kerja). RPC mengambil 30 kandidat, supaya satu dokumen tidak menutup dokumen lain.
    Gambar OP diprioritaskan menurut jenis pertanyaan:
    - Pertanyaan letak/lokasi/posisi mengutamakan gambar `Component Layout`.
    - Pertanyaan cara kerja/fungsi/penampang mengutamakan gambar OP non-layout.
    - Pertanyaan wiring/konektor/pin/rangkaian mengutamakan Circuit Diagram.
    - Diagram logika `(Control System)` tidak menjadi chip untuk keluhan.
-8. TTFT tidak tertahan. Lookup jalan paralel dengan RAG. Setelah RAG siap, prompt hanya menunggu
+9. TTFT tidak tertahan. Lookup jalan paralel dengan RAG. Setelah RAG siap, prompt hanya menunggu
    `MANUAL_FIGURES_GRACE_MS` (250 ms). Kalau lewat, jawaban jalan tanpa catatan gambar, dan gambar tetap
    ditempel setelah stream selesai (timeout lookup `MANUAL_FIGURES_TIMEOUT_MS`, 1500 ms).
 
