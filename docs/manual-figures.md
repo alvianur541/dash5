@@ -49,7 +49,13 @@ frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ─
    tampil disebut ke LLM ("bisa diminta").
 6. LLM mendapat catatan ringkas berisi judul dan halaman, larangan menulis URL, dan peringatan bahwa skema
    ≠ letak fisik. Kalau user minta gambar tapi tidak ada, LLM diminta mengatakannya terus terang.
-7. TTFT tidak tertahan. Lookup jalan paralel dengan RAG. Setelah RAG siap, prompt hanya menunggu
+7. **Tombol gambar (chip)** di bawah jawaban, maksimal 3 (`FigureChips`, SSE `figures.suggestions`, disimpan
+   di pesan sebagai `figureSuggestions`). Isinya: kandidat setara yang tidak tampil, gambar yang cocok sebagian
+   (kata khas ada di judul utama + jenis komponen yang ditanya juga ada; mis. "travel kiri lambat" → Motor
+   Travel Standard), dan lembar penuh diagram hidrolik/kelistrikan kalau pertanyaannya jelas hidrolik atau listrik.
+   Varian Optional hanya kalau ditanya. Pertanyaan harga/PN dan berat/kapasitas tidak memicu gambar atau chip.
+   Mengetuk chip membuka lightbox yang sama. AI diberi tahu ada tombol, jadi tidak bilang "gambar tidak tersedia".
+8. TTFT tidak tertahan. Lookup jalan paralel dengan RAG. Setelah RAG siap, prompt hanya menunggu
    `MANUAL_FIGURES_GRACE_MS` (250 ms). Kalau lewat, jawaban jalan tanpa catatan gambar, dan gambar tetap
    ditempel setelah stream selesai (timeout lookup `MANUAL_FIGURES_TIMEOUT_MS`, 1500 ms).
 
