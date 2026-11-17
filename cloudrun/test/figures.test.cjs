@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, planFigureQuery, selectFigures, figureTerms, figurePartNumbers, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
+const { FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, planFigureQuery, selectFigures, figureSearchTerms, figureTerms, figurePartNumbers, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
 
 const ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200.json'), 'utf8'));
 const n = s => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
@@ -9,7 +9,7 @@ function recall(q, rows = ROWS) {
   const pns = q.partNumbers.map(p => p.replace(/[^0-9A-Z]/gi, '').toUpperCase());
   return rows.map(r => {
     const hay = n(`${r.title} ${r.keywords.join(' ')}`);
-    const hits = q.terms.filter(t => hay.includes(n(t))).length;
+    const hits = figureSearchTerms(q).filter(t => hay.includes(n(t))).length;
     const pn_hit = pns.length > 0 && r.part_numbers.some(p => pns.includes(p));
     return { ...r, caption: '', pn_hit, lex_rank: hits * 0.1, trgm_sim: hits ? 0.7 : 0, cos_sim: null };
   }).filter(r => r.pn_hit || r.lex_rank > 0).sort((a, b) => (b.pn_hit - a.pn_hit) || (b.lex_rank - a.lex_rank)).slice(0, 12);

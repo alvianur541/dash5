@@ -16,6 +16,7 @@ export type FigureTrigger = 'explicit' | 'followup' | 'pn_auto';
 export interface FigureQuery {
   trigger: FigureTrigger; terms: string[]; partNumbers: string[]; hints: Hints;
   asked: boolean;
+  fallback?: 'hidrolik' | 'listrik';
 }
 
 export interface FigureResult {
@@ -23,6 +24,7 @@ export interface FigureResult {
   figures: ManualFigureRef[];
   more: string[];
   reason?: 'no_match' | 'pn_ambiguous' | 'timeout' | 'error' | 'no_terms';
+  sheetFallback?: boolean;
   pnAmbiguousCount?: number;
 }
 
@@ -50,6 +52,17 @@ const STOP = new Set([
   'konektor', 'connector', 'soket', 'socket', 'pin', 'pinout', 'nomor', 'no', 'part', 'number', 'pn', 'p/n', 'komponen', 'component',
   'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
 ]);
+const STOP_PREFIX_RE = /^(?:gambar|gbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat)\w*$/;
+const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah']);
+const KONEKTOR_TYPO_RE = /^(?:komentor|konektro|konektr|konektornya|conector|konector|kontektor|konetor|konnektor)$/;
+const isStop = (w: string): boolean => STOP.has(w) || STOP_EXTRA.has(w) || STOP_PREFIX_RE.test(w) || KONEKTOR_TYPO_RE.test(w);
+const SINONIM: Record<string, string[]> = {
+  pump: ['pompa'], pompa: ['pump'], silinder: ['cylinder'], cylinder: ['silinder'], tekanan: ['pressure'], pressure: ['tekanan', 'press'],
+  kabel: ['wire'], sekring: ['fuse'], fuse: ['sekring'], aki: ['battery', 'baterai'], baterai: ['battery'], battery: ['baterai', 'aki'],
+  klakson: ['horn'], horn: ['klakson'], lampu: ['light'], light: ['lampu'], saklar: ['switch'], switch: ['saklar'],
+};
+const sinonimDari = (term: string): string[] => term.includes(' ') ? [] : (SINONIM[term] ?? []);
+export const figureSearchTerms = (q: FigureQuery): string[] => [...new Set([...q.terms, ...q.terms.flatMap(sinonimDari)])].slice(0, 20);
 const MODEL_TOKEN_RE = /^(?:zx\d+[\w-]*|zw\d+[\w-]*|\d+g|5g|5a|kcm|60zv|hitachi|mf|usb|u)$/i;
 const PN_TOKEN_RE = /^(?:#?\d{7,10}|[a-z]{1,3}\d{5,12}[a-z0-9]*|\d{4}-\d{4}(?:-\d{2})?)$/i;
 
@@ -59,9 +72,9 @@ export function wantsFigure(text: string): boolean { return FIGURE_INTENT_RE.tes
 
 function hintsOf(text: string): Hints {
   return {
-    connector: /\b(?:konektor|connector|soket|socket|pinout|pin\s*out|pin\s+\w+|housing)\b/i.test(text),
+    connector: /\b(?:konektor\w*|connector|soket|socket|pinout|pin\s*out|pin\s+\w+|housing|komentor|konektro|konector|conector|kontektor|konetor)\b/i.test(text),
     sheet: /\b(?:lengkap|keseluruhan|full|semua|seluruh|lembar|overview)\b/i.test(text),
-    hydraulic: /\b(?:hidrolik|hydraulic|hidraulik|pompa|pump|silinder|cylinder|spool|control\s*valve|motor\s*(?:swing|travel)|pilot\s*valve)\b/i.test(text),
+    hydraulic: /\b(?:hidrolik|hydraulic|hidraulik|pompa|pump|silinder|cylinder|spool|control\s*valve|motor\s*(?:swing|travel)|pilot\s*valve|drift|anti\s*-?\s*drift|relief|regen\w*|holding\s*valve|check\s*valve|make\s*-?\s*up)\b/i.test(text),
     electrical: /\b(?:listrik|kelistrikan|electrical|elektrik|wiring|kabel|sekring|fuse|relay|sensor|switch|konektor|connector|harness)\b/i.test(text),
     optional: /\b(?:optional|opsional|breaker|attachment|att\b|aux)/i.test(text),
     exploded: /\b(?:exploded|urai\w*|parts?\s*catalog|katalog)\b/i.test(text),
@@ -74,7 +87,7 @@ export function figureTerms(text: string): string[] {
     .split(/\s+/)
     .map(w => w.replace(/^[^0-9a-z#]+|[^0-9a-z]+$/g, ''))
     .filter(Boolean);
-  const keep = words.filter(w => !STOP.has(w) && !MODEL_TOKEN_RE.test(w) && !PN_TOKEN_RE.test(w) && w.length >= 2);
+  const keep = words.filter(w => !isStop(w) && !MODEL_TOKEN_RE.test(w) && !PN_TOKEN_RE.test(w) && w.length >= 2);
   const out: string[] = [];
   for (const w of keep) if (!out.includes(w)) out.push(w);
   for (let i = 0; i + 1 < keep.length; i++) {
@@ -111,7 +124,7 @@ export function planFigureQuery(text: string, history: Message[], autoOnPn = fal
       const pn = figurePartNumbers(p);
       if (t.length || pn.length) {
         const h = hintsOf(p);
-        return { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet }, asked: true };
+        return { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet }, asked: true, fallback: lembarCadangan(h, true, p) };
       }
     }
     if (FOLLOWUP_RE.test(text.trim())) return null;
@@ -121,10 +134,17 @@ export function planFigureQuery(text: string, history: Message[], autoOnPn = fal
       if (!VISUAL_WORD_RE.test(text) || hints.hydraulic === hints.electrical) return null;
       return { trigger: 'explicit', terms: [hints.hydraulic ? 'hidrolik' : 'listrik'], partNumbers: [], hints: { ...hints, sheet: true }, asked: true };
     }
-    return { trigger: 'explicit', terms, partNumbers: pns, hints, asked: VISUAL_WORD_RE.test(text) };
+    return { trigger: 'explicit', terms, partNumbers: pns, hints, asked: VISUAL_WORD_RE.test(text), fallback: lembarCadangan(hints, VISUAL_WORD_RE.test(text), text) };
   }
   if (autoOnPn && pns.length) return { trigger: 'pn_auto', terms: [], partNumbers: pns, hints, asked: false };
   return null;
+}
+
+function lembarCadangan(h: Hints, asked: boolean, text: string): 'hidrolik' | 'listrik' | undefined {
+  if (h.connector || h.exploded) return undefined;
+  if (!asked && !/\b(?:circuit|rangkaian|sirkuit)\b/i.test(text)) return undefined;
+  if (h.hydraulic && !h.electrical) return 'hidrolik';
+  return undefined;
 }
 
 function focusTerms(text: string): string[] {
@@ -138,7 +158,7 @@ function focusTerms(text: string): string[] {
 }
 
 function covered(term: string, hay: string): boolean {
-  return hay.includes(norm(term));
+  return hay.includes(norm(term)) || sinonimDari(term).some(s => hay.includes(norm(s)));
 }
 
 interface Scored { c: FigureCandidate; score: number; key: string }
@@ -232,7 +252,7 @@ export async function lookupFigures(model: string, q: FigureQuery, embedding?: n
   try {
     const rpc = deps().supabase.rpc('match_manual_figures', {
       p_model: model,
-      p_terms: q.terms,
+      p_terms: figureSearchTerms(q),
       p_part_numbers: q.partNumbers,
       p_query_embedding: embedding && embedding.length === 3072 ? `[${embedding.join(',')}]` : null,
       p_limit: 12,
@@ -248,10 +268,21 @@ export async function lookupFigures(model: string, q: FigureQuery, embedding?: n
       console.warn('[figures] rpc error: %s', error.message);
       return { trigger: q.trigger, figures: [], more: [], reason: 'error' };
     }
-    const out = selectFigures(q, data ?? []);
-    console.info('[figures] trigger=%s terms=%s pn=%s kandidat=%d tampil=%d%s %dms', q.trigger,
+    let out = selectFigures(q, data ?? []);
+    if (!out.figures.length && out.reason === 'no_match' && q.fallback) {
+      const lembar: FigureQuery = { trigger: q.trigger, terms: [q.fallback], partNumbers: [], hints: { ...q.hints, sheet: true }, asked: q.asked };
+      const res2 = await Promise.race([Promise.resolve(deps().supabase.rpc('match_manual_figures', {
+        p_model: model, p_terms: [q.fallback], p_part_numbers: [], p_query_embedding: null, p_limit: 12,
+      })), new Promise<'timeout'>(r => setTimeout(() => r('timeout'), FIGURE_TIMEOUT_MS))]);
+      if (res2 !== 'timeout' && !(res2 as { error: unknown }).error) {
+        const sheets = ((res2 as { data: FigureCandidate[] | null }).data ?? []).filter(c => c.kind === 'sheet');
+        const alt = selectFigures(lembar, sheets);
+        if (alt.figures.length) out = { ...alt, figures: alt.figures.slice(0, 1), more: [], trigger: q.trigger, sheetFallback: true };
+      }
+    }
+    console.info('[figures] trigger=%s terms=%s pn=%s kandidat=%d tampil=%d%s%s %dms', q.trigger,
       JSON.stringify(q.terms.slice(0, 6)), q.partNumbers.join(',') || '-', data?.length ?? 0, out.figures.length,
-      out.reason ? ` reason=${out.reason}` : '', Date.now() - t0);
+      out.reason ? ` reason=${out.reason}` : '', out.sheetFallback ? ' lembar-penuh' : '', Date.now() - t0);
     return out;
   } catch (err) {
     console.warn('[figures] gagal: %s', (err as Error)?.message);
@@ -268,6 +299,7 @@ export function figurePromptNote(r: FigureResult | null, asked: boolean): string
     const skematik = r.figures.some(f => f.kategori === 'Circuit Diagram');
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI BAWAH JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
       + (r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan.` : '')
+      + (r.sheetFallback ? '\nKomponen yang ditanya TIDAK punya potongan gambar sendiri — yang terlampir adalah LEMBAR PENUH diagramnya. Katakan itu terus terang dan sebutkan nama/label yang perlu dicari teknisi di lembar itu (dari data manual), tanpa mengarang letak atau label.' : '')
       + `\nBoleh merujuk "lihat gambar di bawah" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.`
       + (skematik ? ' Gambar dari circuit diagram menunjukkan posisi di rangkaian/skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');
   }

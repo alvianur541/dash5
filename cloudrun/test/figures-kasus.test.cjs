@@ -1,0 +1,43 @@
+const fs = require('fs');
+const path = require('path');
+const { planFigureQuery, selectFigures, figureSearchTerms, lookupFigures, figurePromptNote, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
+
+const ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200.json'), 'utf8'));
+const n = s => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
+const recallTerms = terms => ROWS.map(r => {
+  const hay = n(`${r.title} ${r.keywords.join(' ')}`);
+  const hits = terms.filter(t => hay.includes(n(t))).length;
+  return { ...r, caption: '', pn_hit: false, lex_rank: hits * 0.1, trgm_sim: hits ? 0.7 : 0, cos_sim: null };
+}).filter(r => r.lex_rank > 0).sort((a, b) => b.lex_rank - a.lex_rank).slice(0, 12);
+const H = (...u) => u.flatMap((c, i) => [{ id: `u${i}`, role: 'user', content: c, timestamp: i * 2 }, { id: `a${i}`, role: 'assistant', content: 'Begini…', timestamp: i * 2 + 1 }]);
+const lookup = async q => {
+  const { d } = mockDeps([[]], { supabase: { rpc: (_fn, a) => Promise.resolve({ data: recallTerms(a.p_terms), error: null }) } });
+  return runWithDeps(d, () => lookupFigures('ZX200-5G', q));
+};
+
+module.exports = async function () {
+  const { t, done } = suite('gambar manual: kasus nyata 17 Nov (sinonim, salah ketik, susulan, lembar penuh)');
+
+  const q1 = planFigureQuery('letak konektor pressure sensor pump 1', []);
+  const r1 = q1 && selectFigures(q1, recallTerms(figureSearchTerms(q1)));
+  t(r1?.figures.some(f => /HIGH PRESS S/.test(f.title)), '"letak konektor pressure sensor pump 1" → HIGH PRESS S (pump = pompa)', JSON.stringify(r1?.figures.map(f => f.title)));
+
+  const q2 = planFigureQuery('gambar komentor sensor pump delivery', []);
+  const r2 = q2 && selectFigures(q2, recallTerms(figureSearchTerms(q2)));
+  t(!q2?.terms.includes('komentor') && r2?.figures.some(f => /HIGH PRESS S/.test(f.title)), 'salah ketik "komentor" tidak jadi istilah komponen', JSON.stringify(q2?.terms));
+
+  const q3 = planFigureQuery('gambarny di manual coba kirim', H('letak konektor pressure sensor pump 1'));
+  t(q3?.trigger === 'followup' && q3.terms.includes('pressure') && !q3.terms.some(x => /gambarny|coba/.test(x)), '"gambarny di manual coba kirim" = susulan, istilah dari pertanyaan sebelumnya', JSON.stringify(q3?.terms));
+
+  const q4 = planFigureQuery('gambarny kirim', H('cek circuit arm anti drift'));
+  t(q4?.trigger === 'followup' && q4.fallback === 'hidrolik', '"gambarny kirim" sesudah "circuit arm anti drift" → susulan dengan cadangan lembar hidrolik');
+  const r4 = q4 && await lookup(q4);
+  t(r4?.sheetFallback === true && r4.figures.length === 1 && /Hydraulic Circuit Diagram \(Standard\)/.test(r4.figures[0].title), 'komponen tanpa potongan sendiri → lembar penuh diagram hidrolik Standard', JSON.stringify(r4?.figures.map(f => f.title)));
+  t(/LEMBAR PENUH/.test(figurePromptNote(r4, true)), 'AI diberi tahu bahwa yang terlampir lembar penuh');
+
+  t(planFigureQuery('letak konektor fuse box', [])?.fallback === undefined, 'permintaan konektor tidak memakai cadangan lembar penuh');
+  t(planFigureQuery('dimana letak relay starter', [])?.fallback === undefined, '"letak" kelistrikan tanpa permintaan gambar → tanpa cadangan');
+  const tanpa = await lookup(planFigureQuery('gambar sensor tekanan pompa', []));
+  t(!tanpa.sheetFallback && tanpa.figures.some(f => /HIGH PRESS S/.test(f.title)), 'komponen yang punya potongan tetap tampil sebagai potongan, bukan lembar penuh');
+  return done();
+};
