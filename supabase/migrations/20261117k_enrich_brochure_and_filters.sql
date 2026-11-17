@@ -13,7 +13,7 @@ WITH updated AS (
 ),
 op_pilot AS (
   UPDATE public.manual_figures
-  SET keywords = ARRAY(SELECT DISTINCT x FROM unnest((keywords - 'filter oli hidrolik') || ARRAY['filter pilot', 'filter oli pilot', 'pilot oil filter', 'filter hidrolik']) x)
+  SET keywords = ARRAY(SELECT DISTINCT x FROM unnest(array_remove(keywords, 'filter oli hidrolik') || ARRAY['filter pilot', 'filter oli pilot', 'pilot oil filter', 'filter hidrolik']) x)
   WHERE model = 'ZX200-5G' AND kategori = 'OPERATOR MANUAL' AND title ILIKE 'Replace Pilot Oil Filter%'
   RETURNING id
 ),
