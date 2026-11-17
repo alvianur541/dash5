@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { planFigureQuery, selectFigures, figureSearchTerms, lookupFigures, figurePromptNote, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
+const { planFigureQuery, selectFigures, figureSearchTerms, lookupFigures, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
 
 const ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200.json'), 'utf8'));
 const n = s => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
@@ -62,5 +62,74 @@ module.exports = async function () {
   const salah = await lookup(planFigureQuery('Kabel can terkadang short to ground short to power', [], false, true));
   t(!salah.figures.length, 'mode otomatis tidak memecah kalimat jadi potongan kata (dulu menempel POWER DIG SW)');
   t(planFigureQuery('unit tidak mau swing', [], false, false) === null, 'mode otomatis mati → tidak ada lookup tanpa kata gambar');
+
+  // Kasus tambahan: susulan tanpa kata "gambar" ("circuitnya", "wiringnya", "coba gambarny"),
+  // kata campuran tanpa "ke", sinonim lapangan, embedding fallback, dan fallback chunk RAG.
+  for (const ask of ['circuitnya', 'circuitny', 'wiringnya', 'skematiknya', 'coba gambarny', 'gambarny mna']) {
+    const q = planFigureQuery(ask, H('ec motor zx200 error'));
+    const r = q && selectFigures(q, recallTerms(figureSearchTerms(q)));
+    t(q?.trigger === 'followup' && r?.figures.some(f => /STEPPING MOTOR/.test(f.title)),
+      `susulan "${ask}" → STEPPING MOTOR`, JSON.stringify(r?.figures.map(f => f.title) ?? q));
+  }
+
+  const hCode = [
+    { id: '1', role: 'user', content: 'code 11006 engine tidak bisa naik rpm', timestamp: 0 },
+    { id: '2', role: 'assistant', content: 'Gangguan biasanya di **Stepping Motor (4360509)** atau kabelnya.', timestamp: 0 },
+  ];
+  const qAsst = planFigureQuery('gambarnya mana?', hCode);
+  const rAsst = qAsst && selectFigures(qAsst, recallTerms(figureSearchTerms(qAsst)));
+  t(rAsst?.figures.some(f => /STEPPING MOTOR/.test(f.title)),
+    'susulan saat nama komponen hanya disebut asisten → STEPPING MOTOR', JSON.stringify(rAsst?.figures.map(f => f.title)));
+
+  for (const [ask, re] of [
+    ['gambar jalur ec motor ecu', /STEPPING MOTOR/],
+    ['wiring harness monitor controller', /MONITOR CONTROLLER|Monitor Harness/],
+    ['gambar pompa injeksi solar', /FUEL FEED/],
+    ['gambar dinamo cas', /^ALTERNATOR/],
+    ['gambar dinamo stater', /^STARTER$/],
+    ['gambar sikring', /^FUSE BOX/],
+    ['gambar selenoid gate lock', /PILOT SHUT-OFF/i],
+  ]) {
+    const q = planFigureQuery(ask, [], true, false);
+    const r = q && selectFigures(q, recallTerms(figureSearchTerms(q)));
+    t(!!r && r.figures.length >= 1 && re.test(r.figures[0].title), `"${ask}" → ${re}`, JSON.stringify(r?.figures.map(f => f.title) ?? r?.reason));
+  }
+
+  const qSem = planFigureQuery('gambar pengisian aki', []);
+  const semCand = [{ ...ROWS.find(r => /ALTERNATOR/.test(r.title)), caption: '', pn_hit: false, lex_rank: 0, trgm_sim: 0.2, cos_sim: 0.78 }];
+  const semRes = qSem && selectFigures(qSem, semCand);
+  t(semRes?.figures.length === 1 && /ALTERNATOR/.test(semRes.figures[0].title),
+    'cos_sim >= 0.72 pada permintaan eksplisit tetap lolos meski lex_rank = 0');
+
+  const CHUNK_STEP = 'Section: ELECTRICAL CIRCUIT - STEPPING MOTOR\nFault Code: 11006-2\nModel: ZX200-5G\nKategori: Circuit Diagram\nDocument: Circuit Diagram (TTDCD-EN-01)\n\nStepping motor (#4360509) mengatur governor engine.';
+  const sbRag = {
+    rpc: async (fn, args) => {
+      if (fn === 'match_manual_figures') {
+        const pns = (args.p_part_numbers || []).map(p => p.replace(/[^0-9A-Z]/gi, '').toUpperCase());
+        return { data: ROWS.map(r => {
+          const hay = n(`${r.title} ${r.keywords.join(' ')}`);
+          const hits = (args.p_terms || []).filter(t => hay.includes(n(t))).length;
+          const pn_hit = pns.length > 0 && r.part_numbers.some(p => pns.includes(p));
+          return { ...r, caption: '', pn_hit, lex_rank: hits * 0.1, trgm_sim: hits ? 0.7 : 0, cos_sim: null };
+        }).filter(r => r.pn_hit || r.lex_rank > 0).slice(0, 12), error: null };
+      }
+      return { data: [{ id: 201, similarity: 0.85, content: CHUNK_STEP, metadata: { Model: 'ZX200-5G', Kategori: 'Circuit Diagram' } }], error: null };
+    },
+    from: () => {
+      const res = { data: [{ id: 201, content: CHUNK_STEP, metadata: { Model: 'ZX200-5G', Kategori: 'Circuit Diagram' } }], error: null };
+      const qb = { select: () => qb, or: () => qb, contains: () => qb, ilike: () => qb, eq: () => qb, in: () => qb, not: () => qb, limit: async () => res, then: r => Promise.resolve(res).then(r) };
+      return qb;
+    },
+  };
+  const { d: dRag } = mockDeps([[{ text: 'Kode 11006 merujuk ke Stepping Motor (4360509). Lihat gambar di bawah.', usageMetadata: USAGE }]], {
+    supabase: sbRag,
+    embed: async () => new Array(3072).fill(0.01),
+    rerank: async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.85 })), source: 'google' }),
+    figures: { enabled: true, autoOnPn: true },
+  });
+  await runWithDeps(dRag, () => generateResponseStream('ZX200-5G', 'Teknisi', [], 'code 11006-2 gambarnya mana?', () => {}));
+  t(Array.isArray(dRag.meta.figures) && /STEPPING MOTOR/.test(dRag.meta.figures[0].title),
+    'fault code + "gambarnya" fallback ke komponen/PN dari chunk RAG', JSON.stringify(dRag.meta.figures?.map(f => f.title) ?? dRag.meta.figureTrigger));
+
   return done();
 };

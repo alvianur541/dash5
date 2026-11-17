@@ -59,8 +59,8 @@ ALIASES: dict[str, list[str]] = {
     "LEARNING SW": ["learning switch"],
     # Aksesori
     "WIPER": ["wiper"],
-    "WIPER MOTER": ["motor wiper"],
-    "WIPER MOTOR": ["motor wiper"],
+    "WIPER MOTER": ["motor wiper", "wiper motor"],
+    "WIPER MOTOR": ["motor wiper", "wiper motor"],
     "WASHER": ["washer", "pompa air wiper"],
     "HORN": ["klakson", "horn"],
     "HORN SW": ["tombol klakson", "horn switch"],
@@ -84,6 +84,11 @@ ALIASES: dict[str, list[str]] = {
     "GSM": ["GSM", "modem", "ConSite", "telematik"],
     "DIODE": ["dioda"],
     "CAB EARTH": ["ground kabin", "massa", "earth"],
+    "GND LINE DETAIL1": ["ground", "massa", "earth", "ground line", "jalur ground"],
+    "OPEN AIR S": ["open air sensor", "sensor udara luar", "suhu udara luar", "ambient temperature sensor"],
+    "CAN": ["can bus", "j1939", "komunikasi can"],
+    "QOS": ["quick on start", "preheat", "glow plug"],
+    "ROOM LAMP": ["lampu kabin", "room lamp", "interior light"],
     "MAIN GND": ["ground utama", "massa"],
     # Hidrolik
     "BOOM CYL": ["silinder boom", "boom cylinder"],
