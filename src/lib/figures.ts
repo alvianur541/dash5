@@ -149,6 +149,7 @@ export function cleanPhotoLabel(title: string): string {
     .replace(/\s*[—–]\s*.*$/, '')
     .replace(/\s*\((?:foto studio|versi [^)]+)\)/gi, '')
     .replace(/^(?:ZAXIS\s*\d+[A-Z]*\s*\([^)]+\)|(?:ZX|ZW)\d+[\w-]*|ZAXIS\s*200)\s+/i, '')
+    .replace(/^dengan\s+opsi:\s*/i, '')
     .replace(/\s+(?:ZX|ZW)\d+[\w-]*$/i, '')
     .trim();
   const s = cleaned || title.replace(/^Foto:\s*/i, '').trim();

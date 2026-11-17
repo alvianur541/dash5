@@ -52,7 +52,7 @@ const UPKEEP_RE = /\b(?:perawatan|maintenance|servis\s+berkala|service\s+berkala
 const FAULT_RE_Q = /\b(?:fault\s*code|kode\s*(?:error|fault|kesalahan)|error\s*code|dtc)\b|\b(?:1[1-9]|20)\d{3}\b/i;
 
 export const MAX_FIGURES = 2;
-export const MAX_PHOTO_FIGURES = 6;
+export const MAX_PHOTO_FIGURES = 30;
 export const MAX_SUGGESTIONS = 3;
 export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 1500;
 export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 250;
@@ -70,7 +70,7 @@ const STOP = new Set([
   'lokasi', 'lokasinya', 'dimana', 'di', 'mana', 'ada', 'apa', 'minta', 'kirim', 'kirimkan', 'tolong', 'dong', 'donk', 'ya', 'yg', 'yang',
   'itu', 'ini', 'nya', 'dari', 'dan', 'atau', 'untuk', 'utk', 'buat', 'pada', 'ke', 'the', 'of', 'for', 'show', 'me', 'please', 'where',
   'is', 'a', 'an', 'saya', 'aku', 'bisa', 'boleh', 'mau', 'pak', 'bang', 'mas', 'om', 'unit', 'excavator', 'alat', 'tsb', 'tadi', 'juga',
-  'lagi', 'aja', 'saja', 'cara', 'baca', 'manual', 'lengkap', 'keseluruhan', 'full', 'semua', 'seluruh', 'lembar', 'halaman', 'hal',
+  'unit', 'excavator', 'alat', 'tsb', 'tadi', 'juga', 'lagi', 'aja', 'saja', 'cara', 'baca', 'manual', 'lengkap', 'keseluruhan', 'full', 'semua', 'semuanya', 'seluruh', 'lembar', 'halaman', 'hal',
   'kelistrikan', 'listrik', 'electrical', 'elektrik', 'hidrolik', 'hydraulic', 'hidraulik', 'standard', 'standar', 'optional', 'opsional',
   'konektor', 'connector', 'soket', 'socket', 'pin', 'pinout', 'nomor', 'no', 'part', 'number', 'pn', 'p/n', 'komponen', 'component',
   'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
@@ -108,6 +108,7 @@ const ALIAS: Array<[RegExp, string]> = [
   [/\b(?:ground\s*line|kabel\s*massa|kabel\s*ground)\b/gi, 'gnd'],
   [/\b(?:relay|relai)\s*(\d{1,2})\s*[-–—]\s*(?:r\s*)?(\d{1,2})\b/gi, 'rear tray'],
   [/\b(?:relay|relai)\s*(\d{1,2})\b/gi, 'relay r$1'],
+  [/\bosin\b/gi, 'opsi'],
 ];
 const aliasKan = (text: string): string => ALIAS.reduce((s, [re, ganti]) => s.replace(re, ganti), text);
 const HARGA_RE = /\b(?:harg\w*|hrg\w*|price|biaya|promo\w*|diskon|potongan|parts?\s*numb\w*|partnumb\w*|parts?\s*no\b|p\/n|nomor\s*parts?|kode\s*parts?|no\s*parts?)\b/i;
@@ -128,6 +129,7 @@ const SINONIM: Record<string, string[]> = {
   ground: ['gnd', 'massa', 'earth'], massa: ['gnd', 'ground', 'earth'], gnd: ['ground', 'massa'],
   suhu: ['temp', 'temperature'], temp: ['suhu'], udara: ['air'], air: ['udara'], katup: ['valve', 'spool'], valve: ['katup'],
   kunci: ['key'], key: ['kunci'], kontak: ['switch'], oli: ['oil'], oil: ['oli'], injeksi: ['fuel', 'solar'],
+  opsi: ['option', 'options', 'optional', 'opsional'], option: ['opsi', 'optional'], optional: ['opsi', 'option', 'opsional'], opsional: ['opsi', 'optional', 'option'],
 };
 const sinonimDari = (term: string): string[] => term.includes(' ') ? [] : (SINONIM[term] ?? []);
 export const figureSearchTerms = (q: FigureQuery): string[] => [...new Set([...q.terms, ...q.terms.flatMap(sinonimDari)])].slice(0, 20);
@@ -147,7 +149,7 @@ function hintsOf(text: string): Hints {
     sheet: /\b(?:lengkap|keseluruhan|full|semua|seluruh|lembar|overview)\b/i.test(text),
     hydraulic: /\b(?:hidrolik|hydraulic|hidraulik|pompa|pump|silinder|cylinder|spool|control\s*valve|motor\s*(?:swing|travel)|pilot\s*valve|drift|anti\s*-?\s*drift|relief|regen\w*|holding\s*valve|check\s*valve|make\s*-?\s*up)\b/i.test(text),
     electrical: /\b(?:listrik|kelistrikan|electrical|elektrik|wiring|kabel|sekring|fuse|relay|sensor|switch|konektor|connector|harness|lampu|light|stepping|ecf|ecu|ecm|controller|alternator|starter|klakson|horn|wiper|aki|battery|baterai)\b/i.test(text),
-    optional: /\b(?:optional|opsional|breaker|attachment|att\b|aux)/i.test(text),
+    optional: /\b(?:optional|opsional|opsi|options?|breaker|attachment|att\b|aux)/i.test(text),
     exploded: /\b(?:exploded|urai\w*|parts?\s*catalog|katalog)\b/i.test(text),
     letak: /\b(?:letak\w*|lokasi\w*|posisi\w*|dimana|di\s+mana|dmn|dmana|dmna|dimna|mana\s+letak\w*|layout)\b/i.test(text),
     kerja: /\b(?:cara\s+kerja\w*|kerjanya|fungsi\w*|prinsip|operasi\w*|operation|penampang|potongan|konstruksi|struktur|cross\s*section|bagian\s+dalam|isi\s+dalam|mekanisme\w*|alur\s+oli|aliran\s+oli)\b/i.test(text),
@@ -428,7 +430,7 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   const top = scored[0].score;
   const isPhotoGallery = !!q.hints.photo && scored[0].c.kind === 'photo';
   const maxPick = q.trigger === 'auto' ? 1 : isPhotoGallery ? MAX_PHOTO_FIGURES : MAX_FIGURES;
-  const maxDrop = isPhotoGallery ? 3.5 : 2.5;
+  const maxDrop = isPhotoGallery ? 4.5 : 2.5;
   const picked: Scored[] = [];
   const more: string[] = [];
   const sisa: FigureCandidate[] = [];
@@ -453,7 +455,7 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   const usul = isPhotoGallery
     ? []
     : [...(altExp ? [toRef(altExp.c)] : []), ...sisa.map(toRef), ...usulSebagian()]
-        .filter((f, i, a) => !dipakai.has(f.storagePath) && !labelDipakai.has(labelKey(f.title)) && a.findIndex(x => labelKey(x.title) === labelKey(f.title)) === i && (q.hints.optional || !/optional/i.test(f.title)))
+        .filter((f, i, a) => f.kind !== 'photo' && !dipakai.has(f.storagePath) && !labelDipakai.has(labelKey(f.title)) && a.findIndex(x => labelKey(x.title) === labelKey(f.title)) === i && (q.hints.optional || !/optional/i.test(f.title)))
         .slice(0, MAX_SUGGESTIONS);
   const items = [...new Set(picked.flatMap(({ c }) => itemsOf.get(c.storage_path) ?? []))].slice(0, 6);
   return {

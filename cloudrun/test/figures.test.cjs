@@ -159,7 +159,9 @@ module.exports = async function () {
   const SEVEN = [...FIVE, ...['om', 'br'].flatMap(k => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `manual-figures-zx200-${k}.json`), 'utf8')))];
   const pick7 = text => { const q = planFigureQuery(text, []); return q ? selectFigures(q, recall(q, SEVEN, 24)) : null; };
   let r7 = pick7('foto unit ZX200-5G');
-  t(r7 && r7.figures.length >= 2 && r7.figures.length <= 6 && r7.figures.every(f => f.kind === 'photo') && !r7.suggestions?.some(s => s.kind === 'photo'), '"foto unit ZX200-5G" (tanpa nama komponen) → semua foto tampil langsung tanpa chip foto', desc(r7));
+  t(r7 && r7.figures.length >= 2 && r7.figures.length <= 30 && r7.figures.every(f => f.kind === 'photo') && !r7.suggestions?.some(s => s.kind === 'photo'), '"foto unit ZX200-5G" (tanpa nama komponen) → semua foto tampil langsung tanpa chip foto', desc(r7));
+  const rOpsi = pick7('foto yang opsi');
+  t(rOpsi && rOpsi.figures.length >= 2 && rOpsi.figures.every(f => f.kind === 'photo') && !rOpsi.suggestions?.some(s => s.kind === 'photo'), '"foto yang opsi" → semua foto opsi tampil langsung tanpa chip foto', desc(rOpsi));
   r7 = pick7('foto kabin operator');
   t(r7 && r7.figures[0]?.kind === 'photo' && /kabin/i.test(r7.figures[0].title), 'foto kabin operator → foto interior kabin', desc(r7));
   r7 = pick7('foto dust proof net');
