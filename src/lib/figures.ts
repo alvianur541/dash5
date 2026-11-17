@@ -43,6 +43,7 @@ export function sanitizeFigures(raw: unknown): ManualFigureRef[] {
       width,
       height,
       ...(focus.length ? { focus } : {}),
+      ...(str(o.legend, 2000) ? { legend: str(o.legend, 2000) } : {}),
     });
   }
   return out;

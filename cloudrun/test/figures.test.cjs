@@ -5,14 +5,14 @@ const { FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, planFigureQuery, selectFigures, figu
 const ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200.json'), 'utf8'));
 const n = s => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
 
-function recall(q, rows = ROWS) {
+function recall(q, rows = ROWS, limit = 12) {
   const pns = q.partNumbers.map(p => p.replace(/[^0-9A-Z]/gi, '').toUpperCase());
   return rows.map(r => {
     const hay = n(`${r.title} ${r.keywords.join(' ')}`);
     const hits = figureSearchTerms(q).filter(t => hay.includes(n(t))).length;
     const pn_hit = pns.length > 0 && r.part_numbers.some(p => pns.includes(p));
     return { ...r, caption: '', pn_hit, lex_rank: hits * 0.1, trgm_sim: hits ? 0.7 : 0, cos_sim: null };
-  }).filter(r => r.pn_hit || r.lex_rank > 0).sort((a, b) => (b.pn_hit - a.pn_hit) || (b.lex_rank - a.lex_rank)).slice(0, 12);
+  }).filter(r => r.pn_hit || r.lex_rank > 0).sort((a, b) => (b.pn_hit - a.pn_hit) || (b.lex_rank - a.lex_rank)).slice(0, limit);
 }
 const pick = (text, history = [], auto = false) => {
   const q = planFigureQuery(text, history, auto);
@@ -68,6 +68,58 @@ module.exports = async function () {
   t(mc.figures.every(f => f.kind === 'connector'), 'kata "konektor" → pilih gambar connector chart');
   const mcA = pick('gambar konektor monitor controller A').r;
   t(mcA.figures.length >= 1 && mcA.figures[0].title === 'Konektor MONITOR CONTROLLER A' && !mcA.figures.slice(1).some(f => /CONTROLLER [B-H]$/.test(f.title)), 'huruf varian ("controller A") → hanya konektor A');
+
+  const OP = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200-op.json'), 'utf8'));
+  const BOTH = [...ROWS, ...OP];
+  const pick2 = text => { const q = planFigureQuery(text, []); return q ? selectFigures(q, recall(q, BOTH)) : null; };
+  const kat = r => (r ? r.figures.map(f => f.kategori[0]).join('') : '');
+  let r2 = pick2('cara kerja regulator pompa');
+  t(r2 && /^Regulator \(Pump Device\)/.test(r2.figures[0]?.title) && r2.figures[0].kategori === 'OPERATIONAL PRINCIPLE', '"cara kerja regulator pompa" → gambar prinsip kerja regulator dulu', titles(r2).join(' | '));
+  r2 = pick2('gambar regulator pompa');
+  t(r2 && r2.figures.length === 2 && new Set(r2.figures.map(f => f.kategori)).size === 2, 'slot kedua dari sumber lain (skema + prinsip kerja)', kat(r2));
+  r2 = pick2('dimana letak battery');
+  t(r2 && /Component Layout/.test(r2.figures[0]?.title), '"letak" → gambar component layout (letak fisik), bukan skema dulu', titles(r2).join(' | '));
+  r2 = pick2('letak hydraulic oil tank');
+  t(r2 && /Main Component/.test(r2.figures[0]?.title), 'nama komponen di legenda layout bisa dicari letaknya', titles(r2).join(' | '));
+  r2 = pick2('gambar filter solar');
+  t(r2 && r2.figures.length === 0, 'layout: kata dari komponen berbeda ("filter" + "solar") tidak digabung', titles(r2).join(' | '));
+  r2 = pick2('gambar fuse box');
+  t(r2 && !r2.figures.some(f => /Component Layout/.test(f.title)), 'gambar layout tidak muncul tanpa pertanyaan letak', titles(r2).join(' | '));
+  r2 = pick2('cara kerja swing motor');
+  t(r2 && /^Swing Motor/.test(r2.figures[0]?.title), '"cara kerja swing motor" → Swing Motor (Swing Device)', titles(r2).join(' | '));
+  const withLegend = pick2('cara kerja center joint').figures[0];
+  t(withLegend && typeof withLegend.legend === 'string' && withLegend.legend.length > 5, 'legenda callout ikut di ref gambar');
+  t(planFigureQuery('cara kerja regulator', [])?.asked === false, '"cara kerja" memicu lookup tanpa klaim "gambar tidak tersedia"');
+
+  const PC = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200-pc.json'), 'utf8'));
+  const ALL = [...BOTH, ...PC];
+  const pick3 = text => { const q = planFigureQuery(text, []); return q ? selectFigures(q, recall(q, ALL, 24)) : null; };
+  const desc = r => (r ? `${titles(r).join(' | ')} ${r.reason ?? ''} items=${JSON.stringify(r.items ?? [])}` : 'null');
+  let r3 = pick3('gambar part 4179155');
+  t(r3 && r3.figures.map(f => f.figCode).join() === '007,009' && r3.figures.every(f => /^REGULATOR;PUMP/.test(f.title)), 'PN di dua regulator (hal. 007 & 009) → dua gambar urai assy-nya', desc(r3));
+  t(r3 && r3.items?.some(i => i.startsWith('04-02 SLEEVE (4179155)')), 'baris legenda PN (nomor item di gambar) ikut ke hasil', desc(r3));
+  t(/Baris Parts Catalog yang cocok.*04-02 SLEEVE \(4179155\)/.test(figurePromptNote(r3, true)), 'prompt: nomor item + PN dari katalog untuk LLM');
+  t(r3 && r3.figures[0].legend.length > 900, 'legenda gambar urai tidak dipotong 900', `${r3?.figures[0]?.legend?.length}`);
+  r3 = pick3('gambar part 0998901');
+  t(r3 && r3.figures.map(f => f.figCode).sort().join() === '063A,063B', 'PN di gambar 1/2 & 2/2 assy yang sama → dua halaman, bukan ambigu', desc(r3));
+  t(JSON.stringify(figurePartNumbers('gambar part 957366')) === '["957366"]' && figurePartNumbers('gambar jam 123456 pompa').length === 0, 'PN 6 digit hanya dikenali bila ada kata part/PN');
+  r3 = pick3('gambar part 957366');
+  t(r3 && r3.figures.length === 0 && r3.reason === 'pn_ambiguous' && r3.pnAmbiguousCount === 8, 'PN umum (dipakai 8 assy) → minta nama assy, tidak menebak', desc(r3));
+  r3 = pick3('gambar urai seal kit silinder boom');
+  t(r3 && r3.figures.length >= 1 && r3.figures.every(f => f.kind === 'exploded' && /CYL\.;BOOM/.test(f.title)), '"gambar urai seal kit silinder boom" → gambar urai CYL.;BOOM', desc(r3));
+  t(r3 && r3.items?.some(i => /KIT;SEAL/.test(i)), 'baris KIT;SEAL ikut ke hasil', desc(r3));
+  r3 = pick3('gambar urai motor swing');
+  t(r3 && /^MOTOR;OIL \(SWING\)/.test(r3.figures[0]?.title), '"gambar urai motor swing" → MOTOR;OIL (SWING)', desc(r3));
+  r3 = pick3('gambar sleeve regulator pompa');
+  t(r3 && /^REGULATOR;PUMP/.test(r3.figures[0]?.title) && r3.items?.some(i => /SLEEVE/.test(i)), 'nama part dari legenda ("sleeve") → gambar urai + baris item', desc(r3));
+  r3 = pick3('cara kerja regulator pompa');
+  t(r3 && r3.figures[0]?.kategori === 'OPERATIONAL PRINCIPLE' && !r3.figures.some(f => f.kind === 'exploded'), 'cara kerja → prinsip kerja, gambar urai tidak menyerobot', desc(r3));
+  r3 = pick3('gambar regulator pompa');
+  t(r3 && r3.figures.length === 2 && !r3.figures.some(f => f.kind === 'exploded') && r3.more.some(m => /gambar urai/.test(m)), 'tanpa konteks sparepart: skema + prinsip tampil, gambar urai ditawarkan (more)', desc(r3));
+  for (const [text, re] of [['dimana letak battery', /Component Layout/], ['gambar fuse box', /FUSE BOX/], ['cara kerja swing motor', /^Swing Motor/], ['gambar konektor monitor controller A', /^Konektor MONITOR CONTROLLER A$/]]) {
+    r3 = pick3(text);
+    t(r3 && re.test(r3.figures[0]?.title ?? ''), `regresi dengan parts catalog: "${text}" → ${re}`, desc(r3));
+  }
 
   for (const text of ['gambar exploded view final drive', 'gambar filter solar', 'skematik kompas', 'gambar sensor sudut boom']) {
     const { r } = pick(text);

@@ -36,4 +36,5 @@ export interface ManualFigureRef {
   width: number;
   height: number;
   focus?: number[][];
+  legend?: string;
 }

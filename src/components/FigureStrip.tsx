@@ -297,6 +297,12 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
             ))}
           </div>
         )}
+        {figure.legend && (
+          <details className="figure-legend" open={figure.legend.length < 220}>
+            <summary>Keterangan nomor</summary>
+            <p>{figure.legend}</p>
+          </details>
+        )}
         {isSchematic(figure) && <span className="figure-note">Skema rangkaian — bukan letak fisik. PN di gambar hanya referensi.</span>}
       </div>
     </>

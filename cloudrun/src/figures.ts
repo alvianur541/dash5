@@ -7,7 +7,7 @@ export type { ManualFigureRef };
 export interface FigureCandidate {
   id: string; kind: string; title: string; fig_code: string | null; doc_name: string; kategori: string;
   page_num: number; storage_path: string; part_numbers: string[]; keywords: string[]; caption: string;
-  width: number; height: number; focus: number[][] | null;
+  width: number; height: number; focus: number[][] | null; legend?: string | null;
   pn_hit: boolean; lex_rank: number; trgm_sim: number; cos_sim: number | null;
 }
 
@@ -28,9 +28,10 @@ export interface FigureResult {
   sheetFallback?: boolean;
   suggestions?: ManualFigureRef[];
   pnAmbiguousCount?: number;
+  items?: string[];
 }
 
-interface Hints { connector: boolean; sheet: boolean; hydraulic: boolean; electrical: boolean; optional: boolean; exploded: boolean; letak?: boolean; kerja?: boolean; wiring?: boolean }
+interface Hints { connector: boolean; sheet: boolean; hydraulic: boolean; electrical: boolean; optional: boolean; exploded: boolean; letak?: boolean; kerja?: boolean; wiring?: boolean; parts?: boolean }
 
 export const MAX_FIGURES = 2;
 export const MAX_SUGGESTIONS = 3;
@@ -39,7 +40,7 @@ export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 25
 const MIN_COS = 0.62;
 const VARIANT_WORDS = new Set(['breaker', 'attachment', 'att', 'aux']);
 
-export const FIGURE_INTENT_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|fig\.|pinout|pin\s*out|penampakan|tampilan|bentuk\w*|tunjuk\w*|tampilk\w*|lihatk\w*|letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana|dmna|dimna|dmn)\b/i;
+export const FIGURE_INTENT_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|fig\.|pinout|pin\s*out|penampakan|tampilan|bentuk\w*|tunjuk\w*|tampilk\w*|lihatk\w*|letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana|dmna|dimna|dmn|cara\s+kerja\w*|prinsip\s+kerja|mekanisme\w*|alur\s+oli|aliran\s+oli)\b/i;
 const VISUAL_WORD_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|pinout)\b/i;
 const FOLLOWUP_RE = /^(?:(?:coba|cb|ada|minta|mana|mna|kirim\w*|tunjuk\w*|tampilk\w*|lihat\w*)\s+)*(?:gambar\w*|gbr|skema\w*|skematik\w*|diagram\w*|circuit\w*|wiring\w*|rangkaian\w*|sirkuit\w*|fotonya|bentuknya|posisinya|letaknya)(?:\s+(?:nya|ny|coba|cb|mana|mna|dimana|dong|donk|ya|yg|yang|itu|tsb|tadi|juga|lagi|aja|saja|ada|gak|nggak|ga|\?))*\s*\??$/i;
 
@@ -54,6 +55,9 @@ const STOP = new Set([
   'kelistrikan', 'listrik', 'electrical', 'elektrik', 'hidrolik', 'hydraulic', 'hidraulik', 'standard', 'standar', 'optional', 'opsional',
   'konektor', 'connector', 'soket', 'socket', 'pin', 'pinout', 'nomor', 'no', 'part', 'number', 'pn', 'p/n', 'komponen', 'component',
   'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
+  'kerja', 'kerjanya', 'bekerja', 'prinsip', 'berfungsi', 'mekanisme', 'mekanismenya', 'alur', 'aliran',
+  'terangkan', 'explain', 'works', 'operation', 'operational', 'principle',
+  'urai', 'terurai', 'uraian', 'sparepart', 'spare', 'parts', 'katalog', 'catalog',
 ]);
 const STOP_PREFIX_RE = /^(?:gambar|gbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info|penampang|potongan|konstruksi|struktur|prinsip|operasi|komponen)\w*$/;
 const STOP_UMUM = new Set(['tidak', 'tdk', 'gk', 'mau', 'jalan', 'mati', 'hidup', 'nyala', 'rusak', 'normal', 'lemah', 'lambat', 'kenapa', 'gimana', 'gmn', 'gmna',
@@ -94,8 +98,10 @@ const SINONIM: Record<string, string[]> = {
 };
 const sinonimDari = (term: string): string[] => term.includes(' ') ? [] : (SINONIM[term] ?? []);
 export const figureSearchTerms = (q: FigureQuery): string[] => [...new Set([...q.terms, ...q.terms.flatMap(sinonimDari)])].slice(0, 20);
+const GENERIC_PART_KW = /^(?:gambar urai|exploded view|parts catalog|katalog part|sparepart|kit seal|seal kit.*)$/;
+const groupOf = (c: FigureCandidate) => `${c.kategori}|${c.doc_name}|${c.title.replace(/\s+—\s+gambar urai.*$/, '')}`;
 const MODEL_TOKEN_RE = /^(?:zx\d+[\w-]*|zw\d+[\w-]*|\d+g|5g|5a|kcm|60zv|hitachi|mf|usb|u)$/i;
-const PN_TOKEN_RE = /^(?:#?\d{7,10}|[a-z]{1,3}\d{5,12}[a-z0-9]*|\d{4}-\d{4}(?:-\d{2})?)$/i;
+const PN_TOKEN_RE = /^(?:#?\d{6,10}|[a-z]{1,3}\d{5,12}[a-z0-9]*|\d{4}-\d{4}(?:-\d{2})?)$/i;
 
 const labelKey = (t: string) => norm(t.replace(/\s+·\s+.*$/, '').replace(/\s*\[\d+\/\d+\]/g, '').replace(/\s*\(\+.*$/, ''));
 const norm = (s: string) => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
@@ -110,9 +116,11 @@ function hintsOf(text: string): Hints {
     electrical: /\b(?:listrik|kelistrikan|electrical|elektrik|wiring|kabel|sekring|fuse|relay|sensor|switch|konektor|connector|harness|lampu|light|stepping|ecf|ecu|ecm|controller|alternator|starter|klakson|horn|wiper|aki|battery|baterai)\b/i.test(text),
     optional: /\b(?:optional|opsional|breaker|attachment|att\b|aux)/i.test(text),
     exploded: /\b(?:exploded|urai\w*|parts?\s*catalog|katalog)\b/i.test(text),
-    letak: /\b(?:letak\w*|lokasi\w*|posisi\w*|dimana|di\s+mana|dmn|dmana|mana\s+letak\w*|layout)\b/i.test(text),
-    kerja: /\b(?:cara\s+kerja\w*|kerjanya|fungsi\w*|prinsip|operasi\w*|operation|penampang|potongan|konstruksi|struktur|cross\s*section|bagian\s+dalam|isi\s+dalam)\b/i.test(text),
+    letak: /\b(?:letak\w*|lokasi\w*|posisi\w*|dimana|di\s+mana|dmn|dmana|dmna|dimna|mana\s+letak\w*|layout)\b/i.test(text),
+    kerja: /\b(?:cara\s+kerja\w*|kerjanya|fungsi\w*|prinsip|operasi\w*|operation|penampang|potongan|konstruksi|struktur|cross\s*section|bagian\s+dalam|isi\s+dalam|mekanisme\w*|alur\s+oli|aliran\s+oli)\b/i.test(text),
     wiring: /\b(?:wiring\w*|kabel\w*|harness|pin\w*|circuit\w*|rangkaian\w*|sirkuit\w*|jalur\w*|skema\w*|schematic\w*|konektor\w*|connector)\b/i.test(text),
+    parts: /\b(?:spare\s*part\w*|sparepart\w*|parts?\s*(?:number|no\b)|nomor\s+part|no\.?\s*part|p\/n|pn|seal\s*kit|kit\s*seal|o-?ring|exploded|urai\w*|katalog|catalog)\b/i.test(text)
+      || figurePartNumbers(text).length > 0,
   };
 }
 
@@ -143,7 +151,9 @@ export function figureTerms(text: string): string[] {
 
 export function figurePartNumbers(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.toUpperCase().matchAll(/#?\b(\d{7,10}|[A-Z]{1,3}\d{5,12}[A-Z0-9]*|\d{4}-\d{4}(?:-\d{2})?)\b/g)) {
+  const six = /\b(?:part\w*|pn|p\/n|sparepart\w*|nomor|no\.?\s*part|kode)\b/i.test(text) ? '|\\d{6}' : '';
+  const re = new RegExp(`#?\\b(\\d{7,10}|[A-Z]{1,3}\\d{5,12}[A-Z0-9]*|\\d{4}-\\d{4}(?:-\\d{2})?${six})\\b`, 'g');
+  for (const m of text.toUpperCase().matchAll(re)) {
     const pn = m[1].replace(/[^0-9A-Z]/g, '');
     if (!/^(?:ZX|ZW)\d/.test(pn) && !out.includes(pn)) out.push(pn);
   }
@@ -217,6 +227,16 @@ function focusTerms(text: string): string[] {
   return tail.length ? tail : all;
 }
 
+function bestEntry(entries: string[], terms: string[]): string {
+  let best = '', n = -1;
+  for (const e of entries) {
+    const h = norm(e);
+    const k = terms.filter(t => covered(t, h)).length;
+    if (k > n) { best = h; n = k; }
+  }
+  return best;
+}
+
 function covered(term: string, hay: string): boolean {
   return hay.includes(norm(term)) || sinonimDari(term).some(s => hay.includes(norm(s)));
 }
@@ -228,6 +248,10 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   if (!cands.length) return { ...base, reason: 'no_match' };
 
   const pnHits = cands.filter(c => c.pn_hit);
+  const pnGroups = new Set(pnHits.map(groupOf)).size;
+  const pnKeys = q.partNumbers.map(p => ` ${p.toLowerCase()} `);
+  const itemsOf = new Map<string, string[]>();
+  const partsCtx = !!(q.hints.exploded || q.hints.parts);
   const allSingles = q.terms.filter(t => !t.includes(' '));
   const singles = allSingles.filter(t => !VARIANT_WORDS.has(t));
   const variants = allSingles.filter(t => VARIANT_WORDS.has(t));
@@ -238,10 +262,22 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   const sebagian: Array<{ c: FigureCandidate; cov: number }> = [];
   for (const c of cands) {
     const primary = norm(c.title.replace(/\s*\(\+.*$/, '').replace(/\s+[—-]\s+Hidrolik.*$/, ''));
-    const hay = norm(`${c.title} ${c.keywords.join(' ')} ${c.fig_code ?? ''}`);
-    const capClean = norm((c.caption || '').replace(/Label di gambar:[^.]*\./gi, ''));
+    const isLayout = c.keywords.includes('letak komponen');
+    let hay = isLayout
+      ? bestEntry([c.title, ...c.keywords], singles)
+      : norm(`${c.title} ${c.keywords.join(' ')} ${c.fig_code ?? ''}`);
+    if (c.kind === 'exploded' && c.legend) {
+      const entries = c.legend.split(/;\s+/);
+      const assyHay = norm(`${c.title} ${c.keywords.filter(k => !GENERIC_PART_KW.test(k)).join(' ')} ${c.fig_code ?? ''}`);
+      const rem = singles.filter(t => !covered(t, assyHay));
+      const found = entries.filter(e => pnKeys.some(k => norm(e).includes(k))
+        || (rem.length > 0 && rem.every(t => covered(t, norm(e)))));
+      if (rem.length) hay = `${hay}${bestEntry(entries, rem)}`;
+      if (found.length) itemsOf.set(c.storage_path, found.slice(0, 4).map(e => e.slice(0, 160)));
+    }
+    const capClean = isLayout ? '' : norm((c.caption || '').replace(/Label di gambar:[^.]*\./gi, ''));
     const hit = singles.filter(t => covered(t, hay));
-    const hitCap = singles.filter(t => covered(t, hay) || covered(t, capClean));
+    const hitCap = isLayout ? hit : singles.filter(t => covered(t, hay) || covered(t, capClean));
     const coverage = singles.length ? hit.length / singles.length : 0;
     const phraseHit = phrases.filter(p => covered(p, hay)).length;
     const primaryHit = singles.filter(t => covered(t, primary)).length;
@@ -251,15 +287,15 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     const isLogic = isOp && /\((?:control system|controller)\)/i.test(c.title);
     let accept = false;
     let score = 0;
-    if (c.pn_hit && pnHits.length <= MAX_FIGURES) { accept = true; score += 20; }
+    if (c.pn_hit && pnGroups <= MAX_FIGURES) { accept = true; score += 20; }
     const phraseHitEarly = phrases.some(p => covered(p, hay));
     const coreAllHit = coreSingles.length > 0 && coreSingles.every(t => covered(t, hay));
     const someCoreHit = coreSingles.length === 0 || coreSingles.some(t => covered(t, hay));
     if (singles.length && (
       coverage === 1
-      || (singles.length >= 2 && hit.length >= 1 && hitCap.length === singles.length)
-      || (coreAllHit && hit.length >= 2)
-      || (singles.length >= 3 && hit.length >= 2 && coverage >= 0.65 && someCoreHit)
+      || (!isLayout && singles.length >= 2 && hit.length >= 1 && hitCap.length === singles.length)
+      || (!isLayout && coreAllHit && hit.length >= 2)
+      || (!isLayout && singles.length >= 3 && hit.length >= 2 && coverage >= 0.65 && someCoreHit)
     )) {
       accept = true; score += coverage * 10;
     }
@@ -275,7 +311,8 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     if (accept && isOp && !c.pn_hit && phrases.length && !phraseHitEarly && primaryHit < singles.length) accept = false;
     if (q.trigger === 'auto' && !c.pn_hit) {
       const tegas = coverage === 1 && singles.length > 0 && (phraseHitEarly || singles.some(t => !GENERIK.has(t)));
-      if (!tegas || (c.kind !== 'component' && c.kind !== 'connector')) accept = false;
+      const kindOk = c.kind === 'component' || c.kind === 'connector' || (partsCtx && c.kind === 'exploded');
+      if (!tegas || !kindOk) accept = false;
     }
     if (!accept) {
       if (coverage >= 0.5 && hit.some(t => !GENERIK.has(t) && covered(t, primary)) && singles.every(t => !GENERIK.has(t) || hit.includes(t)) && (c.kind === 'component' || c.kind === 'connector') && !q.hints.exploded && !(isLogic && !q.hints.kerja)) sebagian.push({ c, cov: coverage });
@@ -283,13 +320,14 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     }
     score += phraseHit * 2 + primaryHit * 1.5 + Math.min(c.lex_rank, 1) + variants.filter(v => covered(v, hay)).length;
     if (c.kind === 'connector') score += q.hints.connector ? 4 : -1;
-    else if (c.kind === 'component' || c.kind === 'exploded') score += q.hints.connector ? 0 : 2;
+    else if (c.kind === 'component') score += q.hints.connector ? 0 : 2;
+    else if (c.kind === 'exploded') score += (partsCtx || itemsOf.has(c.storage_path)) ? 4 : -4;
     else if (c.kind === 'sheet') score += q.hints.sheet ? 5 : -3;
     else if (c.kind === 'tile') score += q.hints.sheet ? 1 : -2;
     if (isOp) {
-      const isLayout = /component layout/i.test(c.title);
       if (q.hints.connector || q.hints.wiring) score -= 4;
       if (q.hints.letak && !q.hints.connector) score += isLayout ? 3 : -1;
+      else if (isLayout && !q.hints.letak) score -= 3;
       if (/^Outline\b/i.test(c.title)) score += 0.5;
       if (q.hints.kerja && !isLayout) score += 2;
       if (isLogic && !q.hints.kerja) score -= 2;
@@ -310,7 +348,7 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
       .slice(0, MAX_SUGGESTIONS).map(({ c }) => toRef(c));
   };
   if (!scored.length) {
-    if (pnHits.length > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: pnHits.length };
+    if (pnGroups > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: pnGroups };
     const usul = usulSebagian().filter(f => q.hints.optional || !/optional/i.test(f.title));
     return { ...base, reason: 'no_match', ...(usul.length ? { suggestions: usul } : {}) };
   }
@@ -319,21 +357,26 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   const picked: Scored[] = [];
   const more: string[] = [];
   const sisa: FigureCandidate[] = [];
+  const other = q.trigger === 'auto' ? undefined : scored.find(s => s.c.kategori !== scored[0].c.kategori && s.score >= top - 4 && (partsCtx || s.c.kind !== 'exploded'));
   for (const s of scored) {
-    if (s.score < top - 2.5) break;
+    if (s.score < top - 2.5 && s !== other) continue;
     if (picked.some(p => p.key === s.key || p.c.storage_path === s.c.storage_path)) continue;
-    if (picked.length < (q.trigger === 'auto' ? 1 : MAX_FIGURES)) picked.push(s); else { more.push(s.c.title); sisa.push(s.c); }
+    if (picked.length < (q.trigger === 'auto' ? 1 : MAX_FIGURES)) picked.push(s); else if (s.score >= top - 2.5) { more.push(s.c.title); sisa.push(s.c); }
   }
+  const alt = !partsCtx && !picked.some(p => p.c.kind === 'exploded') ? scored.find(x => x.c.kind === 'exploded') : undefined;
+  if (alt && !more.includes(alt.c.title)) more.unshift(alt.c.title);
   const dipakai = new Set(picked.map(p => p.c.storage_path));
   const labelDipakai = new Set(picked.map(p => labelKey(p.c.title)));
   const usul = [...sisa.map(toRef), ...usulSebagian()]
     .filter((f, i, a) => !dipakai.has(f.storagePath) && !labelDipakai.has(labelKey(f.title)) && a.findIndex(x => labelKey(x.title) === labelKey(f.title)) === i && (q.hints.optional || !/optional/i.test(f.title)))
     .slice(0, MAX_SUGGESTIONS);
+  const items = [...new Set(picked.flatMap(({ c }) => itemsOf.get(c.storage_path) ?? []))].slice(0, 6);
   return {
     ...base,
     figures: picked.map(({ c }) => toRef(c)),
     more: more.slice(0, 8),
     ...(usul.length ? { suggestions: usul } : {}),
+    ...(items.length ? { items } : {}),
   };
 }
 
@@ -351,10 +394,11 @@ function toRef(c: FigureCandidate): ManualFigureRef {
     width: c.width,
     height: c.height,
     ...(Array.isArray(c.focus) && c.focus.length ? { focus: c.focus.slice(0, 8) } : {}),
+    ...(c.legend ? { legend: c.legend.slice(0, 2000) } : {}),
   };
 }
 
-const KOLOM_GAMBAR = 'id, kind, title, fig_code, doc_name, kategori, page_num, storage_path, part_numbers, keywords, caption, width, height, focus';
+const KOLOM_GAMBAR = 'id, kind, title, fig_code, doc_name, kategori, page_num, storage_path, part_numbers, keywords, caption, width, height, focus, legend';
 
 async function ambilLembar(model: string, optional: boolean, jenis: 'hidrolik' | 'listrik' = 'hidrolik'): Promise<FigureCandidate | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -380,9 +424,11 @@ export async function lookupFigures(model: string, q: FigureQuery, embedding?: n
   const jenisLembar = q.fallback ?? (q.hints.hydraulic !== q.hints.electrical && !q.hints.connector && q.trigger !== 'pn_auto' ? (q.hints.hydraulic ? 'hidrolik' : 'listrik') : undefined);
   const lembarPromise = jenisLembar ? ambilLembar(model, q.hints.optional, jenisLembar) : Promise.resolve(null);
   try {
+    const baseTerms = figureSearchTerms(q);
+    const pTerms = (q.hints.exploded || q.hints.parts) && !baseTerms.includes('gambar urai') ? [...baseTerms, 'gambar urai'] : baseTerms;
     const rpc = deps().supabase.rpc('match_manual_figures', {
       p_model: model,
-      p_terms: figureSearchTerms(q),
+      p_terms: pTerms,
       p_part_numbers: q.partNumbers,
       p_query_embedding: embedding && embedding.length === 3072 ? `[${embedding.join(',')}]` : null,
       p_limit: 30,
@@ -429,6 +475,7 @@ export function figurePromptNote(r: FigureResult | null, asked: boolean): string
     const lines = r.figures.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
     const skematik = r.figures.some(f => f.kategori === 'Circuit Diagram');
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI BAWAH JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
+      + (r.items?.length ? `\nBaris Parts Catalog yang cocok (format: item NAMA (PN) ×qty → ganti PN baru; kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
       + (r.suggestions?.length ? `\nGambar lain sudah ditawarkan sebagai tombol di bawah jawaban: ${r.suggestions.map(x => x.title).join('; ')} — cukup sebut teknisi bisa mengetuknya kalau perlu.` : r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan.` : '')
       + (r.sheetFallback ? '\nKomponen yang ditanya TIDAK punya potongan gambar sendiri — yang terlampir adalah LEMBAR PENUH diagramnya. Katakan itu terus terang dan sebutkan nama/label yang perlu dicari teknisi di lembar itu (dari data manual), tanpa mengarang letak atau label.' : '')
       + `\nBoleh merujuk "lihat gambar di bawah" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.`
