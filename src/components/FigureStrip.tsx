@@ -69,7 +69,7 @@ export function FigureChips({ figures: raw, onOpen }: { figures: ManualFigureRef
     <nav className="figure-chips" aria-label="Gambar manual lain">
       {figures.map(f => (
         <button key={f.id} type="button" className="figure-chip" onClick={() => onOpen(f)} title={`${f.title} — ${figureSourceLabel(f)}`}>
-          <ImageIcon size={14} aria-hidden="true" />
+          <ImageIcon size={13} aria-hidden="true" />
           <span>{chipLabel(f)}</span>
         </button>
       ))}
@@ -79,7 +79,7 @@ export function FigureChips({ figures: raw, onOpen }: { figures: ManualFigureRef
 
 function chipLabel(f: ManualFigureRef): string {
   if (f.kind === 'sheet') return /hydraulic/i.test(f.title) ? 'Diagram hidrolik lengkap' : /electrical/i.test(f.title) ? 'Diagram kelistrikan lengkap' : f.title.replace(/\s*\(lembar penuh\)\s*$/i, '');
-  const inti = f.title.replace(/\s*\(\+.*$/, '').replace(/\s+—\s+Hidrolik\s+(Standard|Optional)$/i, (_, v: string) => v === 'Optional' ? ' (Optional)' : '');
+  const inti = f.title.replace(/\s+·\s+.*$/, '').replace(/\s*\[\d+\/\d+\]/g, '').replace(/\s*\(Component Layout\)/i, '').replace(/\s*\(\+.*$/, '').replace(/\s+—\s+Hidrolik\s+(Standard|Optional)$/i, (_, v: string) => v === 'Optional' ? ' (Optional)' : '');
   return inti.length > 34 ? `${inti.slice(0, 32).trimEnd()}…` : inti;
 }
 

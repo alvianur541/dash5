@@ -30,7 +30,7 @@ export interface FigureResult {
   pnAmbiguousCount?: number;
 }
 
-interface Hints { connector: boolean; sheet: boolean; hydraulic: boolean; electrical: boolean; optional: boolean; exploded: boolean }
+interface Hints { connector: boolean; sheet: boolean; hydraulic: boolean; electrical: boolean; optional: boolean; exploded: boolean; letak?: boolean; kerja?: boolean; wiring?: boolean }
 
 export const MAX_FIGURES = 2;
 export const MAX_SUGGESTIONS = 3;
@@ -55,7 +55,7 @@ const STOP = new Set([
   'konektor', 'connector', 'soket', 'socket', 'pin', 'pinout', 'nomor', 'no', 'part', 'number', 'pn', 'p/n', 'komponen', 'component',
   'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
 ]);
-const STOP_PREFIX_RE = /^(?:gambar|gbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info)\w*$/;
+const STOP_PREFIX_RE = /^(?:gambar|gbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info|penampang|potongan|konstruksi|struktur|prinsip|operasi|komponen)\w*$/;
 const STOP_UMUM = new Set(['tidak', 'tdk', 'gk', 'mau', 'jalan', 'mati', 'hidup', 'nyala', 'rusak', 'normal', 'lemah', 'lambat', 'kenapa', 'gimana', 'gmn', 'gmna',
   'fungsi', 'fungsinya', 'kerja', 'standar', 'standart', 'nilai', 'ukur', 'ukuran', 'ganti', 'kondisi', 'saat', 'waktu', 'ketika', 'belum', 'masih', 'error',
   'trouble', 'problem', 'masalah', 'keluhan', 'bermasalah', 'sering', 'kadang', 'tiba', 'tolong', 'bantu', 'jelaskan', 'jelasin', 'dari', 'sampai', 'hingga',
@@ -69,6 +69,7 @@ const ALIAS: Array<[RegExp, string]> = [
   [/\b(?:ec\s*-?\s*motor|motor\s*gas|motor\s*governor|governor\s*motor|stepper\s*motor)\b/gi, 'stepping motor'],
   [/\b(?:lampu\s*(?:depan|kerja|sorot|utama|tembak)|head\s*lamps?|headlamps?|headlights?|work\s*lamps?)\b/gi, 'work light'],
   [/\b(?:dinamo\s*cas|cas\s*aki|pengisian\s*aki)\b/gi, 'alternator'],
+  [/\b(?:n\s*-?\s*sensor|sensor\s*n|sensor\s*(?:rpm|putaran\s*(?:engine|mesin)))\b/gi, 'engine speed sensor'],
   [/\b(?:dinamo\s*stater|dinamo\s*starter|stater)\b/gi, 'starter'],
   [/\b(?:pompa\s*injeksi|bospom|supply\s*pump|pompa\s*solar|fuel\s*feed\s*pump)\b/gi, 'fuel feed'],
   [/\b(?:gate\s*lock|lock\s*lever|tuas\s*pengaman)\b/gi, 'pilot shut-off'],
@@ -76,7 +77,7 @@ const ALIAS: Array<[RegExp, string]> = [
   [/\b(?:ground\s*line|kabel\s*massa|kabel\s*ground)\b/gi, 'gnd'],
 ];
 const aliasKan = (text: string): string => ALIAS.reduce((s, [re, ganti]) => s.replace(re, ganti), text);
-const HARGA_RE = /\b(?:harg\w*|hrg\w*|price|biaya|part\s*number|nomor\s*part|kode\s*part)\b/i;
+const HARGA_RE = /\b(?:harg\w*|hrg\w*|price|biaya|parts?\s*numb\w*|partnumb\w*|parts?\s*no\b|p\/n|nomor\s*parts?|kode\s*parts?|no\s*parts?)\b/i;
 const SPEK_RE = /\b(?:berat|weight|kapasitas|capacity|spesifikasi|spec\w*|volume|dimensi|ukuran|isi\s+oli|liter)\b/i;
 const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah', 'mna', 'mn', 'dmn', 'dmana', 'mane', 'nya', 'ny', 'dlm', 'dalam', 'pd', 'luar', 'kabin']);
 const KONEKTOR_TYPO_RE = /^(?:komentor|konektro|konektr|konektornya|conector|konector|kontektor|konetor|konnektor)$/;
@@ -95,6 +96,7 @@ export const figureSearchTerms = (q: FigureQuery): string[] => [...new Set([...q
 const MODEL_TOKEN_RE = /^(?:zx\d+[\w-]*|zw\d+[\w-]*|\d+g|5g|5a|kcm|60zv|hitachi|mf|usb|u)$/i;
 const PN_TOKEN_RE = /^(?:#?\d{7,10}|[a-z]{1,3}\d{5,12}[a-z0-9]*|\d{4}-\d{4}(?:-\d{2})?)$/i;
 
+const labelKey = (t: string) => norm(t.replace(/\s+·\s+.*$/, '').replace(/\s*\[\d+\/\d+\]/g, '').replace(/\s*\(\+.*$/, ''));
 const norm = (s: string) => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
 
 export function wantsFigure(text: string): boolean { return FIGURE_INTENT_RE.test(text); }
@@ -107,6 +109,9 @@ function hintsOf(text: string): Hints {
     electrical: /\b(?:listrik|kelistrikan|electrical|elektrik|wiring|kabel|sekring|fuse|relay|sensor|switch|konektor|connector|harness|lampu|light|stepping|ecf|ecu|ecm|controller|alternator|starter|klakson|horn|wiper|aki|battery|baterai)\b/i.test(text),
     optional: /\b(?:optional|opsional|breaker|attachment|att\b|aux)/i.test(text),
     exploded: /\b(?:exploded|urai\w*|parts?\s*catalog|katalog)\b/i.test(text),
+    letak: /\b(?:letak\w*|lokasi\w*|posisi\w*|dimana|di\s+mana|dmn|dmana|mana\s+letak\w*|layout)\b/i.test(text),
+    kerja: /\b(?:cara\s+kerja\w*|kerjanya|fungsi\w*|prinsip|operasi\w*|operation|penampang|potongan|konstruksi|struktur|cross\s*section|bagian\s+dalam|isi\s+dalam)\b/i.test(text),
+    wiring: /\b(?:wiring\w*|kabel\w*|harness|pin\w*|circuit\w*|rangkaian\w*|sirkuit\w*|jalur\w*|skema\w*|schematic\w*|konektor\w*|connector)\b/i.test(text),
   };
 }
 
@@ -239,6 +244,8 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     const primaryHit = singles.filter(t => covered(t, primary)).length;
     const isHyd = /hidrolik|hydraulic/i.test(c.title);
     const isOptional = /optional/i.test(c.title);
+    const isOp = /operational principle/i.test(c.kategori ?? '');
+    const isLogic = isOp && /\((?:control system|controller)\)/i.test(c.title);
     let accept = false;
     let score = 0;
     if (c.pn_hit && pnHits.length <= MAX_FIGURES) { accept = true; score += 20; }
@@ -261,12 +268,14 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
       return m !== null && m[1] !== letter;
     })) accept = false;
     if (q.hints.exploded && c.kind !== 'exploded') accept = false;
+    if (accept && !c.pn_hit && singles.length && coreSingles.length === 0 && !phraseHitEarly && primaryHit === 0) accept = false;
+    if (accept && isOp && !c.pn_hit && phrases.length && !phraseHitEarly && primaryHit < singles.length) accept = false;
     if (q.trigger === 'auto' && !c.pn_hit) {
       const tegas = coverage === 1 && singles.length > 0 && (phraseHitEarly || singles.some(t => !GENERIK.has(t)));
       if (!tegas || (c.kind !== 'component' && c.kind !== 'connector')) accept = false;
     }
     if (!accept) {
-      if (coverage >= 0.5 && hit.some(t => !GENERIK.has(t) && covered(t, primary)) && singles.every(t => !GENERIK.has(t) || hit.includes(t)) && (c.kind === 'component' || c.kind === 'connector') && !q.hints.exploded) sebagian.push({ c, cov: coverage });
+      if (coverage >= 0.5 && hit.some(t => !GENERIK.has(t) && covered(t, primary)) && singles.every(t => !GENERIK.has(t) || hit.includes(t)) && (c.kind === 'component' || c.kind === 'connector') && !q.hints.exploded && !(isLogic && !q.hints.kerja)) sebagian.push({ c, cov: coverage });
       continue;
     }
     score += phraseHit * 2 + primaryHit * 1.5 + Math.min(c.lex_rank, 1) + variants.filter(v => covered(v, hay)).length;
@@ -274,8 +283,18 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     else if (c.kind === 'component' || c.kind === 'exploded') score += q.hints.connector ? 0 : 2;
     else if (c.kind === 'sheet') score += q.hints.sheet ? 5 : -3;
     else if (c.kind === 'tile') score += q.hints.sheet ? 1 : -2;
-    if (q.hints.hydraulic && !q.hints.electrical && !isHyd) score -= 3;
-    if (q.hints.electrical && !q.hints.hydraulic && isHyd) score -= 3;
+    if (isOp) {
+      const isLayout = /component layout/i.test(c.title);
+      if (q.hints.connector || q.hints.wiring) score -= 4;
+      if (q.hints.letak && !q.hints.connector) score += isLayout ? 3 : -1;
+      if (/^Outline\b/i.test(c.title)) score += 0.5;
+      if (q.hints.kerja && !isLayout) score += 2;
+      if (isLogic && !q.hints.kerja) score -= 2;
+    } else {
+      if (q.hints.hydraulic && !q.hints.electrical && !isHyd) score -= 3;
+      if (q.hints.electrical && !q.hints.hydraulic && isHyd) score -= 3;
+      if (q.hints.kerja && !q.hints.wiring && !q.hints.connector) score -= 1;
+    }
     if (isOptional && !q.hints.optional) score -= 1.5;
     const key = primary.replace(/\s+(standard|optional)\s*$/, '');
     scored.push({ c, score, key });
@@ -283,8 +302,8 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
 
   const usulSebagian = (): ManualFigureRef[] => {
     const kunci = new Set<string>();
-    return sebagian.sort((a, b) => b.cov - a.cov || a.c.title.localeCompare(b.c.title))
-      .filter(({ c }) => { const k = norm(c.title.replace(/\s*\(\+.*$/, '')); if (kunci.has(k)) return false; kunci.add(k); return true; })
+    return sebagian.sort((a, b) => b.cov - a.cov || a.c.title.length - b.c.title.length || a.c.title.localeCompare(b.c.title))
+      .filter(({ c }) => { const k = labelKey(c.title); if (kunci.has(k)) return false; kunci.add(k); return true; })
       .slice(0, MAX_SUGGESTIONS).map(({ c }) => toRef(c));
   };
   if (!scored.length) {
@@ -303,8 +322,9 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     if (picked.length < (q.trigger === 'auto' ? 1 : MAX_FIGURES)) picked.push(s); else { more.push(s.c.title); sisa.push(s.c); }
   }
   const dipakai = new Set(picked.map(p => p.c.storage_path));
+  const labelDipakai = new Set(picked.map(p => labelKey(p.c.title)));
   const usul = [...sisa.map(toRef), ...usulSebagian()]
-    .filter((f, i, a) => !dipakai.has(f.storagePath) && a.findIndex(x => x.storagePath === f.storagePath) === i && (q.hints.optional || !/optional/i.test(f.title)))
+    .filter((f, i, a) => !dipakai.has(f.storagePath) && !labelDipakai.has(labelKey(f.title)) && a.findIndex(x => labelKey(x.title) === labelKey(f.title)) === i && (q.hints.optional || !/optional/i.test(f.title)))
     .slice(0, MAX_SUGGESTIONS);
   return {
     ...base,
@@ -362,7 +382,7 @@ export async function lookupFigures(model: string, q: FigureQuery, embedding?: n
       p_terms: figureSearchTerms(q),
       p_part_numbers: q.partNumbers,
       p_query_embedding: embedding && embedding.length === 3072 ? `[${embedding.join(',')}]` : null,
-      p_limit: 12,
+      p_limit: 30,
     });
     const timeout = new Promise<'timeout'>(r => { timer = setTimeout(() => r('timeout'), FIGURE_TIMEOUT_MS); });
     const res = await Promise.race([Promise.resolve(rpc), timeout]);

@@ -139,5 +139,35 @@ module.exports = async function () {
   t(/WIPER/.test(wiper.figures[0]?.title ?? '') && wiper.suggestions?.some(f => f.kind === 'sheet' && /Electrical/.test(f.title)) && wiper.suggestions.length <= 3,
     'gambar langsung + chip diagram kelistrikan lengkap (maks 3 chip)', JSON.stringify(wiper.suggestions?.map(f => f.title)));
   t(!(wiper.suggestions ?? []).some(s => wiper.figures.some(f => f.storagePath === s.storagePath)), 'chip tidak mengulang gambar yang sudah tampil');
+
+  const op = (title, keywords) => ({ id: `op-${title}`, kind: 'component', title, fig_code: null, doc_name: 'Technical Manual Operational Principle ZX200-5G (TODCD-EN-00)', kategori: 'OPERATIONAL PRINCIPLE', page_num: 1, storage_path: `op/${n(title).trim().replace(/ /g, '-')}.webp`, part_numbers: [], keywords, caption: '', width: 800, height: 600, focus: [] });
+  const OP = [
+    op('Pump Device (Component Layout) · T1V1-01-02-032', ['letak komponen', 'Pilot Pump', 'Pump 1 Delivery Pressure Sensor', 'N Sensor', 'pompa hidrolik', 'pump device', 'sensor tekanan', 'pressure sensor', 'engine speed sensor']),
+    op('Pump Control (Control System)', ['pump device', 'pompa', 'pressure sensor', 'sensor tekanan']),
+    op('N Sensor (Engine Speed Sensor) (Pump Device)', ['N sensor', 'engine speed sensor', 'pump device']),
+    op('Electrical System (Overview) (Component Layout)', ['letak komponen', 'Wiper Motor', 'motor wiper', 'wiper', 'Monitor']),
+    op('Outline (Swing Device)', ['swing device', 'swing', 'unit swing']),
+    op('Make-Up Valve (Swing Device)', ['swing device', 'swing', 'make-up valve']),
+    op('CAN Circuit (Controller) · TDAA-02-05-001', ['can', 'can bus', 'komunikasi can']),
+    op('CAN Circuit (Controller) · TDCD-02-01-002', ['can', 'can bus', 'komunikasi can']),
+  ];
+  const mix = terms => {
+    const opHits = OP.map(r => { const hay = n(`${r.title} ${r.keywords.join(' ')}`); const hits = terms.filter(x => hay.includes(n(x))).length; return { ...r, pn_hit: false, lex_rank: hits * 0.2, trgm_sim: hits ? 0.8 : 0, cos_sim: null }; }).filter(r => r.lex_rank > 0);
+    return [...opHits, ...recallTerms(terms)].sort((a, b) => b.lex_rank - a.lex_rank);
+  };
+  const pilih = text => { const q = planFigureQuery(text, [], false, true); return q && selectFigures(q, mix(figureSearchTerms(q))); };
+  const layout = pilih('letak komponen pump device');
+  t(/Pump Device \(Component Layout\)/.test(layout?.figures[0]?.title ?? ''), 'Operational Principle: "letak komponen pump device" → gambar letak (Component Layout)', JSON.stringify(layout?.figures.map(f => f.title)));
+  const nsen = pilih('dimana letak N sensor');
+  t(nsen?.figures.some(f => /N Sensor/.test(f.title)) && !nsen.figures.some(f => /HIGH PRESS/.test(f.title)), '"N sensor" dikenali (dulu hanya "sensor" → HIGH PRESS S)', JSON.stringify(nsen?.figures.map(f => f.title)));
+  const wiperOp = pilih('gambar wiring wiper motor');
+  t(/WIPER/.test(wiperOp?.figures[0]?.title ?? ''), 'pertanyaan wiring tetap mendahulukan Circuit Diagram, bukan gambar letak OP', JSON.stringify(wiperOp?.figures.map(f => f.title)));
+  const swing = pilih('unit tidak mau swing');
+  t(swing?.figures[0]?.title === 'Outline (Swing Device)', 'gejala swing → Outline (Swing Device), bukan sub-komponen acak', JSON.stringify(swing?.figures.map(f => f.title)));
+  const can = pilih('Can 1 berapa ohm');
+  const labels = (can?.suggestions ?? []).map(f => f.title.replace(/\s+·\s+.*$/, ''));
+  t(new Set(labels).size === labels.length, 'chip tidak kembar walau beda kode gambar (CAN Circuit 2×)', JSON.stringify(can?.suggestions?.map(f => f.title)));
+  t(!(pilih('travel kiri lambat, pressure pompa normal')?.suggestions ?? []).some(f => /Control System/.test(f.title)), 'diagram logika Control System tidak jadi chip untuk keluhan');
+  t(planFigureQuery('undercarriage parts number', [], false, true) === null && planFigureQuery('Klo bushing center joint brpa part numberny', [], false, true) === null, '"parts number"/"part numberny" = pertanyaan part, tanpa gambar/chip');
   return done();
 };
