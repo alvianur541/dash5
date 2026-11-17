@@ -398,7 +398,11 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     }
     if (c.kategori === KATEGORI_TROUBLESHOOTING && (q.hints.test || q.hints.fault)) score += 3;
     if (q.hints.spec) score += c.kategori === KATEGORI_BROCHURE && c.kind === 'sheet' ? 8 : c.kategori === KATEGORI_OPERATOR ? 2 : 0;
-    if (c.kategori === KATEGORI_OPERATOR) score += (q.hints.upkeep ? 3 : 0) + (q.hints.operate ? 2 : 0);
+    if (c.kategori === KATEGORI_OPERATOR) {
+      score += (q.hints.upkeep ? 3 : 0) + (q.hints.operate ? 2 : 0);
+      if (q.hints.hydraulic && /hydraulic|hidrolik/i.test(`${c.title} ${c.keywords.join(' ')}`)) score += 2.5;
+      else if (q.hints.hydraulic && /\bB\.\s*ENGINE\b|engine oil/i.test(c.title)) score -= 2.5;
+    }
     if (q.hints.upkeep && !isOp && !isHyd && !isWorkshop && c.kategori !== KATEGORI_OPERATOR && c.kategori !== KATEGORI_BROCHURE && !q.hints.electrical) score -= 2;
     if (isOptional && !q.hints.optional) score -= 1.5;
     if (/\b(?:alarm|buzzer)\b/i.test(c.title) && !/\b(?:alarm|buzzer)\b/i.test(q.terms.join(' '))) score -= 0.5;
