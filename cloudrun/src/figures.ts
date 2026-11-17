@@ -53,7 +53,7 @@ const STOP = new Set([
   'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
 ]);
 const STOP_PREFIX_RE = /^(?:gambar|gbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat)\w*$/;
-const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah']);
+const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah', 'mna', 'mn', 'dmn', 'dmana', 'mane', 'nya', 'ny', 'dlm', 'dalam', 'pd']);
 const KONEKTOR_TYPO_RE = /^(?:komentor|konektro|konektr|konektornya|conector|konector|kontektor|konetor|konnektor)$/;
 const isStop = (w: string): boolean => STOP.has(w) || STOP_EXTRA.has(w) || STOP_PREFIX_RE.test(w) || KONEKTOR_TYPO_RE.test(w);
 const SINONIM: Record<string, string[]> = {
@@ -246,6 +246,26 @@ function toRef(c: FigureCandidate): ManualFigureRef {
   };
 }
 
+const KOLOM_GAMBAR = 'id, kind, title, fig_code, doc_name, kategori, page_num, storage_path, part_numbers, keywords, caption, width, height, focus';
+
+async function ambilLembar(model: string, optional: boolean): Promise<FigureCandidate | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const kueri = deps().supabase.from('manual_figures').select(KOLOM_GAMBAR)
+      .eq('model', model).eq('kind', 'sheet').eq('enabled', true)
+      .ilike('title', '%Hydraulic Circuit Diagram%').limit(4);
+    const res = await Promise.race([Promise.resolve(kueri), new Promise<'timeout'>(r => { timer = setTimeout(() => r('timeout'), FIGURE_TIMEOUT_MS); })]);
+    if (res === 'timeout' || (res as { error: unknown }).error) return null;
+    const rows = ((res as { data: FigureCandidate[] | null }).data ?? []);
+    const pilih = rows.find(r => /optional/i.test(r.title) === optional) ?? rows[0];
+    return pilih ?? null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function lookupFigures(model: string, q: FigureQuery, embedding?: number[] | null): Promise<FigureResult> {
   const t0 = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -270,15 +290,8 @@ export async function lookupFigures(model: string, q: FigureQuery, embedding?: n
     }
     let out = selectFigures(q, data ?? []);
     if (!out.figures.length && out.reason === 'no_match' && q.fallback) {
-      const lembar: FigureQuery = { trigger: q.trigger, terms: [q.fallback], partNumbers: [], hints: { ...q.hints, sheet: true }, asked: q.asked };
-      const res2 = await Promise.race([Promise.resolve(deps().supabase.rpc('match_manual_figures', {
-        p_model: model, p_terms: [q.fallback], p_part_numbers: [], p_query_embedding: null, p_limit: 12,
-      })), new Promise<'timeout'>(r => setTimeout(() => r('timeout'), FIGURE_TIMEOUT_MS))]);
-      if (res2 !== 'timeout' && !(res2 as { error: unknown }).error) {
-        const sheets = ((res2 as { data: FigureCandidate[] | null }).data ?? []).filter(c => c.kind === 'sheet');
-        const alt = selectFigures(lembar, sheets);
-        if (alt.figures.length) out = { ...alt, figures: alt.figures.slice(0, 1), more: [], trigger: q.trigger, sheetFallback: true };
-      }
+      const lembar = await ambilLembar(model, q.hints.optional);
+      if (lembar) out = { trigger: q.trigger, figures: [toRef(lembar)], more: [], sheetFallback: true };
     }
     console.info('[figures] trigger=%s terms=%s pn=%s kandidat=%d tampil=%d%s%s %dms', q.trigger,
       JSON.stringify(q.terms.slice(0, 6)), q.partNumbers.join(',') || '-', data?.length ?? 0, out.figures.length,

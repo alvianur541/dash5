@@ -11,7 +11,10 @@ const recallTerms = terms => ROWS.map(r => {
 }).filter(r => r.lex_rank > 0).sort((a, b) => b.lex_rank - a.lex_rank).slice(0, 12);
 const H = (...u) => u.flatMap((c, i) => [{ id: `u${i}`, role: 'user', content: c, timestamp: i * 2 }, { id: `a${i}`, role: 'assistant', content: 'Begini…', timestamp: i * 2 + 1 }]);
 const lookup = async q => {
-  const { d } = mockDeps([[]], { supabase: { rpc: (_fn, a) => Promise.resolve({ data: recallTerms(a.p_terms), error: null }) } });
+  const f = {};
+  const qb = { select: () => qb, eq: (k, v) => { f[k] = v; return qb; }, ilike: (k, v) => { f[k] = v; return qb; }, limit: () => qb,
+    then: r => Promise.resolve({ data: ROWS.filter(x => (!f.kind || x.kind === f.kind) && (!f.title || n(x.title).includes(n(f.title.replace(/%/g, ''))))), error: null }).then(r) };
+  const { d } = mockDeps([[]], { supabase: { from: () => qb, rpc: (_fn, a) => Promise.resolve({ data: recallTerms(a.p_terms).filter(x => x.kind !== 'sheet'), error: null }) } });
   return runWithDeps(d, () => lookupFigures('ZX200-5G', q));
 };
 
@@ -35,6 +38,11 @@ module.exports = async function () {
   t(r4?.sheetFallback === true && r4.figures.length === 1 && /Hydraulic Circuit Diagram \(Standard\)/.test(r4.figures[0].title), 'komponen tanpa potongan sendiri → lembar penuh diagram hidrolik Standard', JSON.stringify(r4?.figures.map(f => f.title)));
   t(/LEMBAR PENUH/.test(figurePromptNote(r4, true)), 'AI diberi tahu bahwa yang terlampir lembar penuh');
 
+  const q5 = planFigureQuery('mna gambarnya', H('cek circuit arm anti drift'));
+  t(q5?.trigger === 'followup' && q5.fallback === 'hidrolik', 'kasus nyata 10.41: "mna gambarnya" = susulan, bukan istilah "mna"', JSON.stringify(q5?.terms));
+  const q6 = planFigureQuery('cek circuit arm anti drift', []);
+  const r6 = q6 && await lookup(q6);
+  t(r6?.sheetFallback === true && /Hydraulic Circuit Diagram \(Standard\)/.test(r6.figures[0]?.title ?? ''), 'pencarian biasa tidak memuat lembar penuh (seperti database asli) → lembar diambil langsung', JSON.stringify(r6?.figures.map(x => x.title)));
   t(planFigureQuery('letak konektor fuse box', [])?.fallback === undefined, 'permintaan konektor tidak memakai cadangan lembar penuh');
   t(planFigureQuery('dimana letak relay starter', [])?.fallback === undefined, '"letak" kelistrikan tanpa permintaan gambar → tanpa cadangan');
   const tanpa = await lookup(planFigureQuery('gambar sensor tekanan pompa', []));
