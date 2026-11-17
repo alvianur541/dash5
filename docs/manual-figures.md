@@ -39,32 +39,27 @@ frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ─
    PN tanpa kata visual hanya memicu lookup kalau `MANUAL_FIGURES_AUTO_ON_PN=true`.
 2. Lookup dilewati untuk Live Voice, foto, rute casual, dan model di luar `MANUAL_FIGURES_MODELS`.
 3. Gambar diterima kalau salah satu syarat ini terpenuhi:
-   - PN cocok di ≤ 2 gambar;
+   - PN cocok di ≤ 2 **grup assy** (halaman 1/2 & 2/2 gambar urai = satu grup);
    - **semua** kata komponen ada di judul/kata kunci (satu kata boleh hilang hanya kalau kalimatnya panjang
      dan ada frasa dua kata yang cocok);
    - cosine ≥ 0,62 dan ada kecocokan leksikal (hanya kalau embedding diisi).
-4. Kalau PN muncul di > 2 gambar, tidak ada yang ditampilkan dan LLM diminta menanyakan nama komponennya.
+4. Gambar urai (`exploded`, Parts Catalog) mendapat +4 kalau konteksnya sparepart (PN, seal kit, o-ring, katalog,
+   urai). Kalau tidak, −4 dan hanya ditawarkan lewat `more[0]`. Kata yang bukan nama assy ("sleeve") dicocokkan ke
+   satu baris legenda. Baris legenda yang cocok dengan PN/nama dikirim ke LLM (`items`) beserta nomor item.
+   PN 6 digit hanya dikenali kalau ada kata part/PN/nomor/kode.
+5. Workshop Manual hanya diutamakan untuk pertanyaan prosedur (bongkar/rakit/lepas/pasang). Jenis prosedur
+   memilih judul "Disassembly / Assembly / Removal and Installation of …". Troubleshooting mendapat +3 untuk
+   tes/ukur/setel/kode error. Backend mengirim penanda `#workshop`/`#troubleshooting` ke RPC (migration d).
+6. Foto brosur (`kind='photo'`) +5 untuk "foto/penampakan/tampak …". Halaman spesifikasi brosur +8 untuk pertanyaan
+   spesifikasi/dimensi/working range/lifting. Operator's Manual +3 untuk perawatan berkala dan +2 untuk
+   pengoperasian; skema rangkaian −2 untuk perawatan berkala. Penanda RPC: `#foto`, `#operator` (migration e).
+7. Kalau PN muncul di > 2 grup, tidak ada yang ditampilkan dan LLM diminta menanyakan nama komponennya.
    Permintaan exploded view juga tidak dijawab dengan simbol skematik.
 5. Maksimal 2 gambar. Versi Standard/Optional dari komponen yang sama dihitung satu. Kandidat setara yang tidak
    tampil disebut ke LLM ("bisa diminta").
 6. LLM mendapat catatan ringkas berisi judul dan halaman, larangan menulis URL, dan peringatan bahwa skema
    ≠ letak fisik. Kalau user minta gambar tapi tidak ada, LLM diminta mengatakannya terus terang.
-7. **Tombol gambar (chip)** di bawah jawaban, maksimal 3 (`FigureChips`, SSE `figures.suggestions`, disimpan
-   di pesan sebagai `figureSuggestions`). Isinya: kandidat setara yang tidak tampil, gambar yang cocok sebagian
-   (kata khas ada di judul utama + jenis komponen yang ditanya juga ada; mis. "travel kiri lambat" → Motor
-   Travel Standard), dan lembar penuh diagram hidrolik/kelistrikan kalau pertanyaannya jelas hidrolik atau listrik.
-   Varian Optional hanya kalau ditanya. Pertanyaan harga/PN dan berat/kapasitas tidak memicu gambar atau chip.
-   Mengetuk chip membuka lightbox yang sama. AI diberi tahu ada tombol, jadi tidak bilang "gambar tidak tersedia".
-   Chip bergaya netral (garis tipis, tanpa warna aksen). Label kembar (judul sama, beda kode gambar) hanya tampil sekali.
-   Pertanyaan part number ("parts number", "part numberny") juga tidak memicu gambar.
-8. **Dua sumber gambar.** Selain Circuit Diagram ada Operational Principle ZX200-5G (TODCD-EN-00, 298 gambar letak
-   komponen, penampang, dan cara kerja). RPC mengambil 30 kandidat, supaya satu dokumen tidak menutup dokumen lain.
-   Gambar OP diprioritaskan menurut jenis pertanyaan:
-   - Pertanyaan letak/lokasi/posisi mengutamakan gambar `Component Layout`.
-   - Pertanyaan cara kerja/fungsi/penampang mengutamakan gambar OP non-layout.
-   - Pertanyaan wiring/konektor/pin/rangkaian mengutamakan Circuit Diagram.
-   - Diagram logika `(Control System)` tidak menjadi chip untuk keluhan.
-9. TTFT tidak tertahan. Lookup jalan paralel dengan RAG. Setelah RAG siap, prompt hanya menunggu
+7. TTFT tidak tertahan. Lookup jalan paralel dengan RAG. Setelah RAG siap, prompt hanya menunggu
    `MANUAL_FIGURES_GRACE_MS` (250 ms). Kalau lewat, jawaban jalan tanpa catatan gambar, dan gambar tetap
    ditempel setelah stream selesai (timeout lookup `MANUAL_FIGURES_TIMEOUT_MS`, 1500 ms).
 
@@ -84,7 +79,6 @@ python tools/figures/upload.py --out out/zx200-5g-circuit
 
 # 4. Cloud Run env (canary)
 ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G  MANUAL_FIGURES_AUTO_ON_PN=false
-# MANUAL_FIGURES_AUTO (bawaan nyala): pertanyaan teknis yang menyebut komponen bergambar dapat 1 gambar walau tanpa kata gambar; =false mematikan
 ```
 
 Rollback: `ENABLE_MANUAL_FIGURES=false`. Untuk satu gambar yang salah: `update manual_figures set enabled=false
@@ -111,4 +105,4 @@ prompt. Feedback 👎 bisa dikaitkan ke gambar lewat `chat_sessions.messages[].f
   Cache Storage) dan dipertahankan saat sinkron. Perangkat lain hanya menerima teksnya.
 - Logout menghapus cache gambar. Setelah login lagi, gambar bookmark diunduh ulang saat online.
 - Tombol simpan/share gambar sengaja tidak dibuat (risiko gambar manual keluar dari aplikasi).
-- Parts Catalog (exploded view + tabel callout) butuh extractor sendiri (`kind = 'exploded'`).
+- Parts Catalog: `tools/figures/extract_parts.py`, jalankan per katalog. Tabel parts belum masuk teks `documents`.

@@ -1,18 +1,23 @@
 const fs = require('fs');
 const path = require('path');
-const { FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, planFigureQuery, selectFigures, figureSearchTerms, figureTerms, figurePartNumbers, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
+const { FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, rpcTerms, planFigureQuery, selectFigures, figureSearchTerms, figureTerms, figurePartNumbers, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
 
 const ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200.json'), 'utf8'));
 const n = s => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
 
 function recall(q, rows = ROWS, limit = 12) {
   const pns = q.partNumbers.map(p => p.replace(/[^0-9A-Z]/gi, '').toUpperCase());
+  const terms = q.hints ? rpcTerms(q, figureSearchTerms(q)) : q.terms;
+  const real = terms.filter(t => !t.startsWith('#'));
+  const prio = r => ((terms.includes('gambar urai') && r.kind === 'exploded') || (terms.includes('#workshop') && r.kategori === 'WORKSHOP MANUAL')
+    || (terms.includes('#troubleshooting') && r.kategori === 'TROUBLESHOOTING') || (terms.includes('#foto') && r.kind === 'photo')
+    || (terms.includes('#operator') && r.kategori === 'OPERATOR MANUAL') || (r.kategori === 'BROCHURE' && terms.some(x => x.startsWith('#') || x === 'gambar urai'))) ? 0 : r.kategori === 'WORKSHOP MANUAL' ? 2 : 1;
   return rows.map(r => {
     const hay = n(`${r.title} ${r.keywords.join(' ')}`);
-    const hits = figureSearchTerms(q).filter(t => hay.includes(n(t))).length;
+    const hits = real.filter(t => hay.includes(n(t))).length;
     const pn_hit = pns.length > 0 && r.part_numbers.some(p => pns.includes(p));
-    return { ...r, caption: '', pn_hit, lex_rank: hits * 0.1, trgm_sim: hits ? 0.7 : 0, cos_sim: null };
-  }).filter(r => r.pn_hit || r.lex_rank > 0).sort((a, b) => (b.pn_hit - a.pn_hit) || (b.lex_rank - a.lex_rank)).slice(0, limit);
+    return { ...r, caption: '', pn_hit, lex_rank: hits * 0.1, trgm_sim: hits ? 0.7 : 0, cos_sim: null, _p: prio(r) };
+  }).filter(r => r.pn_hit || r.lex_rank > 0).sort((a, b) => (b.pn_hit - a.pn_hit) || (a._p - b._p) || (b.lex_rank - a.lex_rank)).slice(0, limit);
 }
 const pick = (text, history = [], auto = false) => {
   const q = planFigureQuery(text, history, auto);
@@ -119,6 +124,78 @@ module.exports = async function () {
   for (const [text, re] of [['dimana letak battery', /Component Layout/], ['gambar fuse box', /FUSE BOX/], ['cara kerja swing motor', /^Swing Motor/], ['gambar konektor monitor controller A', /^Konektor MONITOR CONTROLLER A$/]]) {
     r3 = pick3(text);
     t(r3 && re.test(r3.figures[0]?.title ?? ''), `regresi dengan parts catalog: "${text}" → ${re}`, desc(r3));
+  }
+
+  // --- lima sumber: + Troubleshooting (TTDCD-EN-00) & Workshop Manual (WDCD-EN-00) ---
+  const FIVE = [...ALL, ...['ts', 'wm'].flatMap(k => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `manual-figures-zx200-${k}.json`), 'utf8')))];
+  const pick5 = text => { const q = planFigureQuery(text, []); return q ? selectFigures(q, recall(q, FIVE, 24)) : null; };
+  const WS = 'WORKSHOP MANUAL', TS = 'TROUBLESHOOTING';
+  let r5 = pick5('cara bongkar pompa hidrolik');
+  t(planFigureQuery('cara bongkar pompa hidrolik', []) !== null, '"cara bongkar …" memicu lookup gambar tanpa kata "gambar"');
+  t(JSON.stringify(rpcTerms(planFigureQuery('cara bongkar pompa hidrolik', []))) === '["pompa","#workshop","bongkar"]', 'rpcTerms: penanda #workshop + kata jenis prosedur');
+  t(r5 && r5.figures.length >= 1 && r5.figures.every(f => f.kategori === WS && /^Disassembly of Pump Device/.test(f.title)), 'cara bongkar pompa hidrolik → Disassembly of Pump Device', desc(r5));
+  r5 = pick5('cara lepas pompa hidrolik');
+  t(r5 && /^Removal and Installation of Pump Device/.test(r5.figures[0]?.title ?? ''), 'cara lepas pompa hidrolik → Removal and Installation of Pump Device', desc(r5));
+  r5 = pick5('cara pasang kembali control valve');
+  t(r5 && /^Assembly of Control Valve/.test(r5.figures[0]?.title ?? ''), 'cara pasang kembali control valve → Assembly of Control Valve', desc(r5));
+  r5 = pick5('gambar langkah bongkar silinder boom');
+  t(r5 && /^Disassembly of Boom, Arm, Bucket Cylinder/.test(r5.figures[0]?.title ?? ''), 'bongkar silinder boom → Disassembly of Boom, Arm, Bucket Cylinder (alias silinder)', desc(r5));
+  r5 = pick5('gambar bongkar swing motor');
+  t(r5 && /^Disassembly of Swing Motor/.test(r5.figures[0]?.title ?? ''), 'bongkar swing motor → Disassembly of Swing Motor', desc(r5));
+  r5 = pick5('gambar kode error 11200');
+  t(r5 && r5.figures[0]?.kategori === TS && /11200/.test(r5.figures[0].title), 'kode error 11200 → Troubleshooting A (MC Fault Codes 11200, 11202)', desc(r5));
+  r5 = pick5('cara ukur main relief');
+  t(r5 && r5.figures[0]?.kategori === TS && /Main Relief/.test(r5.figures[0].title), 'cara ukur main relief → tes komponen Main Relief Set Pressure', desc(r5));
+  r5 = pick5('gambar cara ukur tekanan pilot');
+  t(r5 && /Pilot Pressure/.test(r5.figures[0]?.title ?? ''), 'ukur tekanan pilot → Primary Pilot Pressure', desc(r5));
+  r5 = pick5('gambar regulator pompa');
+  t(r5 && r5.figures.length && !r5.figures.some(f => f.kategori === WS), 'tanpa kata prosedur: langkah workshop tidak menyerobot skema/prinsip kerja', desc(r5));
+  for (const [text, re] of [['dimana letak battery', /Component Layout/], ['gambar fuse box', /FUSE BOX/], ['cara kerja swing motor', /^Swing Motor/], ['gambar part 4179155', /^REGULATOR;PUMP/], ['gambar konektor monitor controller A', /^Konektor MONITOR CONTROLLER A$/]]) {
+    r5 = pick5(text);
+    t(r5 && re.test(r5.figures[0]?.title ?? ''), `regresi lima sumber: "${text}" → ${re}`, desc(r5));
+  }
+
+  // --- tujuh sumber: + Operator's Manual (ENMDCD-1-1) & brosur (foto asli, kind photo) ---
+  const SEVEN = [...FIVE, ...['om', 'br'].flatMap(k => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `manual-figures-zx200-${k}.json`), 'utf8')))];
+  const pick7 = text => { const q = planFigureQuery(text, []); return q ? selectFigures(q, recall(q, SEVEN, 24)) : null; };
+  let r7 = pick7('foto unit ZX200-5G');
+  t(r7 && r7.figures.length === 2 && r7.figures.every(f => f.kind === 'photo'), '"foto unit ZX200-5G" (tanpa nama komponen) → foto brosur', desc(r7));
+  r7 = pick7('foto kabin operator');
+  t(r7 && r7.figures[0]?.kind === 'photo' && /kabin/i.test(r7.figures[0].title), 'foto kabin operator → foto interior kabin', desc(r7));
+  r7 = pick7('foto dust proof net');
+  t(r7 && /Dust-proof indoor net/.test(r7.figures[0]?.title ?? ''), 'foto dust proof net → foto saringan debu radiator', desc(r7));
+  r7 = pick7('gambar working range');
+  t(r7 && /^Halaman brosur: SPECIFICATIONS — Working Ranges/.test(r7.figures[0]?.title ?? ''), 'working range → halaman spesifikasi brosur (sheet tanpa penalti)', desc(r7));
+  r7 = pick7('gambar kapasitas angkat');
+  t(r7 && /LIFTING CAPACITIES/.test(r7.figures[0]?.title ?? ''), 'kapasitas angkat → halaman lifting capacities', desc(r7));
+  r7 = pick7('cara ganti filter oli hidrolik');
+  t(r7 && r7.figures[0]?.kategori === 'OPERATOR MANUAL' && !r7.figures.some(f => f.kategori === 'WORKSHOP MANUAL' || /Circuit/i.test(f.kategori)),
+    '"cara ganti filter oli hidrolik" = perawatan berkala → Operator\'s Manual, bukan Workshop/skema', desc(r7));
+  r7 = pick7('cara grease bucket');
+  t(r7 && /Front Joint Pins/.test(r7.figures[0]?.title ?? ''), 'cara grease bucket → titik grease front joint pins', desc(r7));
+  r7 = pick7('gambar interval perawatan');
+  t(r7 && /Interval perawatan/.test(r7.figures[0]?.title ?? ''), 'interval perawatan → foto brosur interval (tidak terdesak Operator\'s Manual)', desc(r7));
+  r7 = pick7('gambar tombol auto idle');
+  t(r7 && /Auto-Idle/.test(r7.figures[0]?.title ?? ''), 'tombol auto idle → Auto-Idle (Operator\'s Manual)', desc(r7));
+  for (const [text, re] of [['cara bongkar pompa hidrolik', /^Disassembly of Pump Device/], ['gambar kode error 11200', /11200/], ['cara kerja swing motor', /^Swing Motor/], ['dimana letak battery', /Component Layout/], ['gambar part 4179155', /^REGULATOR;PUMP/], ['gambar regulator pompa', /Regulator/], ['gambar fuse box', /fuse box/i]]) {
+    r7 = pick7(text);
+    t(r7 && re.test(r7.figures[0]?.title ?? ''), `regresi tujuh sumber: "${text}" → ${re}`, desc(r7));
+  }
+
+  // --- delapan sumber: + Parts Catalog utama PDCD-1-1 (gambar+tabel satu halaman) ---
+  const EIGHT = [...SEVEN, ...JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200-pcm.json'), 'utf8'))];
+  const pick8 = text => { const q = planFigureQuery(text, []); return q ? selectFigures(q, recall(q, EIGHT, 24)) : null; };
+  let r8 = pick8('gambar urai boom foot pin');
+  t(r8 && /^BOOM FOOT PIN — gambar urai \(hal\. 003\)$/.test(r8.figures[0]?.title ?? ''), 'gambar urai boom foot pin → katalog utama hal. 003', desc(r8));
+  r8 = pick8('gambar part 8102646');
+  t(r8 && r8.figures.length === 1 && /BOOM FOOT PIN/.test(r8.figures[0].title) && r8.items?.some(i => i.startsWith('00 PIN (8102646)')), 'PN katalog utama → gambar + baris item', desc(r8));
+  r8 = pick8('gambar part YB60000068');
+  t(r8 && r8.figures.length === 2 && r8.figures.every(f => /^PUMP DEVICE — gambar urai/.test(f.title)), 'PN pump device assy → katalog utama (059) + inner (001), dua dokumen = dua grup', desc(r8));
+  r8 = pick8('gambar urai control valve');
+  t(r8 && r8.figures.some(f => /^CONTROL VALVE — gambar urai \(hal\. 061\)/.test(f.title)), 'gambar urai control valve → termasuk pemasangan CV di katalog utama', desc(r8));
+  for (const [text, re] of [['gambar part 4179155', /^REGULATOR;PUMP/], ['gambar seal kit silinder bucket', /^CYL\.;BUCKET/], ['gambar regulator pompa', /Regulator/], ['foto unit ZX200-5G', /^Foto:/]]) {
+    r8 = pick8(text);
+    t(r8 && re.test(r8.figures[0]?.title ?? ''), `regresi delapan sumber: "${text}" → ${re}`, desc(r8));
   }
 
   for (const text of ['gambar exploded view final drive', 'gambar filter solar', 'skematik kompas', 'gambar sensor sudut boom']) {

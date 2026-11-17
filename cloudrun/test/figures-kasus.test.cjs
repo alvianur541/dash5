@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { planFigureQuery, selectFigures, figureSearchTerms, lookupFigures, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
+const { planFigureQuery, selectFigures, figureSearchTerms, rpcTerms, lookupFigures, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
 
 const ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200.json'), 'utf8'));
 const n = s => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
@@ -257,6 +257,17 @@ module.exports = async function () {
   await runWithDeps(dFlow, () => generateResponseStream('ZX200-5G', 'Teknisi', H('Cek harga bucket'), 'Carikan fungsi flow combiner', () => {}));
   t(sawIntentHistoryLen === 0 && /FLOW COMBINER VALVE/.test(sentFlowPrompt),
     '"Carikan fungsi flow combiner" sesudah "Cek harga bucket" → cari Operational Principle, bukan Parts Catalog', `${sawIntentHistoryLen}`);
+
+  // 7 sumber: skematik aki tidak boleh dibelokkan ke Operator Manual, & legenda Workshop ikut ke prompt
+  const qAkiWire = planFigureQuery('skematik battery', [], false, false);
+  t(!!qAkiWire && !qAkiWire.hints.upkeep && !rpcTerms(qAkiWire).includes('#operator'),
+    '"skematik battery" tidak masuk kategori perawatan (#operator)', JSON.stringify(qAkiWire?.hints));
+  const noteWs = figurePromptNote({
+    trigger: 'explicit',
+    figures: [{ id: 'w1', title: 'Disassembly of Swing Motor — langkah 2', kind: 'component', docName: 'WM', kategori: 'WORKSHOP MANUAL', pageNum: 12, storagePath: 'w.webp', width: 800, height: 600, legend: '1- Housing; 2- Rotor; ST 1460' }],
+    more: [],
+  }, true);
+  t(/Legenda resmi gambar.*ST 1460/.test(noteWs), 'figurePromptNote menyertakan legenda gambar Workshop/Troubleshooting');
 
   return done();
 };

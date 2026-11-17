@@ -59,8 +59,8 @@ ALIASES: dict[str, list[str]] = {
     "LEARNING SW": ["learning switch"],
     # Aksesori
     "WIPER": ["wiper"],
-    "WIPER MOTER": ["motor wiper", "wiper motor"],
-    "WIPER MOTOR": ["motor wiper", "wiper motor"],
+    "WIPER MOTER": ["motor wiper"],
+    "WIPER MOTOR": ["motor wiper"],
     "WASHER": ["washer", "pompa air wiper"],
     "HORN": ["klakson", "horn"],
     "HORN SW": ["tombol klakson", "horn switch"],
@@ -84,11 +84,6 @@ ALIASES: dict[str, list[str]] = {
     "GSM": ["GSM", "modem", "ConSite", "telematik"],
     "DIODE": ["dioda"],
     "CAB EARTH": ["ground kabin", "massa", "earth"],
-    "GND LINE DETAIL1": ["ground", "massa", "earth", "ground line", "jalur ground"],
-    "OPEN AIR S": ["open air sensor", "sensor udara luar", "suhu udara luar", "ambient temperature sensor"],
-    "CAN": ["can bus", "j1939", "komunikasi can"],
-    "QOS": ["quick on start", "preheat", "glow plug"],
-    "ROOM LAMP": ["lampu kabin", "room lamp", "interior light"],
     "MAIN GND": ["ground utama", "massa"],
     # Hidrolik
     "BOOM CYL": ["silinder boom", "boom cylinder"],
@@ -137,6 +132,7 @@ def norm(s: str) -> str:
 
 _NORM_KEYS = sorted(((norm(k), v) for k, v in ALIASES.items()), key=lambda kv: -len(kv[0]))
 
+# Operational Principle / komponen hidrolik (judul topik manual, bahasa Inggris → istilah teknisi)
 ALIASES.update({
     "MAIN PUMP": ["pompa utama", "pompa hidrolik", "main pump"],
     "PILOT PUMP": ["pompa pilot", "pilot pump"],
@@ -210,6 +206,12 @@ ALIASES.update({
     "AIR CLEANER": ["filter udara", "air cleaner"],
     "RADIATOR": ["radiator"],
     "INTERCOOLER": ["intercooler"],
+    "CAN": ["CAN", "komunikasi CAN"],
+})
+_NORM_KEYS = sorted(((norm(k), v) for k, v in ALIASES.items()), key=lambda kv: -len(kv[0]))
+
+# Parts Catalog: nama grup katalog (REGULATOR;PUMP, CYL.;BOOM (R), T.MISSION (SWING), …)
+ALIASES.update({
     "REGULATOR PUMP": ["regulator pompa", "pengatur pompa"],
     "PUMP UNIT": ["pompa utama", "pompa hidrolik", "main pump"],
     "PUMP GEAR": ["pompa pilot", "gear pump", "pilot pump"],
@@ -246,3 +248,72 @@ def aliases_for(*labels: str) -> list[str]:
                     if w not in found:
                         found.append(w)
     return found
+
+# Workshop Manual / Troubleshooting: nama umum dalam judul prosedur ("Disassembly of Boom, Arm, Bucket Cylinder",
+# "Removal and Installation of Cab") → padanan Indonesia yang dipakai teknisi
+ALIASES.update({
+    "CYLINDER": ["silinder"],
+    "BOOM CYLINDER": ["silinder boom"],
+    "ARM CYLINDER": ["silinder arm"],
+    "BUCKET CYLINDER": ["silinder bucket"],
+    "BOOM ARM BUCKET CYLINDER": ["silinder boom", "silinder arm", "silinder bucket"],
+    "TANK": ["tangki"],
+    "HOSE": ["selang"],
+    "SHAFT": ["poros", "as"],
+    "SPRING": ["pegas", "per"],
+    "GEAR": ["gear", "gigi"],
+    "BEARING": ["bearing", "laher"],
+    "ENGINE": ["mesin", "engine"],
+    "TRACK": ["rantai", "track"],
+    "LOWER ROLLER": ["roller bawah", "lower roller", "track roller"],
+    "UPPER ROLLER": ["roller atas", "upper roller", "carrier roller"],
+    "UPPER AND LOWER ROLLERS": ["roller atas", "roller bawah"],
+    "FRONT IDLER": ["idler", "front idler"],
+    "SPROCKET": ["sprocket", "gigi penggerak"],
+    "COUNTERWEIGHT": ["counterweight", "pemberat", "bobot penyeimbang"],
+    "CAB": ["kabin", "cab"],
+    "CAB GLASS": ["kaca kabin", "kaca"],
+    "SEAT": ["kursi", "jok"],
+    "TRAVEL MOTOR": ["motor travel", "travel motor"],
+    "SWING MOTOR": ["motor swing", "swing motor"],
+    "PIN AND BUSHING": ["pin bushing", "pin", "bushing"],
+    "MAIN RELIEF": ["main relief", "relief utama"],
+    "OVERLOAD RELIEF": ["overload relief", "port relief"],
+    "ENGINE SPEED": ["rpm", "putaran mesin", "engine speed"],
+    "PILOT PRESSURE": ["tekanan pilot", "pilot pressure"],
+    "CYCLE TIME": ["cycle time", "waktu siklus"],
+    "TRAVEL SPEED": ["kecepatan travel"],
+    "SWING SPEED": ["kecepatan swing"],
+    "DRIFT": ["drift", "turun sendiri", "drop"],
+    "MISTRACK": ["mistrack", "jalan miring", "travel belok"],
+    "FUSE": ["sekring", "fuse"],
+    "SERVICE MENU": ["menu service", "service menu"],
+})
+_NORM_KEYS = sorted(((norm(k), v) for k, v in ALIASES.items()), key=lambda kv: -len(kv[0]))
+
+# Operator's Manual: nama filter & titik perawatan
+ALIASES.update({
+    "FULL FLOW FILTER": ["filter oli hidrolik", "filter hidrolik", "full flow filter", "return filter"],
+    "HYDRAULIC OIL FILTER": ["filter oli hidrolik", "filter hidrolik"],
+    "SUCTION FILTER": ["saringan isap", "suction filter", "strainer"],
+    "PILOT FILTER": ["filter pilot", "pilot filter"],
+    "FUEL FILTER": ["filter solar", "filter bbm", "fuel filter"],
+    "MAIN FUEL FILTER": ["filter solar", "filter solar utama"],
+    "PRE FILTER": ["pre filter", "filter awal", "water separator"],
+    "WATER SEPARATOR": ["water separator", "pemisah air", "filter solar"],
+    "ENGINE OIL FILTER": ["filter oli mesin", "filter oli"],
+    "ENGINE OIL": ["oli mesin", "engine oil"],
+    "HYDRAULIC OIL": ["oli hidrolik", "hydraulic oil"],
+    "AIR CLEANER": ["filter udara", "saringan udara", "air cleaner"],
+    "GREASING": ["grease", "gemuk", "pelumasan", "titik grease"],
+    "GREASE": ["grease", "gemuk"],
+    "COOLANT": ["coolant", "air radiator", "cairan pendingin"],
+    "BUCKET TEETH": ["kuku bucket", "gigi bucket", "bucket teeth", "tooth"],
+    "TRACK SAG": ["kekencangan track", "track sag", "kendur track"],
+    "TOWING": ["towing", "derek", "menarik unit"],
+    "FRONT JOINT PINS": ["titik grease front attachment", "pin boom", "pin arm", "pin bucket", "boom", "arm", "bucket", "titik grease"],
+    "SWING BEARING": ["swing bearing", "slewing ring", "bantalan swing"],
+    "SWING INTERNAL GEAR": ["gigi dalam swing", "swing internal gear", "swing gear"],
+})
+_NORM_KEYS = sorted(((norm(k), v) for k, v in ALIASES.items()), key=lambda kv: -len(kv[0]))
+

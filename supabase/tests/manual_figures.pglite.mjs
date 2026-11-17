@@ -13,7 +13,10 @@ import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migration = readFileSync(path.join(here, '..', 'migrations', '20261117_manual_figures.sql'), 'utf8')
   + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117b_manual_figures_legend.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117c_manual_figures_legend_full.sql'), 'utf8');
+  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117c_manual_figures_legend_full.sql'), 'utf8')
+  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117d_manual_figures_priority.sql'), 'utf8')
+  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117e_manual_figures_photo.sql'), 'utf8')
+  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117f_manual_figures_brochure_prio.sql'), 'utf8');
 const manifest = process.argv.slice(2).flatMap(f => JSON.parse(readFileSync(f, 'utf8')));
 
 const db = new PGlite({ extensions: { vector, pg_trgm } });
@@ -113,9 +116,37 @@ if (manifest.some(r => r.kind === 'exploded')) {
   const src = manifest.find(r => r.storage_path === full?.storage_path);
   t(full && src && full.legend === src.legend && src.legend.length > 900, 'legenda panjang (>900) dikembalikan utuh (migration c)', `${full?.legend?.length}`);
   const cv = await rpc('ZX200-5G', ['control', 'valve', 'control valve', 'gambar urai']);
-  t(/^VALVE;CONTROL/.test(cv[0]?.title ?? ''), "'gambar urai' mendahulukan gambar urai (tidak terdesak gambar prinsip kerja control valve)", cv[0]?.title);
+  t(cv[0]?.kind === 'exploded' && /^(VALVE;CONTROL|CONTROL VALVE)/.test(cv[0]?.title ?? ''), "'gambar urai' mendahulukan gambar urai (tidak terdesak gambar prinsip kerja control valve)", cv[0]?.title);
   const sleeve = await rpc('ZX200-5G', ['sleeve', 'regulator', 'pompa']);
   t(sleeve.slice(0, 24).some(r => r.kind === 'exploded' && /REGULATOR;PUMP/.test(r.title)), 'nama part di legenda (sleeve) ikut mencari lewat caption');
+}
+
+// Workshop Manual & Troubleshooting — hanya bila manifest-nya ikut dimuat
+if (manifest.some(r => r.kategori === 'WORKSHOP MANUAL')) {
+  const plain = await rpc('ZX200-5G', ['regulator', 'pompa', 'regulator pompa']);
+  const firstWs = plain.findIndex(r => r.kategori === 'WORKSHOP MANUAL');
+  t(plain.slice(0, 24).some(r => r.kategori === 'OPERATIONAL PRINCIPLE') && (firstWs === -1 || plain.slice(0, firstWs).length >= Math.min(plain.length, 6)),
+    'tanpa penanda #workshop: langkah Workshop Manual di belakang skema/prinsip kerja', `firstWs=${firstWs}`);
+  const ws = await rpc('ZX200-5G', ['pompa', 'hidrolik', 'pompa hidrolik', '#workshop']);
+  t(ws.slice(0, 5).every(r => r.kategori === 'WORKSHOP MANUAL'), "'#workshop' mendahulukan gambar langkah Workshop Manual", ws.slice(0, 3).map(r => r.title).join(' | '));
+}
+if (manifest.some(r => r.kategori === 'TROUBLESHOOTING')) {
+  const fc = await rpc('ZX200-5G', ['11200', '#troubleshooting']);
+  t(/11200/.test(fc[0]?.title ?? ''), 'kode error 11200 → gambar Troubleshooting A', fc[0]?.title);
+  const ts = await rpc('ZX200-5G', ['main', 'relief', 'main relief', '#troubleshooting']);
+  t(ts[0]?.kategori === 'TROUBLESHOOTING', "'#troubleshooting' mendahulukan gambar Troubleshooting", ts[0]?.title);
+}
+
+// Operator's Manual & brosur (foto) — hanya bila manifest-nya ikut dimuat
+if (manifest.some(r => r.kind === 'photo')) {
+  const ph = await rpc('ZX200-5G', ['kabin', '#foto']);
+  t(ph[0]?.kind === 'photo', "'#foto' mendahulukan foto brosur (kind photo lolos constraint)", ph[0]?.title);
+}
+if (manifest.some(r => r.kategori === 'OPERATOR MANUAL')) {
+  const om = await rpc('ZX200-5G', ['grease', '#operator']);
+  t(om[0]?.kategori === 'OPERATOR MANUAL', "'#operator' mendahulukan Operator's Manual", om[0]?.title);
+  const iv = await rpc('ZX200-5G', ['interval', 'perawatan', 'interval perawatan', '#operator']);
+  t(iv.some(r => r.kind === 'photo' && /Interval perawatan/.test(r.title)), 'foto brosur "interval perawatan" tetap jadi kandidat walau #operator', iv.slice(0, 2).map(r => r.title).join(' | '));
 }
 
 console.log(`\n  ${ok}/${ok + fail} ${fail ? 'GAGAL' : 'LOLOS'}`);

@@ -23,10 +23,11 @@ export interface AgentEvent {
   message?: string;
 }
 
+/** Referensi gambar manual (public.manual_figures). Hanya data stabil — tanpa URL bertanda tangan / base64. */
 export interface ManualFigureRef {
   id: string;
   title: string;
-  kind: 'sheet' | 'component' | 'connector' | 'tile' | 'exploded';
+  kind: 'sheet' | 'component' | 'connector' | 'tile' | 'exploded' | 'photo';
   figCode?: string;
   docName: string;
   kategori: string;
@@ -35,6 +36,8 @@ export interface ManualFigureRef {
   partNumbers?: string[];
   width: number;
   height: number;
+  /** kotak sorotan relatif [x, y, w, h] (0..1) — digambar UI sebagai overlay, gambar aslinya tidak diubah */
   focus?: number[][];
+  /** legenda callout ("1- Spring; 2- Sleeve A") supaya nomor di gambar bisa dibaca tanpa membuka manual */
   legend?: string;
 }

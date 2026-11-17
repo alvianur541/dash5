@@ -80,9 +80,10 @@ export function FigureChips({ figures: raw, onOpen }: { figures: ManualFigureRef
 }
 
 function chipBase(f: ManualFigureRef): string {
-  if (f.kind === 'sheet') return /hydraulic/i.test(f.title) ? 'Diagram hidrolik lengkap' : /electrical/i.test(f.title) ? 'Diagram kelistrikan lengkap' : f.title.replace(/\s*\(lembar penuh\)\s*$/i, '');
+  if (f.kind === 'sheet') return /hydraulic/i.test(f.title) ? 'Diagram hidrolik lengkap' : /electrical/i.test(f.title) ? 'Diagram kelistrikan lengkap' : f.title.replace(/^Halaman brosur:\s*/i, '').replace(/\s*\(lembar penuh\)\s*$/i, '');
   return f.title
-    .replace(/\s+—\s+gambar urai.*$/i, '')
+    .replace(/^(?:Foto|Halaman brosur):\s*/i, '')
+    .replace(/\s+—\s+(?:gambar urai|langkah \d+:).*$/i, '')
     .replace(/\s+·\s+.*$/, '')
     .replace(/\s*\[\d+\/\d+\]/g, '')
     .replace(/\s*\(Component Layout\)/i, '')

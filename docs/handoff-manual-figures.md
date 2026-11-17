@@ -1,7 +1,7 @@
 # Handoff: Gambar Manual (manual_figures) untuk Claude Code
 
 > Ringkasan untuk sesi Claude Code berikutnya. Baca ini dulu, lalu `docs/manual-figures.md` untuk runbook lengkap.
-> Status per **17 Nov 2026, 10:15 WIB**.
+> Status per **17 Nov 2026, 22:00 WIB** (lihat bagian Update di bawah TL;DR).
 
 ## TL;DR
 
@@ -19,6 +19,127 @@ Pilot: **ZX200-5G Circuit Diagram (TTDCD-EN-01)** dengan 161 gambar.
 | Baris `public.manual_figures` | ✅ 161 baris aktif (64 component, 67 connector, 11 sheet, 19 tile), tidak ada baris tanpa file |
 | Cloud Run flag `ENABLE_MANUAL_FIGURES` | ⏳ belum di-set, default **mati** |
 | QA visual 161 crop (`review.html`) | ⏳ menunggu review Alvian (gambar salah → `enabled=false`) |
+
+## Update 17 Nov 2026 15:40 — Operational Principle ZX200-5G
+
+- Sumber: Technical Manual Operational Principle ZX200-5G (TODCD-EN-00), 354 halaman → **298 gambar** dari 228
+  halaman (265 berkode TDCD/T1V1/…, 114 berwarna, 267 dengan legenda callout). Extractor: `tools/figures/extract_manual.py`.
+- Live: migration `manual_figures_legend` (kolom `legend` + RPC baru) **sudah diterapkan**; 298 aset + 298 baris aktif.
+  Total live: 459 gambar (161 Circuit Diagram + 298 Operational Principle).
+- Catatan: 36 baris Circuit Diagram diperkaya kata kuncinya (mis. "anti drift", "holding valve") pada 17 Nov 11:49
+  di luar sesi ini. Dipertahankan.
+- Pemilihan baru: "cara kerja/prinsip" → gambar prinsip kerja dulu; "letak/dimana" → gambar Component Layout
+  (letak fisik); slot kedua diutamakan dari sumber lain; layout hanya cocok dalam satu entri komponen.
+
+## Update 17 Nov 2026 17:30 — Parts Catalog Equipment Components ZX200-5G (PDCD-E1-1)
+
+- Sumber: Parts Catalog inner PDCD-E1-1 (109 halaman). Hasilnya **43 gambar urai** (`kind='exploded'`,
+  kategori `PARTS CATALOG`) dari 36 grup assy, 7,4 MB, 694 PN unik. Extractor: `tools/figures/extract_parts.py`.
+  - Halaman gambar (kode `001`, `005A/005B`) dipasangkan dengan tabel sesudahnya.
+  - Judul sama tetapi nomor beda (regulator `007` vs `009`) dihitung sebagai grup berbeda.
+  - `part_numbers` = semua PN dan PN pengganti di tabel grup.
+  - `legend` = `item NAMA (PN) ×qty [kit] → ganti PN` (≤ 2000 karakter, utuh).
+- Live: migration `manual_figures_legend_full` dan `manual_figures_prefer_exploded` (file
+  `20261117c_manual_figures_legend_full.sql`) sudah diterapkan. Isinya: RPC mengembalikan legenda utuh, dan istilah
+  `'gambar urai'` mendahulukan baris exploded. Ada 43 aset dan 43 baris aktif.
+  **Total live: 502 gambar, 32 MB** (161 Circuit + 298 OP + 43 Parts Catalog).
+- Aturan baru di `figures.ts`:
+  - Ambiguitas PN dihitung per **grup assy** (judul tanpa ` — gambar urai…`): halaman 1/2 & 2/2 = satu grup.
+    PN di ≤ 2 grup → tampil; lebih dari itu → `pn_ambiguous`.
+  - Hint `parts` (PN, sparepart, seal kit, o-ring, katalog, urai) → gambar urai +4. Tanpa hint ini gambar urai
+    −4 dan hanya ditawarkan lewat `more[0]` ke LLM, sehingga tidak menyerobot skema/prinsip kerja.
+  - Kata yang bukan nama assy ("sleeve", "seal kit", "o-ring") dicocokkan ke **satu baris legenda**. Baris yang
+    cocok dengan PN/nama dikirim ke LLM sebagai `items` ("04-02 SLEEVE (4179155)"), supaya jawaban menyebut
+    nomor item di gambar.
+  - PN 6 digit (`957366`) hanya dikenali kalau ada kata part/PN/nomor/kode.
+  - Saat konteks parts, backend menambah istilah `gambar urai` ke RPC.
+- Verifikasi live (RPC asli + `selectFigures`):
+  | Pertanyaan | Hasil |
+  |---|---|
+  | "gambar part 4179155" | REGULATOR;PUMP hal. 007 & 009, item 04-02 SLEEVE |
+  | "gambar part 957366" | `pn_ambiguous` (8 assy) |
+  | "gambar seal kit silinder bucket" | CYL.;BUCKET + `100 KIT;SEAL (YA00001392)` |
+  | "gambar urai control valve" | VALVE;CONTROL 1/5 & 2/5 |
+  | "gambar regulator pompa" | tetap skema + prinsip kerja, gambar urai ditawarkan |
+- Belum: tabel parts inner belum masuk teks `documents` (butuh embedding Gemini). Untuk sementara, PN/nama part
+  hanya terjawab lewat legenda gambar urai saat teknisi minta gambar.
+
+## Update 17 Nov 2026 21:00: Troubleshooting (TTDCD-EN-00) & Workshop Manual (WDCD-EN-00) ZX200-5G
+
+- **Troubleshooting**: 226 gambar (5,1 MB) dari 146 halaman.
+  - Isinya: tes performa & tes komponen, cara ukur/setel, layar service menu monitor, Troubleshooting A/B, AC.
+  - Group "Component Layout" sengaja dilewati (`--skip-groups`) karena sudah ada di Operational Principle.
+  - Kode error masuk kata kunci (`11200`, `fault code 11200`, `kode error 11200`). Rentang "11000 to 11002" diurai.
+- **Workshop Manual**: 636 gambar (27 MB) dari 332 halaman.
+  - Judul = topik daftar isi + sub-judul + **langkah bernomor yang digambarkan**, contoh: "Disassembly of Swing
+    Device — langkah 24: Place the special tool (ST 1460) …".
+  - Kata kunci prosedur: bongkar/perakitan/lepas pasang. Special tool (`ST 1460`) ikut jadi kata kunci.
+- Extractor: `extract_manual.py` mendapat beberapa opsi baru:
+  - `--steps`: langkah bernomor di kolom yang sama di atas gambar, lalu kolom kiri, lalu halaman sebelumnya.
+  - `--clean-heads`: membuang judul bold yang sebenarnya catatan ("Bleed air … (Refer to …)", "… weight: 42 kg").
+  - Halaman Safety/Introduction dilewati, dan kode `W…` dikenali.
+  - Alias umum ditambahkan, mis. cylinder → silinder, tank → tangki, cab → kabin.
+- Live: migration `manual_figures_priority` (file `20261117d_manual_figures_priority.sql`) sudah diterapkan.
+  RPC memakai urutan `prio`:
+  - Penanda `#workshop`/`#troubleshooting` dari backend mendahulukan kategori masing-masing.
+  - Tanpa `#workshop`, baris Workshop ditaruh paling belakang supaya ±640 gambar langkah tidak mendesak skema &
+    prinsip kerja.
+- `figures.ts`:
+  - Hint `procedure` + `procType` (bongkar → Disassembly, rakit/pasang kembali → Assembly, lepas/copot/pasang →
+    Removal and Installation), serta hint `test` & `fault`.
+  - "cara bongkar/lepas/ukur/setel …" memicu lookup walau tanpa kata "gambar".
+  - Tanpa konteks prosedur, gambar Workshop mendapat −3, tidak jadi pelengkap, dan hanya ditawarkan (`more`).
+  - `rpcTerms()` menambah penanda + kata jenis prosedur.
+- Total live: **1.364 gambar** (161 Circuit, 298 OP, 43 Parts Catalog, 226 Troubleshooting, 636 Workshop).
+
+## Update 17 Nov 2026 21:40: Operator's Manual (ENMDCD-1-1) & brosur ZAXIS 200 (KS-EN1)
+
+- **Operator's Manual**: 495 gambar (12 MB).
+  - Isinya: layar monitor & menu, tombol/switch, pengoperasian, transport/towing, perawatan berkala (titik grease,
+    ganti filter, drain), spesifikasi.
+  - Manual ini multi-model, jadi gambar ZX330/350 dibuang (`--skip-title`). Bab Safety & Index juga dilewati
+    (`--skip-sections`).
+  - Kode `M…` (`MDAA-01-001EN`) & nomor halaman `1-62` dikenali. Judul halaman sebelumnya tidak terbawa ke bab baru.
+- **Brosur**: `tools/figures/extract_brochure.py`, kategori `BROCHURE`.
+  - **34 foto asli** (`kind='photo'`). Diambil dari piksel foto yang tertanam (xref), bukan screenshot halaman,
+    jadi tanpa teks yang menimpa. Resolusi asli sampai 2200 px, WebP berwarna q90. Foto sepia dekoratif dibuang
+    otomatis.
+  - **25 halaman** (`kind='sheet'`, satu per halaman A4 dari spread): spesifikasi, working range, dimensi, lifting
+    capacity, equipment, halaman fitur.
+  - Judul foto dikurasi di `tools/figures/overrides/brochure-zx200-5g-ks-en1.json` (per xref: judul Indonesia,
+    kata kunci, `skip`). Contoh: "Interval perawatan: oli mesin 500 h, …, oli hidrolik 5.000 h" diambil dari
+    label di brosur.
+- Live: migration `manual_figures_photo` (file `20261117e_manual_figures_photo.sql`) sudah diterapkan.
+  - Constraint `kind` + `'photo'`.
+  - Penanda RPC baru: `#foto` (kind photo) dan `#operator` (kategori OPERATOR MANUAL).
+- `figures.ts`:
+  - Hint `photo` (foto/penampakan/tampak …) → foto +5, dan "foto unit ZX200-5G" tanpa nama komponen → foto brosur.
+  - Hint `spec` → halaman spesifikasi brosur +8, jadi tidak kena penalti sheet.
+  - Hint `upkeep` (oli/filter/grease/interval/…) → Operator's Manual +3, dan skema rangkaian −2.
+  - Hint `operate` (tombol/menu/mode/towing…) → Operator's Manual +2.
+  - "cara ganti filter …" dihitung perawatan berkala, bukan prosedur Workshop.
+- Frontend: `KINDS` + `'photo'`. `types.ts`: `ManualFigureRef.kind` + `'photo'`.
+- Migration `manual_figures_brochure_prio` (file `20261117f_manual_figures_brochure_prio.sql`) sudah diterapkan.
+  Saat ada penanda apa pun, baris brosur ikut prio 0, supaya foto "interval perawatan" tidak terdesak ±150 baris
+  perawatan Operator's Manual.
+- Pertanyaan "letak/dimana …" tidak dihitung perawatan, jadi "dimana letak battery" tetap ke Component Layout.
+- Total live: **1.918 gambar** (161 Circuit, 298 OP, 43 Parts Catalog, 226 Troubleshooting, 636 Workshop,
+  495 Operator's Manual, 59 brosur).
+
+## Update 17 Nov 2026 22:00: Parts Catalog utama ZX200-5G (PDCD-1-1)
+
+- Formatnya beda dengan katalog inner: **gambar (raster 1-bit CCITT ±2100 px) di atas dan tabel di bawah dalam
+  satu halaman**. Extractor: `extract_parts.py --layout combined`.
+  - Crop berhenti di garis bingkai tabel, dan resolusi gambar asli dipertahankan (≤ 3200 px).
+  - Tabel lanjutan tanpa gambar digabung ke gambar sebelumnya.
+  - Sel yang menyatu dipisah: "YB60000068 PUMP-DEVICE" (PN + nama) dan "I YB60000069" (ICA + PN pengganti).
+  - Keterangan "(t=1.0mm)" masuk ke nama part.
+  - Kode S.C katalog utama (W/D/R) tidak ditampilkan karena artinya beda dengan katalog inner.
+- Hasil: **179 gambar urai + 17 peta ilustrasi** (ILLUSTRATION CONTENTS, kind sheet), 24 MB, **992 PN unik**.
+  Halaman index "GROUP NAME" dilewati.
+- Ambiguitas PN dihitung per dokumen + grup. PN pump device YB60000068 → katalog utama (pemasangan, 059) + inner
+  (isi pompa, 001) = dua grup, keduanya tampil.
+- Total live: **2.114 gambar** (… + 196 Parts Catalog utama).
 
 ## Langkah berikutnya (urut)
 
@@ -57,6 +178,7 @@ enabled = false where storage_path = '…'`. **Jangan di-DELETE**, karena riwaya
 | File | Isi |
 |---|---|
 | `tools/figures/extract_circuit.py` | PDF → WebP lossless grayscale + `manifest.json` + `review.html`. Jenis gambar: `sheet`, `component` (anchor label `#PN` / simbol hidrolik), `connector` (sel connector chart), `tile` (harness A1) |
+| `tools/figures/extract_manual.py` / `extract_parts.py` | Operational Principle (gambar + legenda callout) / Parts Catalog (gambar urai + tabel PN → `legend`, `part_numbers`) |
 | `tools/figures/aliases.py` | alias komponen → kata kunci Indonesia/Inggris (deterministik, tanpa LLM) |
 | `tools/figures/upload.py` | unggah aset + upsert baris (idempoten). Baris lama dari dokumen yang sama → `enabled=false` |
 | `supabase/migrations/20261117_manual_figures.sql` | tabel, trigger fts/search_text, index, RLS, bucket privat + policy storage, RPC `match_manual_figures` (SECURITY INVOKER) |
@@ -112,9 +234,9 @@ enabled = false where storage_path = '…'`. **Jangan di-DELETE**, karena riwaya
 ## Perintah uji
 
 ```bash
-cd cloudrun && npm test                                   # SEMUA SUITE LOLOS (termasuk Gambar manual 48/48, SSE 5/5)
+cd cloudrun && npm test                                   # SEMUA SUITE LOLOS (termasuk Gambar manual 114/114, SSE 5/5)
 npm test && npx tsc --noEmit && npx eslint .              # frontend: 74 lolos
-node supabase/tests/manual_figures.pglite.mjs out/zx200-5g-circuit/manifest.json   # butuh: npm i @electric-sql/pglite
+node supabase/tests/manual_figures.pglite.mjs out/circuit/manifest.json out/op/manifest.json out/pc/manifest.json out/ts/manifest.json out/wm/manifest.json out/om/manifest.json out/br/manifest.json out/pcm/manifest.json   # 36 cek   # butuh: npm i @electric-sql/pglite
 ```
 
 ## Ekspansi berikutnya (belum dikerjakan)
@@ -122,8 +244,8 @@ node supabase/tests/manual_figures.pglite.mjs out/zx200-5g-circuit/manifest.json
 1. Circuit diagram model lain: ZX48U-5A (TAEA-EN-01), ZX138MF-5G (TTDAGF0-EN-01), ZW140 (TT4FE-E-00). Extractor
    memakai heuristik ZX200-5G; cek `review.html` per model. Beberapa halaman ZW140 berupa scan tanpa text layer
    dan butuh anchor manual.
-2. Parts Catalog exploded view (`kind='exploded'`): extractor baru (gambar + tabel callout, tabel bisa di halaman
-   sebelah). Data `part_no/item_no/source_page` lama sudah hilang dari metadata `documents`.
+2. ~~Parts Catalog exploded view~~ selesai untuk ZX200-5G PDCD-E1-1 (43 gambar). Berikutnya: katalog outer/
+   attachment dan model lain. Jalankan `extract_parts.py`, lalu QA `review.html`.
 3. Isi `embedding` (gemini-embedding-001, `RETRIEVAL_DOCUMENT`, 3072) untuk tier cosine. Ikuti
    `ingest-playbook` (embed di dalam Postgres).
 

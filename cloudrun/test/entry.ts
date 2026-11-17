@@ -30,4 +30,4 @@ export { stage } from '../src/telemetry';
 export { symptomSnippet } from '../src/rag/symptom';
 export { registerEvidence, evidenceFor, evidenceBlocks } from '../src/evidence';
 export { tighteningTorqueRows } from '../src/tightening';
-export { planFigureQuery, selectFigures, figureSearchTerms, figureTerms, figurePartNumbers, figurePromptNote, lookupFigures, FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS } from '../src/figures';
+export { planFigureQuery, selectFigures, figureSearchTerms, figureTerms, figurePartNumbers, figurePromptNote, lookupFigures, FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, rpcTerms } from '../src/figures';
