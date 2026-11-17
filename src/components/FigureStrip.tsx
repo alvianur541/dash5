@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { m, AnimatePresence } from 'motion/react';
 import { X, Crosshair, ZoomIn, ZoomOut, Maximize2, Copy, ImageOff, RotateCcw, Image as ImageIcon, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import type { ManualFigureRef } from '../types';
-import { figureObjectUrl, figureSourceLabel, sanitizeFigures } from '../lib/figures';
+import { figureObjectUrl, figureSourceLabel, cleanPhotoLabel, sanitizeFigures } from '../lib/figures';
 import { useToast } from './Toast';
 
 type Load = { url: string | null; error: boolean; retry: () => void };
@@ -48,9 +48,41 @@ function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () =>
   );
 }
 
+function PhotoCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
+  const { url, error, retry } = useFigureUrl(figure.storagePath);
+  const label = cleanPhotoLabel(figure.title);
+  const isPortrait = figure.height > figure.width;
+  return (
+    <button type="button" className="figure-photo-card" onClick={url ? onOpen : retry}
+      aria-label={url ? `Buka foto: ${label}` : `Muat ulang foto: ${label}`}>
+      <span className={`figure-photo-thumb${isPortrait ? ' is-portrait' : ''}`}>
+        {url && <img src={url} alt={label} decoding="async" draggable={false} />}
+        {!url && !error && <span className="figure-loading" aria-hidden="true" />}
+        {error && (
+          <span className="figure-error">
+            <ImageOff size={16} />
+            <span>{navigator.onLine ? 'Gagal dimuat' : 'Offline'}</span>
+          </span>
+        )}
+      </span>
+      <span className="figure-photo-label">{label}</span>
+    </button>
+  );
+}
+
 export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef[]; onOpen: (figure: ManualFigureRef) => void }) {
   const figures = useMemo(() => sanitizeFigures(raw), [raw]);
   if (!figures.length) return null;
+  const isPhotoOnly = figures.every(f => f.kind === 'photo');
+  if (isPhotoOnly) {
+    return (
+      <section className="figure-strip" aria-label="Foto unit dari brosur">
+        <div className={`figure-photo-grid${figures.length === 1 ? ' is-single' : ''}`}>
+          {figures.map(f => <PhotoCard key={f.id} figure={f} onOpen={() => onOpen(f)} />)}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="figure-strip" aria-label="Gambar dari manual">
       <div className="figure-row">
@@ -95,7 +127,7 @@ function chipLabel(f: ManualFigureRef, bases: string[]): string {
   const base = chipBase(f);
   const dup = bases.filter(b => b === base).length > 1;
   const suffix = dup || f.kind === 'exploded' ? ` · ${f.figCode || `Hal. ${f.pageNum}`}` : '';
-  const max = Math.max(16, 36 - suffix.length);
+  const max = Math.max(20, 44 - suffix.length);
   const head = base.length > max ? `${base.slice(0, max - 1).trimEnd()}…` : base;
   return `${head}${suffix}`;
 }

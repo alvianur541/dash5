@@ -52,6 +52,7 @@ const UPKEEP_RE = /\b(?:perawatan|maintenance|servis\s+berkala|service\s+berkala
 const FAULT_RE_Q = /\b(?:fault\s*code|kode\s*(?:error|fault|kesalahan)|error\s*code|dtc)\b|\b(?:1[1-9]|20)\d{3}\b/i;
 
 export const MAX_FIGURES = 2;
+export const MAX_PHOTO_FIGURES = 6;
 export const MAX_SUGGESTIONS = 3;
 export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 1500;
 export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 250;
@@ -425,29 +426,35 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   }
   scored.sort((a, b) => b.score - a.score || a.c.title.localeCompare(b.c.title));
   const top = scored[0].score;
+  const isPhotoGallery = !!q.hints.photo && scored[0].c.kind === 'photo';
+  const maxPick = q.trigger === 'auto' ? 1 : isPhotoGallery ? MAX_PHOTO_FIGURES : MAX_FIGURES;
+  const maxDrop = isPhotoGallery ? 3.5 : 2.5;
   const picked: Scored[] = [];
   const more: string[] = [];
   const sisa: FigureCandidate[] = [];
   const backup = (c: FigureCandidate) => (c.kind === 'exploded' && !partsCtx) || (c.kategori === KATEGORI_WORKSHOP && !q.hints.procedure);
-  const other = q.trigger === 'auto' ? undefined : scored.find(s => s.c.kategori !== scored[0].c.kategori && s.score >= top - 4 && !backup(s.c));
+  const other = (q.trigger === 'auto' || isPhotoGallery) ? undefined : scored.find(s => s.c.kategori !== scored[0].c.kategori && s.score >= top - 4 && !backup(s.c));
   for (const s of scored) {
-    if (s.score < top - 2.5 && s !== other) continue;
+    if (isPhotoGallery && s.c.kind !== 'photo') continue;
+    if (s.score < top - maxDrop && s !== other) continue;
     if (picked.some(p => p.key === s.key || p.c.storage_path === s.c.storage_path)) continue;
     if (picked.length === 1 && other && s !== other && !picked.includes(other)) {
       picked.push(other);
       more.push(s.c.title);
       continue;
     }
-    if (picked.length < (q.trigger === 'auto' ? 1 : MAX_FIGURES)) picked.push(s); else if (s.score >= top - 2.5) { more.push(s.c.title); sisa.push(s.c); }
+    if (picked.length < maxPick) picked.push(s); else if (s.score >= top - maxDrop) { more.push(s.c.title); sisa.push(s.c); }
   }
-  const altExp = !partsCtx && !picked.some(p => p.c.kind === 'exploded') ? scored.find(x => x.c.kind === 'exploded') : undefined;
-  const altWs = !q.hints.procedure && !picked.some(p => p.c.kategori === KATEGORI_WORKSHOP) ? scored.find(x => x.c.kategori === KATEGORI_WORKSHOP) : undefined;
+  const altExp = !isPhotoGallery && !partsCtx && !picked.some(p => p.c.kind === 'exploded') ? scored.find(x => x.c.kind === 'exploded') : undefined;
+  const altWs = !isPhotoGallery && !q.hints.procedure && !picked.some(p => p.c.kategori === KATEGORI_WORKSHOP) ? scored.find(x => x.c.kategori === KATEGORI_WORKSHOP) : undefined;
   for (const alt of [altWs, altExp]) if (alt && !more.includes(alt.c.title)) more.unshift(alt.c.title);
   const dipakai = new Set(picked.map(p => p.c.storage_path));
   const labelDipakai = new Set(picked.map(p => labelKey(p.c.title)));
-  const usul = [...(altExp ? [toRef(altExp.c)] : []), ...sisa.map(toRef), ...usulSebagian()]
-    .filter((f, i, a) => !dipakai.has(f.storagePath) && !labelDipakai.has(labelKey(f.title)) && a.findIndex(x => labelKey(x.title) === labelKey(f.title)) === i && (q.hints.optional || !/optional/i.test(f.title)))
-    .slice(0, MAX_SUGGESTIONS);
+  const usul = isPhotoGallery
+    ? []
+    : [...(altExp ? [toRef(altExp.c)] : []), ...sisa.map(toRef), ...usulSebagian()]
+        .filter((f, i, a) => !dipakai.has(f.storagePath) && !labelDipakai.has(labelKey(f.title)) && a.findIndex(x => labelKey(x.title) === labelKey(f.title)) === i && (q.hints.optional || !/optional/i.test(f.title)))
+        .slice(0, MAX_SUGGESTIONS);
   const items = [...new Set(picked.flatMap(({ c }) => itemsOf.get(c.storage_path) ?? []))].slice(0, 6);
   return {
     ...base,
@@ -563,6 +570,7 @@ export function figurePromptNote(r: FigureResult | null, asked: boolean): string
   if (r.figures.length) {
     const lines = r.figures.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
     const skematik = r.figures.some(f => f.kategori === 'Circuit Diagram');
+    const photoOnly = r.figures.every(f => f.kind === 'photo');
     let legBudget = 2400;
     const legends = r.figures
       .filter(f => f.legend && f.legend.trim())
@@ -581,6 +589,7 @@ export function figurePromptNote(r: FigureResult | null, asked: boolean): string
       + (r.suggestions?.length ? `\nGambar lain sudah ditawarkan sebagai tombol di bawah jawaban: ${r.suggestions.map(x => x.title).join('; ')} — sebut teknisi bisa mengetuknya kalau perlu; JANGAN bilang gambar di daftar tombol itu "belum ketemu".` : r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan; JANGAN bilang gambar itu "belum ketemu".` : '')
       + (r.sheetFallback ? '\nKomponen yang ditanya TIDAK punya potongan gambar sendiri — yang terlampir adalah LEMBAR PENUH diagramnya. Katakan itu terus terang dan sebutkan nama/label yang perlu dicari teknisi di lembar itu (dari data manual), tanpa mengarang letak atau label.' : '')
       + `\nBoleh merujuk "lihat gambar di bawah" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.`
+      + (photoOnly ? ' Semua foto sudah ditampilkan langsung dalam galeri bersih — cukup tulis 1–2 kalimat pengantar singkat tanpa mengulang daftar/keterangan tiap foto.' : '')
       + (skematik ? ' Gambar dari circuit diagram menunjukkan posisi di rangkaian/skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');
   }
   if (r.suggestions?.length) {

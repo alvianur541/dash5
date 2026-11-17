@@ -142,3 +142,15 @@ export async function clearFigureCaches(): Promise<void> {
 export function figureSourceLabel(f: ManualFigureRef): string {
   return `${f.kategori || 'Manual'} · Hal. ${f.pageNum}${f.figCode ? ` · ${f.figCode}` : ''}`;
 }
+
+export function cleanPhotoLabel(title: string): string {
+  const cleaned = title
+    .replace(/^(?:Foto|Halaman brosur):\s*/i, '')
+    .replace(/\s*[—–]\s*.*$/, '')
+    .replace(/\s*\((?:foto studio|versi [^)]+)\)/gi, '')
+    .replace(/^(?:ZAXIS\s*\d+[A-Z]*\s*\([^)]+\)|(?:ZX|ZW)\d+[\w-]*|ZAXIS\s*200)\s+/i, '')
+    .replace(/\s+(?:ZX|ZW)\d+[\w-]*$/i, '')
+    .trim();
+  const s = cleaned || title.replace(/^Foto:\s*/i, '').trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
