@@ -174,7 +174,7 @@ export async function generateResponseStream(
   }
 
   const figCfg = deps().figures;
-  const figPlan = figCfg?.enabled ? planFigureQuery(trimmed, history, figCfg.autoOnPn === true) : null;
+  const figPlan = figCfg?.enabled ? planFigureQuery(trimmed, history, figCfg.autoOnPn === true, figCfg.auto === true) : null;
   const figPromise = figPlan ? stage('figures', () => lookupFigures(model, figPlan)) : null;
 
   const { isFaultCode, faultQuery } = detectFaultCodeInQuery(q);

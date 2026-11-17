@@ -47,5 +47,20 @@ module.exports = async function () {
   t(planFigureQuery('dimana letak relay starter', [])?.fallback === undefined, '"letak" kelistrikan tanpa permintaan gambar → tanpa cadangan');
   const tanpa = await lookup(planFigureQuery('gambar sensor tekanan pompa', []));
   t(!tanpa.sheetFallback && tanpa.figures.some(f => /HIGH PRESS S/.test(f.title)), 'komponen yang punya potongan tetap tampil sebagai potongan, bukan lembar penuh');
+  const kasus = [
+    ['Kirimkn data untuk jalur wiring lampu depan', [], /BOOM LIGHT/],
+    ['Gambar circuitnya', H('Kirimkn data untuk jalur wiring lampu depan'), /BOOM LIGHT/],
+    ['jalur dari ec motor ke ecu,,,kirim detail gambarnya', [], /STEPPING MOTOR/, /ECF/],
+  ];
+  for (const [teks, hist, ...harap] of kasus) {
+    const r = await lookup(planFigureQuery(teks, hist, false, true));
+    t(harap.every(re => r.figures.some(f => re.test(f.title))), `kasus nyata 10.43–10.53: "${teks}" → gambar yang tepat`, JSON.stringify(r.figures.map(f => f.title)));
+  }
+  const otomatis = await lookup(planFigureQuery('unit tidak mau swing', [], false, true));
+  t(otomatis.trigger === 'auto' && otomatis.figures.length === 1 && /Motor Swing/.test(otomatis.figures[0].title), 'mode otomatis: keluhan swing tanpa kata gambar → 1 gambar Motor Swing');
+  t(planFigureQuery('harga wiper motor', [], false, true) === null, 'mode otomatis tidak menempel gambar di pertanyaan harga');
+  const salah = await lookup(planFigureQuery('Kabel can terkadang short to ground short to power', [], false, true));
+  t(!salah.figures.length, 'mode otomatis tidak memecah kalimat jadi potongan kata (dulu menempel POWER DIG SW)');
+  t(planFigureQuery('unit tidak mau swing', [], false, false) === null, 'mode otomatis mati → tidak ada lookup tanpa kata gambar');
   return done();
 };

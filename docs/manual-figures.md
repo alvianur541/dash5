@@ -69,6 +69,7 @@ python tools/figures/upload.py --out out/zx200-5g-circuit
 
 # 4. Cloud Run env (canary)
 ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G  MANUAL_FIGURES_AUTO_ON_PN=false
+# MANUAL_FIGURES_AUTO (bawaan nyala): pertanyaan teknis yang menyebut komponen bergambar dapat 1 gambar walau tanpa kata gambar; =false mematikan
 ```
 
 Rollback: `ENABLE_MANUAL_FIGURES=false`. Untuk satu gambar yang salah: `update manual_figures set enabled=false

@@ -29,7 +29,7 @@ export interface Deps {
   deadlineAt?: number;
   aborted?: () => boolean;
   langHint?: 'id' | 'en';
-  figures?: { enabled: boolean; autoOnPn?: boolean };
+  figures?: { enabled: boolean; autoOnPn?: boolean; auto?: boolean };
 }
 
 interface StreamChunk {

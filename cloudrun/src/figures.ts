@@ -11,12 +11,13 @@ export interface FigureCandidate {
   pn_hit: boolean; lex_rank: number; trgm_sim: number; cos_sim: number | null;
 }
 
-export type FigureTrigger = 'explicit' | 'followup' | 'pn_auto';
+export type FigureTrigger = 'explicit' | 'followup' | 'pn_auto' | 'auto';
 
 export interface FigureQuery {
   trigger: FigureTrigger; terms: string[]; partNumbers: string[]; hints: Hints;
   asked: boolean;
   fallback?: 'hidrolik' | 'listrik';
+  groups?: string[][];
 }
 
 export interface FigureResult {
@@ -52,10 +53,23 @@ const STOP = new Set([
   'konektor', 'connector', 'soket', 'socket', 'pin', 'pinout', 'nomor', 'no', 'part', 'number', 'pn', 'p/n', 'komponen', 'component',
   'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
 ]);
-const STOP_PREFIX_RE = /^(?:gambar|gbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat)\w*$/;
+const STOP_PREFIX_RE = /^(?:gambar|gbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info)\w*$/;
+const STOP_UMUM = new Set(['tidak', 'tdk', 'gk', 'mau', 'jalan', 'mati', 'hidup', 'nyala', 'rusak', 'normal', 'lemah', 'lambat', 'kenapa', 'gimana', 'gmn', 'gmna',
+  'fungsi', 'fungsinya', 'kerja', 'standar', 'standart', 'nilai', 'ukur', 'ukuran', 'ganti', 'kondisi', 'saat', 'waktu', 'ketika', 'belum', 'masih', 'error',
+  'trouble', 'problem', 'masalah', 'keluhan', 'bermasalah', 'sering', 'kadang', 'tiba', 'tolong', 'bantu', 'jelaskan', 'jelasin', 'dari', 'sampai', 'hingga',
+  'antara', 'dengan', 'dgn', 'sama', 'tentang', 'soal', 'mengenai', 'akan', 'harus', 'perlu', 'gak', 'apakah', 'kalau', 'klo', 'kalo', 'jika', 'bila']);
+const GENERIK = new Set(['motor', 'sensor', 'switch', 'sw', 'valve', 'relay', 'pompa', 'pump', 'silinder', 'cylinder', 'solenoid', 'controller', 'filter', 'oil',
+  'oli', 'tekanan', 'pressure', 'lampu', 'light', 'temp', 'suhu', 'spool', 'control', 'pilot', 'main', 'utama', 'engine', 'mesin', 'air', 'water', 'kabel',
+  'konektor', 'unit', 'alarm', 'tombol', 'harness']);
+const ALIAS: Array<[RegExp, string]> = [
+  [/\b(?:ec\s*-?\s*motor|motor\s*gas|motor\s*governor|governor\s*motor|stepper\s*motor)\b/gi, 'stepping motor'],
+  [/\b(?:lampu\s*(?:depan|kerja|sorot|utama|tembak)|head\s*lamps?|headlamps?|headlights?|work\s*lamps?)\b/gi, 'work light'],
+];
+const aliasKan = (text: string): string => ALIAS.reduce((s, [re, ganti]) => s.replace(re, ganti), text);
+const HARGA_RE = /\b(?:harg\w*|hrg\w*|price|biaya|part\s*number|nomor\s*part|kode\s*part)\b/i;
 const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah', 'mna', 'mn', 'dmn', 'dmana', 'mane', 'nya', 'ny', 'dlm', 'dalam', 'pd']);
 const KONEKTOR_TYPO_RE = /^(?:komentor|konektro|konektr|konektornya|conector|konector|kontektor|konetor|konnektor)$/;
-const isStop = (w: string): boolean => STOP.has(w) || STOP_EXTRA.has(w) || STOP_PREFIX_RE.test(w) || KONEKTOR_TYPO_RE.test(w);
+const isStop = (w: string): boolean => STOP.has(w) || STOP_EXTRA.has(w) || STOP_UMUM.has(w) || STOP_PREFIX_RE.test(w) || KONEKTOR_TYPO_RE.test(w);
 const SINONIM: Record<string, string[]> = {
   pump: ['pompa'], pompa: ['pump'], silinder: ['cylinder'], cylinder: ['silinder'], tekanan: ['pressure'], pressure: ['tekanan', 'press'],
   kabel: ['wire'], sekring: ['fuse'], fuse: ['sekring'], aki: ['battery', 'baterai'], baterai: ['battery'], battery: ['baterai', 'aki'],
@@ -75,14 +89,14 @@ function hintsOf(text: string): Hints {
     connector: /\b(?:konektor\w*|connector|soket|socket|pinout|pin\s*out|pin\s+\w+|housing|komentor|konektro|konector|conector|kontektor|konetor)\b/i.test(text),
     sheet: /\b(?:lengkap|keseluruhan|full|semua|seluruh|lembar|overview)\b/i.test(text),
     hydraulic: /\b(?:hidrolik|hydraulic|hidraulik|pompa|pump|silinder|cylinder|spool|control\s*valve|motor\s*(?:swing|travel)|pilot\s*valve|drift|anti\s*-?\s*drift|relief|regen\w*|holding\s*valve|check\s*valve|make\s*-?\s*up)\b/i.test(text),
-    electrical: /\b(?:listrik|kelistrikan|electrical|elektrik|wiring|kabel|sekring|fuse|relay|sensor|switch|konektor|connector|harness)\b/i.test(text),
+    electrical: /\b(?:listrik|kelistrikan|electrical|elektrik|wiring|kabel|sekring|fuse|relay|sensor|switch|konektor|connector|harness|lampu|light|stepping|ecf|ecu|ecm|controller|alternator|starter|klakson|horn|wiper|aki|battery|baterai)\b/i.test(text),
     optional: /\b(?:optional|opsional|breaker|attachment|att\b|aux)/i.test(text),
     exploded: /\b(?:exploded|urai\w*|parts?\s*catalog|katalog)\b/i.test(text),
   };
 }
 
 export function figureTerms(text: string): string[] {
-  const words = text.toLowerCase()
+  const words = aliasKan(text).toLowerCase()
     .replace(/[“”"'`?!,;:()[\]{}]/g, ' ')
     .split(/\s+/)
     .map(w => w.replace(/^[^0-9a-z#]+|[^0-9a-z]+$/g, ''))
@@ -113,18 +127,20 @@ export function figurePartNumbers(text: string): string[] {
   return out.slice(0, 6);
 }
 
-export function planFigureQuery(text: string, history: Message[], autoOnPn = false): FigureQuery | null {
+export function planFigureQuery(asli: string, history: Message[], autoOnPn = false, auto = false): FigureQuery | null {
+  const text = aliasKan(asli);
   const pns = figurePartNumbers(text);
   const terms = focusTerms(text);
   const hints = hintsOf(text);
+  const groups = kelompok(text);
   if (FOLLOWUP_RE.test(text.trim()) || (wantsFigure(text) && terms.length === 0 && pns.length === 0)) {
     const prev = [...history].reverse().filter(m => m.role === 'user').slice(0, 2).map(m => m.content);
     for (const p of prev) {
       const t = figureTerms(p);
       const pn = figurePartNumbers(p);
       if (t.length || pn.length) {
-        const h = hintsOf(p);
-        return { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet }, asked: true, fallback: lembarCadangan(h, true, p) };
+        const h = hintsOf(aliasKan(p));
+        return { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet }, asked: true, fallback: lembarCadangan(h, true, p), groups: kelompok(aliasKan(p)) };
       }
     }
     if (FOLLOWUP_RE.test(text.trim())) return null;
@@ -134,16 +150,23 @@ export function planFigureQuery(text: string, history: Message[], autoOnPn = fal
       if (!VISUAL_WORD_RE.test(text) || hints.hydraulic === hints.electrical) return null;
       return { trigger: 'explicit', terms: [hints.hydraulic ? 'hidrolik' : 'listrik'], partNumbers: [], hints: { ...hints, sheet: true }, asked: true };
     }
-    return { trigger: 'explicit', terms, partNumbers: pns, hints, asked: VISUAL_WORD_RE.test(text), fallback: lembarCadangan(hints, VISUAL_WORD_RE.test(text), text) };
+    return { trigger: 'explicit', terms, partNumbers: pns, hints, asked: VISUAL_WORD_RE.test(text), fallback: lembarCadangan(hints, VISUAL_WORD_RE.test(text), text), groups };
   }
   if (autoOnPn && pns.length) return { trigger: 'pn_auto', terms: [], partNumbers: pns, hints, asked: false };
+  if (auto && terms.length && !HARGA_RE.test(text)) return { trigger: 'auto', terms, partNumbers: [], hints, asked: false };
   return null;
+}
+
+function kelompok(text: string): string[][] | undefined {
+  const bagian = text.split(/\s(?:ke|dan|&|sampai|hingga|to|with|dengan|dgn|sama|vs)\s|,{2,}/i).map(figureTerms).filter(g => g.length);
+  return bagian.length >= 2 ? bagian.slice(0, 3) : undefined;
 }
 
 function lembarCadangan(h: Hints, asked: boolean, text: string): 'hidrolik' | 'listrik' | undefined {
   if (h.connector || h.exploded) return undefined;
   if (!asked && !/\b(?:circuit|rangkaian|sirkuit)\b/i.test(text)) return undefined;
   if (h.hydraulic && !h.electrical) return 'hidrolik';
+  if (h.electrical && !h.hydraulic && asked) return 'listrik';
   return undefined;
 }
 
@@ -196,6 +219,10 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
       return m !== null && m[1] !== letter;
     })) accept = false;
     if (q.hints.exploded && c.kind !== 'exploded') accept = false;
+    if (q.trigger === 'auto' && !c.pn_hit) {
+      const tegas = coverage === 1 && singles.length > 0 && (phraseHitEarly || singles.some(t => !GENERIK.has(t)));
+      if (!tegas || (c.kind !== 'component' && c.kind !== 'connector')) accept = false;
+    }
     if (!accept) continue;
     score += phraseHit * 2 + primaryHit * 1.5 + Math.min(c.lex_rank, 1) + variants.filter(v => covered(v, hay)).length;
     if (c.kind === 'connector') score += q.hints.connector ? 4 : -1;
@@ -220,7 +247,7 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   for (const s of scored) {
     if (s.score < top - 2.5) break;
     if (picked.some(p => p.key === s.key || p.c.storage_path === s.c.storage_path)) continue;
-    if (picked.length < MAX_FIGURES) picked.push(s); else more.push(s.c.title);
+    if (picked.length < (q.trigger === 'auto' ? 1 : MAX_FIGURES)) picked.push(s); else more.push(s.c.title);
   }
   return {
     ...base,
@@ -248,12 +275,12 @@ function toRef(c: FigureCandidate): ManualFigureRef {
 
 const KOLOM_GAMBAR = 'id, kind, title, fig_code, doc_name, kategori, page_num, storage_path, part_numbers, keywords, caption, width, height, focus';
 
-async function ambilLembar(model: string, optional: boolean): Promise<FigureCandidate | null> {
+async function ambilLembar(model: string, optional: boolean, jenis: 'hidrolik' | 'listrik' = 'hidrolik'): Promise<FigureCandidate | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const kueri = deps().supabase.from('manual_figures').select(KOLOM_GAMBAR)
       .eq('model', model).eq('kind', 'sheet').eq('enabled', true)
-      .ilike('title', '%Hydraulic Circuit Diagram%').limit(4);
+      .ilike('title', jenis === 'hidrolik' ? '%Hydraulic Circuit Diagram%' : '%Electrical Circuit Diagram%').limit(4);
     const res = await Promise.race([Promise.resolve(kueri), new Promise<'timeout'>(r => { timer = setTimeout(() => r('timeout'), FIGURE_TIMEOUT_MS); })]);
     if (res === 'timeout' || (res as { error: unknown }).error) return null;
     const rows = ((res as { data: FigureCandidate[] | null }).data ?? []);
@@ -289,8 +316,13 @@ export async function lookupFigures(model: string, q: FigureQuery, embedding?: n
       return { trigger: q.trigger, figures: [], more: [], reason: 'error' };
     }
     let out = selectFigures(q, data ?? []);
+    if (q.groups && q.groups.length >= 2 && out.figures.length < q.groups.length) {
+      const per = q.groups.map(g => selectFigures({ ...q, terms: g, groups: undefined }, data ?? []).figures[0]).filter((f): f is ManualFigureRef => !!f);
+      const unik = per.filter((f, i) => per.findIndex(x => x.storagePath === f.storagePath) === i).slice(0, MAX_FIGURES);
+      if (unik.length > out.figures.length) out = { ...out, figures: unik, reason: undefined };
+    }
     if (!out.figures.length && out.reason === 'no_match' && q.fallback) {
-      const lembar = await ambilLembar(model, q.hints.optional);
+      const lembar = await ambilLembar(model, q.hints.optional, q.fallback);
       if (lembar) out = { trigger: q.trigger, figures: [toRef(lembar)], more: [], sheetFallback: true };
     }
     console.info('[figures] trigger=%s terms=%s pn=%s kandidat=%d tampil=%d%s%s %dms', q.trigger,
