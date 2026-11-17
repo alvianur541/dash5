@@ -186,5 +186,52 @@ module.exports = async function () {
   t(!!qNya && qNya.terms.includes('monitor') && !qNya.terms.some(w => /monitornya|kedip/.test(w)),
     '"monitornya kedip-kedip" → stem "monitor", buang "kedip"', JSON.stringify(qNya?.terms));
 
+  // Kasus produksi 17 Nov malam (12:26–12:30 UTC): typo gbar/ad/sm, dalaman, relay 1-9, redo cek lagi, dan isolasi konteks
+  const qGbar = planFigureQuery('Coba kirim gbar dalaman main pump', [], true, false);
+  t(qGbar?.trigger === 'explicit' && qGbar.asked === true && qGbar.hints.parts === true && qGbar.terms.includes('main pump'),
+    '"Coba kirim gbar dalaman main pump" → explicit + parts + main pump', JSON.stringify(qGbar));
+  const qKitSm = planFigureQuery('Kit seal arm,,coba kirim part number sm gambarny', [], true, false);
+  t(!!qKitSm && !qKitSm.terms.includes('sm') && qKitSm.terms.includes('arm') && qKitSm.hints.parts === true,
+    '"Kit seal arm,,coba kirim part number sm gambarny" → bersih dari "sm"', JSON.stringify(qKitSm?.terms));
+  const qAd = planFigureQuery('Ad gambarny', H('Cek part number kit seal regulator'), true, false);
+  t(qAd?.trigger === 'followup' && qAd.terms.includes('regulator'),
+    '"Ad gambarny" sesudah regulator → susulan regulator', JSON.stringify(qAd?.terms));
+  const qCekLagi = planFigureQuery('Cek lagi', [
+    { id: '1', role: 'user', content: 'Cek part number kit seal regulator', timestamp: 0 },
+    { id: '2', role: 'assistant', content: 'KIT;SEAL regulator ada YA00029688.', timestamp: 1 },
+    { id: '3', role: 'user', content: 'Ad gambarny', timestamp: 2 },
+    { id: '4', role: 'assistant', content: 'Belum tersedia.', timestamp: 3 },
+  ], true, false);
+  t(qCekLagi?.trigger === 'followup' && qCekLagi.terms.includes('regulator'),
+    '"Cek lagi" sesudah "Ad gambarny" → mewarisi susulan gambar regulator', JSON.stringify(qCekLagi?.terms));
+  const opRelay = op('Electrical System (Rear Tray) (Component Layout) · TDCD-01-02-009',
+    ['letak komponen', 'Wiper Relay (R6)', 'Work Light Relay 1 (R7)', 'Work Light Relay 2 (R8)', 'Washer Relay (R9)', 'Horn Relay (R10)', 'Security Relay (R5)', 'Starter Cut Relay (R4)', 'Security Horn Relay (R3)', 'Pilot Shut-Off Relay (R2)', 'Load Damp Relay (R1)']);
+  const qRelay = planFigureQuery('bukan relay 1 -9 posisiny dmna', [], false, false);
+  const rRelay = qRelay && selectFigures(qRelay, [{ ...opRelay, pn_hit: false, lex_rank: 0.4, trgm_sim: 0.8, cos_sim: null }]);
+  t(rRelay?.figures.some(f => /Rear Tray/.test(f.title)),
+    '"bukan relay 1 -9 posisiny dmna" → Electrical System (Rear Tray)', JSON.stringify(rRelay?.figures.map(f => f.title)));
+  const noteExp = figurePromptNote({
+    trigger: 'explicit',
+    figures: [{ id: 'f1', title: 'CYL.;ARM — gambar urai (hal. 067)', kind: 'exploded', docName: 'PC', kategori: 'PARTS CATALOG', pageNum: 67, storagePath: 'x.webp', width: 800, height: 600, legend: '100 KIT;SEAL (YA00001400); 14 SEAL;CUSHION (1100508)' }],
+    more: [],
+    items: ['100 KIT;SEAL (YA00001400)'],
+  }, true);
+  t(/Legenda resmi Parts Catalog.*YA00001400/.test(noteExp), 'figurePromptNote menyertakan legenda gambar urai untuk LLM');
+
+  const { resolveQuestion, isMultiAspectQuery } = require('./helpers.cjs');
+  const hDed = [
+    { id: '1', role: 'user', content: 'Coba kirim gbar dalaman main pump', timestamp: 0 },
+    { id: '2', role: 'assistant', content: '...', timestamp: 1 },
+    { id: '3', role: 'user', content: 'Gambar part 4179155', timestamp: 2 },
+    { id: '4', role: 'assistant', content: '...', timestamp: 3 },
+    { id: '5', role: 'user', content: 'Kit seal arm,,coba kirim part number sm gambarny', timestamp: 4 },
+    { id: '6', role: 'assistant', content: '...', timestamp: 5 },
+  ];
+  const rqArm = resolveQuestion('Mna part numberny', hDed, 'ZX200-5G');
+  t(!rqArm.text.includes('4179155') && !rqArm.text.includes('main pump') && rqArm.text.includes('Kit seal arm'),
+    '"Mna part numberny" hanya mewarisi topik Kit seal arm, tidak terseret 4179155/main pump', rqArm.text);
+  t(!isMultiAspectQuery('Kit seal arm,,coba kirim part number sm gambarny'),
+    '"part number sm gambarny" tidak dianggap multi-aspek RAG');
+
   return done();
 };

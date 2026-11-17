@@ -258,11 +258,14 @@ const MULTI_CONNECTOR_RE =
 const MULTI_TECH_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|ukuran|size|tekanan|pressure|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|spec|stroke|bore|pn|part\s*number|partnumber|harga|price|promo|motor|pump|valve|cylinder|silinder|filter|seal|gasket|bearing|rotor|stator|pin|bushing|shaft|swing|boom|arm|bucket|blade|track|engine|mesin|hydraulic|hidrolik|sensor|relay|solenoid|controller|alternator|starter|nozzle|injector|turbo|radiator|coupling|reduction|gear)\w*/i;
 const MULTI_ATTR_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|tekanan|pressure|torque|torsi|clearance|displacement|kapasitas|capacity|rpm|harga|price|part\s*number|partnumber|pn|spec|ukuran|size)\w*/gi;
 
+const VISUAL_ONLY_CLAUSE_RE = /(?:,|\b(?:dan|sama|ama|sm|plus|sekalian|beserta|&)\b)\s*(?:coba\s+|tolong\s+|minta\s+)?(?:kirim\w*|tampil\w*|lihat\w*|kasih)?\s*\b(?:gambar\w*|g[bm]r|gbar|gmbr|foto\w*|ilustrasi\w*)\b/gi;
+
 export function isMultiAspectQuery(q: string): boolean {
-  if (!MULTI_CONNECTOR_RE.test(q)) return false;
-  if (!MULTI_TECH_RE.test(q)) return false;
-  const words = q.split(/\s+/).filter(Boolean).length;
-  const attrCount = (q.match(MULTI_ATTR_RE) ?? []).length;
+  const cleaned = q.replace(VISUAL_ONLY_CLAUSE_RE, ' ').replace(/\s+/g, ' ').trim();
+  if (!MULTI_CONNECTOR_RE.test(cleaned)) return false;
+  if (!MULTI_TECH_RE.test(cleaned)) return false;
+  const words = cleaned.split(/\s+/).filter(Boolean).length;
+  const attrCount = (cleaned.match(MULTI_ATTR_RE) ?? []).length;
   return words >= 5 || attrCount >= 2;
 }
 

@@ -266,7 +266,8 @@ export async function resolvePartsQuery(
   emit: AgentEventEmit = () => {},
   precomputedOpt?: string,
 ): Promise<RagRouteResult> {
-  const hasLiteralPN = !!extractPartNumber(trimmed);
+  const latestTurn = trimmed.split('\nLanjutan teknisi: ').at(-1)?.trim() || trimmed;
+  const hasLiteralPN = !!extractPartNumber(latestTurn);
   const isLongQuery  = trimmed.split(/\s+/).length >= 4;
   let searchQuery    = trimmed;
   let usedOptimized  = false;
@@ -291,9 +292,9 @@ export async function resolvePartsQuery(
         .split('\n').filter(l => !l.trim().startsWith('|')).join('\n').slice(0, 800)
     : '';
   emit({ type: 'tool_call', tool: 'search_parts_catalog' });
-  const kodeQuery = [...new Set(trimmed.split(/[\s,;/()]+/).map(tok => extractCatalogCode(tok))
+  const kodeQuery = [...new Set(latestTurn.split(/[\s,;/()]+/).map(tok => extractCatalogCode(tok))
     .filter((c): c is string => !!c && /\d/.test(c) && !/^(?:ZX|ZW)\d/.test(c)))];
-  const pnLiteral = extractPartNumber(trimmed);
+  const pnLiteral = extractPartNumber(latestTurn);
   if (pnLiteral && !kodeQuery.includes(pnLiteral)) kodeQuery.unshift(pnLiteral);
   const literalPN = kodeQuery[0] ?? null;
   const webPromise = kodeQuery.length ? hargaWeb(kodeQuery) : null;

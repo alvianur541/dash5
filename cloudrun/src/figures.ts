@@ -40,12 +40,12 @@ export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 25
 const MIN_COS = 0.62;
 const VARIANT_WORDS = new Set(['breaker', 'attachment', 'att', 'aux']);
 
-export const FIGURE_INTENT_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|fig\.|pinout|pin\s*out|penampakan|tampilan|bentuk\w*|tunjuk\w*|tampilk\w*|lihatk\w*|letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana|dmna|dimna|dmn|cara\s+kerja\w*|prinsip\s+kerja|mekanisme\w*|alur\s+oli|aliran\s+oli)\b/i;
-const VISUAL_WORD_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|pinout)\b/i;
-const FOLLOWUP_RE = /^(?:(?:coba|cb|ada|minta|mana|mna|kirim\w*|tunjuk\w*|tampilk\w*|lihat\w*)\s+)*(?:gambar\w*|gbr|skema\w*|skematik\w*|diagram\w*|circuit\w*|wiring\w*|rangkaian\w*|sirkuit\w*|fotonya|bentuknya|posisinya|letaknya)(?:\s+(?:nya|ny|coba|cb|mana|mna|dimana|dong|donk|ya|yg|yang|itu|tsb|tadi|juga|lagi|aja|saja|ada|gak|nggak|ga|\?))*\s*\??$/i;
+export const FIGURE_INTENT_RE = /\b(?:gambar\w*|g[bm]r|gbar|gmbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|fig\.|pinout|pin\s*out|penampakan|tampilan|bentuk\w*|tunjuk\w*|tampilk\w*|lihatk\w*|letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana|dmna|dimna|dmn|cara\s+kerja\w*|prinsip\s+kerja|mekanisme\w*|alur\s+oli|aliran\s+oli|dalaman|daleman|jeroan)\b/i;
+const VISUAL_WORD_RE = /\b(?:gambar\w*|g[bm]r|gbar|gmbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|pinout)\b/i;
+const FOLLOWUP_RE = /^(?:(?:coba|cb|ada|ad|minta|mana|mna|kirim\w*|tunjuk\w*|tampilk\w*|lihat\w*)\s+)*(?:gambar\w*|g[bm]r|gbar|gmbr|skema\w*|skematik\w*|diagram\w*|circuit\w*|wiring\w*|rangkaian\w*|sirkuit\w*|fotonya|bentuknya|posisinya|letaknya)(?:\s+(?:nya|ny|coba|cb|mana|mna|dimana|dong|donk|ya|yg|yang|itu|tsb|tadi|juga|lagi|aja|saja|ada|ad|gak|nggak|ga|\?))*\s*\??$/i;
 
 const STOP = new Set([
-  'gambar', 'gambarnya', 'gbr', 'foto', 'fotonya', 'ilustrasi', 'skema', 'skemanya', 'skematik', 'schematic', 'diagram', 'diagramnya',
+  'gambar', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'foto', 'fotonya', 'ilustrasi', 'skema', 'skemanya', 'skematik', 'schematic', 'diagram', 'diagramnya',
   'wiring', 'circuit', 'rangkaian', 'rangkaiannya', 'exploded', 'view', 'figure', 'fig', 'penampakan', 'tampilan', 'bentuk', 'bentuknya',
   'tunjukkan', 'tunjukan', 'tunjukin', 'tampilkan', 'tampilin', 'lihatkan', 'lihat', 'liat', 'letak', 'letaknya', 'posisi', 'posisinya',
   'lokasi', 'lokasinya', 'dimana', 'di', 'mana', 'ada', 'apa', 'minta', 'kirim', 'kirimkan', 'tolong', 'dong', 'donk', 'ya', 'yg', 'yang',
@@ -57,9 +57,9 @@ const STOP = new Set([
   'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
   'kerja', 'kerjanya', 'bekerja', 'prinsip', 'berfungsi', 'mekanisme', 'mekanismenya', 'alur', 'aliran',
   'terangkan', 'explain', 'works', 'operation', 'operational', 'principle',
-  'urai', 'terurai', 'uraian', 'sparepart', 'spare', 'parts', 'katalog', 'catalog',
+  'urai', 'terurai', 'uraian', 'sparepart', 'spare', 'parts', 'katalog', 'catalog', 'dalaman', 'daleman', 'jeroan',
 ]);
-const STOP_PREFIX_RE = /^(?:gambar|gbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info|penampang|potongan|konstruksi|struktur|prinsip|operasi|komponen)\w*$/;
+const STOP_PREFIX_RE = /^(?:gambar|gbr|gbar|gmbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info|penampang|potongan|konstruksi|struktur|prinsip|operasi|komponen)\w*$/;
 const STOP_UMUM = new Set(['tidak', 'tdk', 'gk', 'mau', 'jalan', 'mati', 'hidup', 'nyala', 'rusak', 'normal', 'lemah', 'lambat', 'kenapa', 'gimana', 'gmn', 'gmna',
   'fungsi', 'fungsinya', 'kerja', 'standar', 'standart', 'nilai', 'ukur', 'ukuran', 'ganti', 'kondisi', 'saat', 'waktu', 'ketika', 'belum', 'masih', 'error',
   'trouble', 'problem', 'masalah', 'keluhan', 'bermasalah', 'sering', 'kadang', 'tiba', 'tolong', 'bantu', 'jelaskan', 'jelasin', 'dari', 'sampai', 'hingga',
@@ -80,11 +80,18 @@ const ALIAS: Array<[RegExp, string]> = [
   [/\b(?:gate\s*lock|lock\s*lever|tuas\s*pengaman)\b/gi, 'pilot shut-off'],
   [/\b(?:sensor\s*udara\s*luar|suhu\s*udara\s*luar|ambient\s*temp\w*)\b/gi, 'open air'],
   [/\b(?:ground\s*line|kabel\s*massa|kabel\s*ground)\b/gi, 'gnd'],
+  [/\b(?:relay|relai)\s*(\d{1,2})\s*[-–—]\s*(?:r\s*)?(\d{1,2})\b/gi, 'rear tray'],
+  [/\b(?:relay|relai)\s*(\d{1,2})\b/gi, 'relay r$1'],
 ];
 const aliasKan = (text: string): string => ALIAS.reduce((s, [re, ganti]) => s.replace(re, ganti), text);
 const HARGA_RE = /\b(?:harg\w*|hrg\w*|price|biaya|promo\w*|diskon|potongan|parts?\s*numb\w*|partnumb\w*|parts?\s*no\b|p\/n|nomor\s*parts?|kode\s*parts?|no\s*parts?)\b/i;
 const SPEK_RE = /\b(?:berat|weight|kapasitas|capacity|spesifikasi|spec\w*|volume|dimensi|ukuran|isi\s+oli|liter)\b/i;
-const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'cari', 'carikan', 'cariin', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah', 'mna', 'mn', 'dmn', 'dmana', 'dmna', 'dimna', 'mane', 'brpa', 'apaan', 'nya', 'ny', 'dlm', 'dalam', 'pd', 'luar', 'kabin']);
+const STOP_EXTRA = new Set([
+  'coba', 'cb', 'kasih', 'kasi', 'ksh', 'cari', 'carikan', 'cariin', 'dong', 'donk', 'deh', 'sih', 'nih', 'tuh', 'si', 'kok',
+  'ga', 'gak', 'nggak', 'ngga', 'udah', 'udh', 'sudah', 'sdh', 'ad', 'sm', 'ama', 'sma', 'trs', 'trus', 'lalu', 'aj', 'ajah',
+  'jg', 'jga', 'kya', 'kyk', 'kayak', 'spt', 'sprti', 'gtu', 'gitu', 'bkn', 'msh', 'blm', 'yg', 'dgn', 'utk', 'krn', 'karena', 'soalnya',
+  'mna', 'mn', 'dmn', 'dmana', 'dmna', 'dimna', 'mane', 'brpa', 'apaan', 'nya', 'ny', 'dlm', 'dalam', 'pd', 'luar', 'kabin',
+]);
 const KONEKTOR_TYPO_RE = /^(?:komentor|konektro|konektr|konektornya|conector|konector|kontektor|konetor|konnektor)$/;
 const isStop = (w: string): boolean => STOP.has(w) || STOP_EXTRA.has(w) || STOP_UMUM.has(w) || STOP_PREFIX_RE.test(w) || KONEKTOR_TYPO_RE.test(w);
 const SINONIM: Record<string, string[]> = {
@@ -119,7 +126,7 @@ function hintsOf(text: string): Hints {
     letak: /\b(?:letak\w*|lokasi\w*|posisi\w*|dimana|di\s+mana|dmn|dmana|dmna|dimna|mana\s+letak\w*|layout)\b/i.test(text),
     kerja: /\b(?:cara\s+kerja\w*|kerjanya|fungsi\w*|prinsip|operasi\w*|operation|penampang|potongan|konstruksi|struktur|cross\s*section|bagian\s+dalam|isi\s+dalam|mekanisme\w*|alur\s+oli|aliran\s+oli)\b/i.test(text),
     wiring: /\b(?:wiring\w*|kabel\w*|harness|pin\w*|circuit\w*|rangkaian\w*|sirkuit\w*|jalur\w*|skema\w*|schematic\w*|konektor\w*|connector)\b/i.test(text),
-    parts: /\b(?:spare\s*part\w*|sparepart\w*|parts?\s*(?:number|no\b)|nomor\s+part|no\.?\s*part|p\/n|pn|seal\s*kit|kit\s*seal|o-?ring|exploded|urai\w*|katalog|catalog)\b/i.test(text)
+    parts: /\b(?:spare\s*part\w*|sparepart\w*|parts?\s*(?:number|no\b)|nomor\s+part|no\.?\s*part|p\/n|pn|seal\s*kit|kit\s*seal|o-?ring|exploded|urai\w*|katalog|catalog|dalaman|daleman|jeroan|komponen\s+dalam|isi\s+dalam)\b/i.test(text)
       || figurePartNumbers(text).length > 0,
   };
 }
@@ -160,14 +167,21 @@ export function figurePartNumbers(text: string): string[] {
   return out.slice(0, 6);
 }
 
+const FOLLOWUP_BARE_RE = /^(?:(?:cek|coba|cb|cari)\s*(?:lagi|lg|ulang)|ulang\w*)\s*\??$/i;
+
 export function planFigureQuery(asli: string, history: Message[], autoOnPn = false, auto = false): FigureQuery | null {
   const text = aliasKan(asli);
   const pns = figurePartNumbers(text);
   const terms = focusTerms(text);
   const hints = hintsOf(text);
   const groups = kelompok(text);
-  if (FOLLOWUP_RE.test(text.trim()) || (wantsFigure(text) && terms.length === 0 && pns.length === 0)) {
-    const prev = [...history].reverse().filter(m => m.role === 'user').slice(0, 2).map(m => m.content);
+  const lastUser = [...history].reverse().find(m => m.role === 'user')?.content ?? '';
+  const redoAfterVisual = FOLLOWUP_BARE_RE.test(text.trim()) && (wantsFigure(aliasKan(lastUser)) || FOLLOWUP_RE.test(aliasKan(lastUser).trim()));
+  if (FOLLOWUP_RE.test(text.trim()) || redoAfterVisual || (wantsFigure(text) && terms.length === 0 && pns.length === 0)) {
+    const prev = [...history].reverse().filter(m => m.role === 'user')
+      .map(m => m.content)
+      .filter(p => !FOLLOWUP_RE.test(aliasKan(p).trim()) && !FOLLOWUP_BARE_RE.test(aliasKan(p).trim()))
+      .slice(0, 3);
     let bestUser: FigureQuery | null = null;
     for (const p of prev) {
       const t = figureTerms(p);
@@ -189,7 +203,7 @@ export function planFigureQuery(asli: string, history: Message[], autoOnPn = fal
       }
     }
     if (bestUser) return bestUser;
-    if (FOLLOWUP_RE.test(text.trim())) return null;
+    if (FOLLOWUP_RE.test(text.trim()) || redoAfterVisual) return null;
   }
   if (HARGA_RE.test(text) && !VISUAL_WORD_RE.test(text) && !(autoOnPn && pns.length)) return null;
   if (wantsFigure(text) || hints.connector) {
@@ -238,7 +252,9 @@ function bestEntry(entries: string[], terms: string[]): string {
 }
 
 function covered(term: string, hay: string): boolean {
-  return hay.includes(norm(term)) || sinonimDari(term).some(s => hay.includes(norm(s)));
+  if (hay.includes(norm(term))) return true;
+  if (term.length >= 4 && !term.includes(' ') && hay.includes(norm(`${term}s`))) return true;
+  return sinonimDari(term).some(s => hay.includes(norm(s)) || (s.length >= 4 && !s.includes(' ') && hay.includes(norm(`${s}s`))));
 }
 
 interface Scored { c: FigureCandidate; score: number; key: string }
@@ -307,7 +323,7 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
       return m !== null && m[1] !== letter;
     })) accept = false;
     if (q.hints.exploded && c.kind !== 'exploded') accept = false;
-    if (accept && !c.pn_hit && singles.length && coreSingles.length === 0 && !phraseHitEarly && primaryHit === 0) accept = false;
+    if (accept && !c.pn_hit && singles.length && coreSingles.length === 0 && !phraseHitEarly && primaryHit === 0 && !(isLayout && q.hints.letak)) accept = false;
     if (accept && isOp && !c.pn_hit && phrases.length && !phraseHitEarly && primaryHit < singles.length) accept = false;
     if (q.trigger === 'auto' && !c.pn_hit) {
       const tegas = coverage === 1 && singles.length > 0 && (phraseHitEarly || singles.some(t => !GENERIK.has(t)));
@@ -474,8 +490,20 @@ export function figurePromptNote(r: FigureResult | null, asked: boolean): string
   if (r.figures.length) {
     const lines = r.figures.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
     const skematik = r.figures.some(f => f.kategori === 'Circuit Diagram');
+    let legBudget = 2400;
+    const legends = r.figures
+      .filter(f => f.legend && (f.kind === 'exploded' || /Component Layout/i.test(f.title)))
+      .map(f => {
+        if (legBudget <= 100 || !f.legend) return '';
+        const slice = f.legend.slice(0, Math.min(1400, legBudget));
+        legBudget -= slice.length;
+        return `\nLegenda resmi ${f.kind === 'exploded' ? 'Parts Catalog' : 'gambar'} (${f.title}): ${slice}`;
+      })
+      .filter(Boolean)
+      .join('');
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI BAWAH JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
       + (r.items?.length ? `\nBaris Parts Catalog yang cocok (format: item NAMA (PN) ×qty → ganti PN baru; kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
+      + legends
       + (r.suggestions?.length ? `\nGambar lain sudah ditawarkan sebagai tombol di bawah jawaban: ${r.suggestions.map(x => x.title).join('; ')} — cukup sebut teknisi bisa mengetuknya kalau perlu.` : r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan.` : '')
       + (r.sheetFallback ? '\nKomponen yang ditanya TIDAK punya potongan gambar sendiri — yang terlampir adalah LEMBAR PENUH diagramnya. Katakan itu terus terang dan sebutkan nama/label yang perlu dicari teknisi di lembar itu (dari data manual), tanpa mengarang letak atau label.' : '')
       + `\nBoleh merujuk "lihat gambar di bawah" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.`
