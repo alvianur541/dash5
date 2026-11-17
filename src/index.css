@@ -993,6 +993,18 @@ table.sticky-pn thead th { background: var(--bg-card-hover); }
 .dark-theme .sidebar-drawer { box-shadow: 1px 0 0 var(--border-main), 12px 0 32px rgba(0, 0, 0, 0.45); }
 
 .figure-strip { margin: 14px 0 4px; }
+.figure-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.figure-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; max-width: 100%;
+  padding: 6px 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent-main) 35%, var(--border-main));
+  background: color-mix(in srgb, var(--accent-main) 7%, transparent); color: var(--text-primary);
+  font-family: var(--font-sans); font-size: 12.5px; font-weight: 500; line-height: 1.2; cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.figure-chip svg { color: var(--accent-main); flex: none; }
+.figure-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.figure-chip:hover { background: color-mix(in srgb, var(--accent-main) 13%, transparent); }
+.figure-chip:focus-visible { outline: 2px solid var(--accent-main); outline-offset: 2px; }
 .figure-strip-head {
   font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--text-muted); margin-bottom: 8px;

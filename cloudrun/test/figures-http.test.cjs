@@ -30,7 +30,7 @@ module.exports = async () => {
       runWithDeps: (_deps, fn) => fn(),
       instrumentDeps: d => { seen.push(d.figures); seen.deps = d; return d; },
       generateResponseStream: async (_unit, _name, _history, _input, onChunk) => {
-        onChunk('jawaban'); if (seen.deps.figures?.enabled) seen.deps.meta.figures = [FIG]; return 'jawaban';
+        onChunk('jawaban'); if (seen.deps.figures?.enabled) { if (_input === 'unit tidak mau swing') seen.deps.meta.figureSuggestions = [FIG]; else seen.deps.meta.figures = [FIG]; } return 'jawaban';
       },
       generateResponse: async (_u, _n, _h, _i, _a, onChunk) => { onChunk('foto'); return 'foto'; },
     };
@@ -57,6 +57,10 @@ module.exports = async () => {
     const fig = ev.find(e => e.ev === 'figures');
     t(fig && fig.figures[0].storagePath === FIG.storagePath && !/https?:|base64/.test(JSON.stringify(fig)), 'frame figures berisi referensi saja (tanpa URL)');
     t(!ev.find(e => e.ev === 'meta').full.includes('webp'), 'teks jawaban (meta.full) tidak berisi path gambar');
+
+    const chip = await ask({ model: 'ZX200-5G', userInput: 'unit tidak mau swing' });
+    const fchip = chip.find(e => e.ev === 'figures');
+    t(fchip && fchip.figures.length === 0 && fchip.suggestions[0]?.storagePath === FIG.storagePath, 'hanya sugesti (tanpa gambar) → frame figures tetap dikirim dengan suggestions');
 
     const live = await ask({ model: 'ZX200-5G', userInput: 'gambar fuse box', source: 'live' });
     t(seen.at(-1)?.enabled === false && !live.some(e => e.ev === 'figures'), 'Live Voice: figures mati');

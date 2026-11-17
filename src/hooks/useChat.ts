@@ -199,9 +199,9 @@ export function useChat(user: User, isOnline: boolean) {
     const rawTitle = content.trim() || (attachmentUrls.length > 0 ? '[Gambar]' : 'New chat');
     const sessionTitle = rawTitle.length > 60 ? rawTitle.slice(0, 57) + '...' : rawTitle;
 
-    const persist = (fullText: string, figures?: Message['figures']) => {
+    const persist = (fullText: string, figures?: Message['figures'], usul?: Message['figureSuggestions']) => {
       if (loadSessionTombstones(user.uid)[sessionId]) return;
-      const assistantMessage: Message = { id: assistantId, role: 'assistant', content: fullText, timestamp: assistantTs, ...(figures?.length ? { figures } : {}) };
+      const assistantMessage: Message = { id: assistantId, role: 'assistant', content: fullText, timestamp: assistantTs, ...(figures?.length ? { figures } : {}), ...(usul?.length ? { figureSuggestions: usul } : {}) };
       const messagesForStorage = [...currentMessages, userMessage, assistantMessage];
       saveSession(user.uid, sessionId, selectedModel, messagesForStorage, rawTitle);
       const newMeta: SessionMeta = { id: sessionId, title: sessionTitle, model: selectedModel, updatedAt: Date.now() };
@@ -216,8 +216,8 @@ export function useChat(user: User, isOnline: boolean) {
     abortStreamRef.current = streamCtrl;
     const ownsSession = () => mountedRef.current && userIdRef.current === user.uid && sessionIdRef.current === sessionSnapshot;
     const stillActive = () => ownsSession() && !streamCtrl.signal.aborted;
-    const upsertAssistant = (text: string, figures?: Message['figures']) => setMessages(prev => {
-      const extra = figures?.length ? { figures } : {};
+    const upsertAssistant = (text: string, figures?: Message['figures'], usul?: Message['figureSuggestions']) => setMessages(prev => {
+      const extra = { ...(figures?.length ? { figures } : {}), ...(usul?.length ? { figureSuggestions: usul } : {}) };
       const exists = prev.some(m => m.id === assistantId);
       if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: text, timestamp: assistantTs, ...extra }];
       return prev.map(m => m.id === assistantId ? { ...m, content: text, ...extra } : m);
@@ -236,12 +236,14 @@ export function useChat(user: User, isOnline: boolean) {
     const opts = { sessionId: sessionSnapshot, signal: streamCtrl.signal };
     let fullText: string;
     let figures: Message['figures'];
+    let usul: Message['figureSuggestions'];
     try {
       const response = attachments?.length
         ? await generateResponse(selectedModel, userName, historyForAi, content, attachments, onChunk, onAgentEvent, opts)
         : await generateResponseStream(selectedModel, userName, historyForAi, content, onChunk, onAgentEvent, opts);
       fullText = response.text;
       figures = response.figures;
+      usul = response.figureSuggestions;
     } catch (err) {
       pacer.cancel();
       if (!ownsSession()) return;
@@ -265,12 +267,12 @@ export function useChat(user: User, isOnline: boolean) {
       release();
       return;
     }
-    persist(fullText, figures);
+    persist(fullText, figures, usul);
     if (streamCtrl.signal.aborted) {
       upsertAssistant(fullText);
     } else {
       await pacer.finish(fullText);
-      upsertAssistant(fullText, figures);
+      upsertAssistant(fullText, figures, usul);
       try { navigator.vibrate?.([12, 40, 12]); } catch {}
     }
     release();

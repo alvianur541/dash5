@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { m, AnimatePresence } from 'motion/react';
-import { X, Crosshair, ZoomIn, ZoomOut, Maximize2, Copy, ImageOff, RotateCcw } from 'lucide-react';
+import { X, Crosshair, ZoomIn, ZoomOut, Maximize2, Copy, ImageOff, RotateCcw, Image as ImageIcon } from 'lucide-react';
 import type { ManualFigureRef } from '../types';
 import { figureObjectUrl, figureSourceLabel, sanitizeFigures } from '../lib/figures';
 import { useToast } from './Toast';
@@ -60,6 +60,27 @@ export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef
       )}
     </section>
   );
+}
+
+export function FigureChips({ figures: raw, onOpen }: { figures: ManualFigureRef[]; onOpen: (figure: ManualFigureRef) => void }) {
+  const figures = useMemo(() => sanitizeFigures(raw).slice(0, 3), [raw]);
+  if (!figures.length) return null;
+  return (
+    <nav className="figure-chips" aria-label="Gambar manual lain">
+      {figures.map(f => (
+        <button key={f.id} type="button" className="figure-chip" onClick={() => onOpen(f)} title={`${f.title} — ${figureSourceLabel(f)}`}>
+          <ImageIcon size={14} aria-hidden="true" />
+          <span>{chipLabel(f)}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function chipLabel(f: ManualFigureRef): string {
+  if (f.kind === 'sheet') return /hydraulic/i.test(f.title) ? 'Diagram hidrolik lengkap' : /electrical/i.test(f.title) ? 'Diagram kelistrikan lengkap' : f.title.replace(/\s*\(lembar penuh\)\s*$/i, '');
+  const inti = f.title.replace(/\s*\(\+.*$/, '').replace(/\s+—\s+Hidrolik\s+(Standard|Optional)$/i, (_, v: string) => v === 'Optional' ? ' (Optional)' : '');
+  return inti.length > 34 ? `${inti.slice(0, 32).trimEnd()}…` : inti;
 }
 
 const MIN_S = 1;

@@ -266,7 +266,8 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       in: deps.usage.input, out: deps.usage.output,
       cost: biaya, fallback: !!m.fallbackTo, sebabFallback: m.fallbackSebab || null, degraded: m.degraded === true,
     });
-    if (Array.isArray(m.figures) && m.figures.length) sseWrite(res, 'figures', { figures: m.figures });
+    const usulGambar = Array.isArray(m.figureSuggestions) ? m.figureSuggestions : [];
+    if ((Array.isArray(m.figures) && m.figures.length) || usulGambar.length) sseWrite(res, 'figures', { figures: m.figures || [], suggestions: usulGambar });
     sseWrite(res, 'meta', {
       usage: deps.usage,
       model: deps.meta.modelUsed || orch.MODEL,

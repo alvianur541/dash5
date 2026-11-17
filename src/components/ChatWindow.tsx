@@ -15,6 +15,7 @@ import { tidyStreamingTail } from '../lib/streamPacer';
 const Markdown = lazy(() => import('./Markdown'));
 const FigureStrip = lazy(() => import('./FigureStrip'));
 const FigureLightbox = lazy(() => import('./FigureStrip').then(mod => ({ default: mod.FigureLightbox })));
+const FigureChips = lazy(() => import('./FigureStrip').then(mod => ({ default: mod.FigureChips })));
 
 export function stripLatex(text: string): string {
   const clean = (s: string) =>
@@ -400,6 +401,12 @@ const MessageItem = memo(function MessageItem({
           {!isStreaming && !!message.figures?.length && onOpenFigure && (
             <Suspense fallback={null}>
               <FigureStrip figures={message.figures} onOpen={onOpenFigure} />
+            </Suspense>
+          )}
+
+          {!isStreaming && !!message.figureSuggestions?.length && onOpenFigure && (
+            <Suspense fallback={null}>
+              <FigureChips figures={message.figureSuggestions} onOpen={onOpenFigure} />
             </Suspense>
           )}
 

@@ -11,6 +11,7 @@ export interface Message {
   timestamp: number;
   attachments?: string[];
   figures?: ManualFigureRef[];
+  figureSuggestions?: ManualFigureRef[];
 }
 
 export interface InlineImage { mimeType: string; data: string }

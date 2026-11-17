@@ -50,6 +50,7 @@ interface AskOptions {
 interface AIResponse {
   text: string;
   figures?: ManualFigureRef[];
+  figureSuggestions?: ManualFigureRef[];
 }
 
 async function ask(
@@ -68,6 +69,7 @@ async function ask(
 
   let text = '';
   let figures: ManualFigureRef[] = [];
+  let figureSuggestions: ManualFigureRef[] = [];
   let completed = false;
   let receivedFinal = false;
   let serverError: string | null = null;
@@ -126,6 +128,7 @@ async function ask(
             break;
           case 'figures':
             figures = sanitizeFigures(frame.figures);
+            figureSuggestions = sanitizeFigures(frame.suggestions);
             break;
           case 'meta':
             if (typeof frame.full === 'string' && frame.full.trim()) {
@@ -150,7 +153,7 @@ async function ask(
   if (serverError) throw new Error(serverError);
   if (ctrl.signal.aborted) throw abortReason();
   if (!completed || !receivedFinal || !text.trim()) throw new Error('Stream terputus sebelum jawaban selesai.');
-  return figures.length ? { text, figures } : { text };
+  return { text, ...(figures.length ? { figures } : {}), ...(figureSuggestions.length ? { figureSuggestions } : {}) };
 }
 
 export async function generateResponseStream(

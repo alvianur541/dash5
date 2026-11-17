@@ -26,12 +26,14 @@ export interface FigureResult {
   more: string[];
   reason?: 'no_match' | 'pn_ambiguous' | 'timeout' | 'error' | 'no_terms';
   sheetFallback?: boolean;
+  suggestions?: ManualFigureRef[];
   pnAmbiguousCount?: number;
 }
 
 interface Hints { connector: boolean; sheet: boolean; hydraulic: boolean; electrical: boolean; optional: boolean; exploded: boolean }
 
 export const MAX_FIGURES = 2;
+export const MAX_SUGGESTIONS = 3;
 export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 1500;
 export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 250;
 const MIN_COS = 0.62;
@@ -75,6 +77,7 @@ const ALIAS: Array<[RegExp, string]> = [
 ];
 const aliasKan = (text: string): string => ALIAS.reduce((s, [re, ganti]) => s.replace(re, ganti), text);
 const HARGA_RE = /\b(?:harg\w*|hrg\w*|price|biaya|part\s*number|nomor\s*part|kode\s*part)\b/i;
+const SPEK_RE = /\b(?:berat|weight|kapasitas|capacity|spesifikasi|spec\w*|volume|dimensi|ukuran|isi\s+oli|liter)\b/i;
 const STOP_EXTRA = new Set(['coba', 'cb', 'kasih', 'kasi', 'ksh', 'dong', 'deh', 'sih', 'nih', 'kok', 'ga', 'gak', 'nggak', 'ngga', 'udah', 'sudah', 'mna', 'mn', 'dmn', 'dmana', 'mane', 'nya', 'ny', 'dlm', 'dalam', 'pd', 'luar', 'kabin']);
 const KONEKTOR_TYPO_RE = /^(?:komentor|konektro|konektr|konektornya|conector|konector|kontektor|konetor|konnektor)$/;
 const isStop = (w: string): boolean => STOP.has(w) || STOP_EXTRA.has(w) || STOP_UMUM.has(w) || STOP_PREFIX_RE.test(w) || KONEKTOR_TYPO_RE.test(w);
@@ -170,6 +173,7 @@ export function planFigureQuery(asli: string, history: Message[], autoOnPn = fal
     if (bestUser) return bestUser;
     if (FOLLOWUP_RE.test(text.trim())) return null;
   }
+  if (HARGA_RE.test(text) && !VISUAL_WORD_RE.test(text) && !(autoOnPn && pns.length)) return null;
   if (wantsFigure(text) || hints.connector) {
     if (!terms.length && !pns.length) {
       if (!VISUAL_WORD_RE.test(text) || hints.hydraulic === hints.electrical) return null;
@@ -178,7 +182,7 @@ export function planFigureQuery(asli: string, history: Message[], autoOnPn = fal
     return { trigger: 'explicit', terms, partNumbers: pns, hints, asked: VISUAL_WORD_RE.test(text), fallback: lembarCadangan(hints, VISUAL_WORD_RE.test(text), text), groups };
   }
   if (autoOnPn && pns.length) return { trigger: 'pn_auto', terms: [], partNumbers: pns, hints, asked: false };
-  if (auto && terms.length && !HARGA_RE.test(text)) return { trigger: 'auto', terms, partNumbers: [], hints, asked: false };
+  if (auto && terms.length && !HARGA_RE.test(text) && !SPEK_RE.test(text)) return { trigger: 'auto', terms, partNumbers: [], hints, asked: false };
   return null;
 }
 
@@ -223,6 +227,7 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   const variantPhrases = phrases.map(p => p.match(/^([0-9a-z]+) ([a-h])$/)).filter((m): m is RegExpMatchArray => !!m).map(m => [m[1], m[2]] as const);
   const coreSingles = singles.filter(t => !GENERIK.has(t));
   const scored: Scored[] = [];
+  const sebagian: Array<{ c: FigureCandidate; cov: number }> = [];
   for (const c of cands) {
     const primary = norm(c.title.replace(/\s*\(\+.*$/, '').replace(/\s+[—-]\s+Hidrolik.*$/, ''));
     const hay = norm(`${c.title} ${c.keywords.join(' ')} ${c.fig_code ?? ''}`);
@@ -260,7 +265,10 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
       const tegas = coverage === 1 && singles.length > 0 && (phraseHitEarly || singles.some(t => !GENERIK.has(t)));
       if (!tegas || (c.kind !== 'component' && c.kind !== 'connector')) accept = false;
     }
-    if (!accept) continue;
+    if (!accept) {
+      if (coverage >= 0.5 && hit.some(t => !GENERIK.has(t) && covered(t, primary)) && singles.every(t => !GENERIK.has(t) || hit.includes(t)) && (c.kind === 'component' || c.kind === 'connector') && !q.hints.exploded) sebagian.push({ c, cov: coverage });
+      continue;
+    }
     score += phraseHit * 2 + primaryHit * 1.5 + Math.min(c.lex_rank, 1) + variants.filter(v => covered(v, hay)).length;
     if (c.kind === 'connector') score += q.hints.connector ? 4 : -1;
     else if (c.kind === 'component' || c.kind === 'exploded') score += q.hints.connector ? 0 : 2;
@@ -273,23 +281,36 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     scored.push({ c, score, key });
   }
 
+  const usulSebagian = (): ManualFigureRef[] => {
+    const kunci = new Set<string>();
+    return sebagian.sort((a, b) => b.cov - a.cov || a.c.title.localeCompare(b.c.title))
+      .filter(({ c }) => { const k = norm(c.title.replace(/\s*\(\+.*$/, '')); if (kunci.has(k)) return false; kunci.add(k); return true; })
+      .slice(0, MAX_SUGGESTIONS).map(({ c }) => toRef(c));
+  };
   if (!scored.length) {
     if (pnHits.length > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: pnHits.length };
-    return { ...base, reason: 'no_match' };
+    const usul = usulSebagian().filter(f => q.hints.optional || !/optional/i.test(f.title));
+    return { ...base, reason: 'no_match', ...(usul.length ? { suggestions: usul } : {}) };
   }
   scored.sort((a, b) => b.score - a.score || a.c.title.localeCompare(b.c.title));
   const top = scored[0].score;
   const picked: Scored[] = [];
   const more: string[] = [];
+  const sisa: FigureCandidate[] = [];
   for (const s of scored) {
     if (s.score < top - 2.5) break;
     if (picked.some(p => p.key === s.key || p.c.storage_path === s.c.storage_path)) continue;
-    if (picked.length < (q.trigger === 'auto' ? 1 : MAX_FIGURES)) picked.push(s); else more.push(s.c.title);
+    if (picked.length < (q.trigger === 'auto' ? 1 : MAX_FIGURES)) picked.push(s); else { more.push(s.c.title); sisa.push(s.c); }
   }
+  const dipakai = new Set(picked.map(p => p.c.storage_path));
+  const usul = [...sisa.map(toRef), ...usulSebagian()]
+    .filter((f, i, a) => !dipakai.has(f.storagePath) && a.findIndex(x => x.storagePath === f.storagePath) === i && (q.hints.optional || !/optional/i.test(f.title)))
+    .slice(0, MAX_SUGGESTIONS);
   return {
     ...base,
     figures: picked.map(({ c }) => toRef(c)),
     more: more.slice(0, 8),
+    ...(usul.length ? { suggestions: usul } : {}),
   };
 }
 
@@ -333,6 +354,8 @@ async function ambilLembar(model: string, optional: boolean, jenis: 'hidrolik' |
 export async function lookupFigures(model: string, q: FigureQuery, embedding?: number[] | null): Promise<FigureResult> {
   const t0 = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const jenisLembar = q.fallback ?? (q.hints.hydraulic !== q.hints.electrical && !q.hints.connector && q.trigger !== 'pn_auto' ? (q.hints.hydraulic ? 'hidrolik' : 'listrik') : undefined);
+  const lembarPromise = jenisLembar ? ambilLembar(model, q.hints.optional, jenisLembar) : Promise.resolve(null);
   try {
     const rpc = deps().supabase.rpc('match_manual_figures', {
       p_model: model,
@@ -358,12 +381,15 @@ export async function lookupFigures(model: string, q: FigureQuery, embedding?: n
       const unik = per.filter((f, i) => per.findIndex(x => x.storagePath === f.storagePath) === i).slice(0, MAX_FIGURES);
       if (unik.length > out.figures.length) out = { ...out, figures: unik, reason: undefined };
     }
-    if (!out.figures.length && out.reason === 'no_match' && q.fallback) {
-      const lembar = await ambilLembar(model, q.hints.optional, q.fallback);
-      if (lembar) out = { trigger: q.trigger, figures: [toRef(lembar)], more: [], sheetFallback: true };
+    const lembar = await lembarPromise;
+    if (!out.figures.length && out.reason === 'no_match' && q.fallback && lembar) {
+      out = { trigger: q.trigger, figures: [toRef(lembar)], more: [], sheetFallback: true, ...(out.suggestions ? { suggestions: out.suggestions } : {}) };
+    } else if (lembar && !out.figures.some(f => f.storagePath === lembar.storage_path) && (out.figures.length || out.suggestions?.length || q.trigger !== 'auto')) {
+      const usul = [...(out.suggestions ?? []).slice(0, MAX_SUGGESTIONS - 1), toRef(lembar)];
+      out = { ...out, suggestions: usul };
     }
-    console.info('[figures] trigger=%s terms=%s pn=%s kandidat=%d tampil=%d%s%s %dms', q.trigger,
-      JSON.stringify(q.terms.slice(0, 6)), q.partNumbers.join(',') || '-', data?.length ?? 0, out.figures.length,
+    console.info('[figures] trigger=%s terms=%s pn=%s kandidat=%d tampil=%d usul=%d%s%s %dms', q.trigger,
+      JSON.stringify(q.terms.slice(0, 6)), q.partNumbers.join(',') || '-', data?.length ?? 0, out.figures.length, out.suggestions?.length ?? 0,
       out.reason ? ` reason=${out.reason}` : '', out.sheetFallback ? ' lembar-penuh' : '', Date.now() - t0);
     return out;
   } catch (err) {
@@ -380,10 +406,15 @@ export function figurePromptNote(r: FigureResult | null, asked: boolean): string
     const lines = r.figures.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
     const skematik = r.figures.some(f => f.kategori === 'Circuit Diagram');
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI BAWAH JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
-      + (r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan.` : '')
+      + (r.suggestions?.length ? `\nGambar lain sudah ditawarkan sebagai tombol di bawah jawaban: ${r.suggestions.map(x => x.title).join('; ')} — cukup sebut teknisi bisa mengetuknya kalau perlu.` : r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan.` : '')
       + (r.sheetFallback ? '\nKomponen yang ditanya TIDAK punya potongan gambar sendiri — yang terlampir adalah LEMBAR PENUH diagramnya. Katakan itu terus terang dan sebutkan nama/label yang perlu dicari teknisi di lembar itu (dari data manual), tanpa mengarang letak atau label.' : '')
       + `\nBoleh merujuk "lihat gambar di bawah" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.`
       + (skematik ? ' Gambar dari circuit diagram menunjukkan posisi di rangkaian/skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');
+  }
+  if (r.suggestions?.length) {
+    return `\n\n[GAMBAR BELUM DITAMPILKAN, TAPI DITAWARKAN SEBAGAI TOMBOL DI BAWAH JAWABAN: ${r.suggestions.map(f => f.title).join('; ')}]\n`
+      + (asked ? 'Katakan singkat bahwa gambar yang paling mendekati bisa dibuka lewat tombol di bawah jawaban. ' : '')
+      + 'JANGAN bilang gambar tidak tersedia, JANGAN menulis link/URL, dan JANGAN mendeskripsikan isi gambar.';
   }
   if (!asked || r.reason === 'timeout' || r.reason === 'error') return '';
   if (r.reason === 'pn_ambiguous') {

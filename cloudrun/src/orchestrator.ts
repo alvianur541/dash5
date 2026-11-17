@@ -271,7 +271,8 @@ export async function generateResponseStream(
   }, onChunk, pakaiWeb))), ragContent, history);
   const figFinal = figRes ?? (figPromise && !isCasual ? await figPromise : null);
   if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
-  if (figPlan) deps().meta.figureTrigger = `${figPlan.trigger}:${figFinal ? figFinal.figures.length : 'skip'}${figFinal && !figRes ? ':late' : ''}`;
+  if (figFinal?.suggestions?.length) deps().meta.figureSuggestions = figFinal.suggestions;
+  if (figPlan) deps().meta.figureTrigger = `${figPlan.trigger}:${figFinal ? figFinal.figures.length : 'skip'}${figFinal?.suggestions?.length ? `+s${figFinal.suggestions.length}` : ''}${figFinal && !figRes ? ':late' : ''}`;
   const sumberWeb = pakaiWeb && jawaban ? barisSumberWeb(deps().meta.webSources, lang) : '';
   if (sumberWeb) onChunk(`\n\n${sumberWeb}`);
   const fullText = sumberWeb ? `${jawaban.trimEnd()}\n\n${sumberWeb}` : jawaban;

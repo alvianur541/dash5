@@ -63,8 +63,6 @@ module.exports = async function () {
   t(!salah.figures.length, 'mode otomatis tidak memecah kalimat jadi potongan kata (dulu menempel POWER DIG SW)');
   t(planFigureQuery('unit tidak mau swing', [], false, false) === null, 'mode otomatis mati → tidak ada lookup tanpa kata gambar');
 
-  // Kasus tambahan: susulan tanpa kata "gambar" ("circuitnya", "wiringnya", "coba gambarny"),
-  // kata campuran tanpa "ke", sinonim lapangan, embedding fallback, dan fallback chunk RAG.
   for (const ask of ['circuitnya', 'circuitny', 'wiringnya', 'skematiknya', 'coba gambarny', 'gambarny mna']) {
     const q = planFigureQuery(ask, H('ec motor zx200 error'));
     const r = q && selectFigures(q, recallTerms(figureSearchTerms(q)));
@@ -131,5 +129,15 @@ module.exports = async function () {
   t(Array.isArray(dRag.meta.figures) && /STEPPING MOTOR/.test(dRag.meta.figures[0].title),
     'fault code + "gambarnya" fallback ke komponen/PN dari chunk RAG', JSON.stringify(dRag.meta.figures?.map(f => f.title) ?? dRag.meta.figureTrigger));
 
+  t(planFigureQuery('cek harga pin bucket', [], false, true) === null, 'pertanyaan harga tidak memicu gambar/chip (dulu chip Silinder Bucket)');
+  t(planFigureQuery('berat swing motor berapa', [], false, true) === null, 'pertanyaan berat/kapasitas tidak memicu gambar otomatis');
+  const travel = await lookup(planFigureQuery('travel kiri lambat', [], false, true));
+  t(!travel.figures.length && travel.suggestions?.some(f => /Motor Travel — Hidrolik Standard/.test(f.title)) && !travel.suggestions.some(f => /Optional/.test(f.title)),
+    'cocok sebagian → jadi chip (Motor Travel Standard), varian Optional tidak ikut', JSON.stringify(travel.suggestions?.map(f => f.title)));
+  t(/TOMBOL/.test(figurePromptNote(travel, false)) && !/TIDAK TERSEDIA/.test(figurePromptNote(travel, true)), 'AI diberi tahu ada tombol gambar, tidak bilang gambar tidak tersedia');
+  const wiper = await lookup(planFigureQuery('gambar wiring wiper motor', [], false, true));
+  t(/WIPER/.test(wiper.figures[0]?.title ?? '') && wiper.suggestions?.some(f => f.kind === 'sheet' && /Electrical/.test(f.title)) && wiper.suggestions.length <= 3,
+    'gambar langsung + chip diagram kelistrikan lengkap (maks 3 chip)', JSON.stringify(wiper.suggestions?.map(f => f.title)));
+  t(!(wiper.suggestions ?? []).some(s => wiper.figures.some(f => f.storagePath === s.storagePath)), 'chip tidak mengulang gambar yang sudah tampil');
   return done();
 };
