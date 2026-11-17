@@ -57,7 +57,8 @@ const STOP = new Set([
   'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
   'kerja', 'kerjanya', 'bekerja', 'prinsip', 'berfungsi', 'mekanisme', 'mekanismenya', 'alur', 'aliran',
   'terangkan', 'explain', 'works', 'operation', 'operational', 'principle',
-  'urai', 'terurai', 'uraian', 'sparepart', 'spare', 'parts', 'katalog', 'catalog', 'dalaman', 'daleman', 'jeroan',
+  'urai', 'terurai', 'uraian', 'sparepart', 'spare', 'parts', 'katalog', 'catalog', 'dalaman', 'daleman', 'jeroan', 'inner',
+  'harga', 'harganya', 'hargany', 'promo', 'promonya', 'promony', 'biaya', 'ongkos',
 ]);
 const STOP_PREFIX_RE = /^(?:gambar|gbr|gbar|gmbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info|penampang|potongan|konstruksi|struktur|prinsip|operasi|komponen)\w*$/;
 const STOP_UMUM = new Set(['tidak', 'tdk', 'gk', 'mau', 'jalan', 'mati', 'hidup', 'nyala', 'rusak', 'normal', 'lemah', 'lambat', 'kenapa', 'gimana', 'gmn', 'gmna',
@@ -126,7 +127,7 @@ function hintsOf(text: string): Hints {
     letak: /\b(?:letak\w*|lokasi\w*|posisi\w*|dimana|di\s+mana|dmn|dmana|dmna|dimna|mana\s+letak\w*|layout)\b/i.test(text),
     kerja: /\b(?:cara\s+kerja\w*|kerjanya|fungsi\w*|prinsip|operasi\w*|operation|penampang|potongan|konstruksi|struktur|cross\s*section|bagian\s+dalam|isi\s+dalam|mekanisme\w*|alur\s+oli|aliran\s+oli)\b/i.test(text),
     wiring: /\b(?:wiring\w*|kabel\w*|harness|pin\w*|circuit\w*|rangkaian\w*|sirkuit\w*|jalur\w*|skema\w*|schematic\w*|konektor\w*|connector)\b/i.test(text),
-    parts: /\b(?:spare\s*part\w*|sparepart\w*|parts?\s*(?:number|no\b)|nomor\s+part|no\.?\s*part|p\/n|pn|seal\s*kit|kit\s*seal|o-?ring|exploded|urai\w*|katalog|catalog|dalaman|daleman|jeroan|komponen\s+dalam|isi\s+dalam)\b/i.test(text)
+    parts: /\b(?:spare\s*part\w*|sparepart\w*|parts?\s*(?:number|no\b)|nomor\s+part|no\.?\s*part|p\/n|pn|seal\s*kit|kit\s*seal|o-?ring|exploded|urai\w*|katalog|catalog|dalaman|daleman|jeroan|inner\s*(?:part\w*|komponen\w*)?|komponen\s+dalam|isi\s+dalam)\b/i.test(text)
       || figurePartNumbers(text).length > 0,
   };
 }
@@ -383,7 +384,7 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
   if (alt && !more.includes(alt.c.title)) more.unshift(alt.c.title);
   const dipakai = new Set(picked.map(p => p.c.storage_path));
   const labelDipakai = new Set(picked.map(p => labelKey(p.c.title)));
-  const usul = [...sisa.map(toRef), ...usulSebagian()]
+  const usul = [...(alt ? [toRef(alt.c)] : []), ...sisa.map(toRef), ...usulSebagian()]
     .filter((f, i, a) => !dipakai.has(f.storagePath) && !labelDipakai.has(labelKey(f.title)) && a.findIndex(x => labelKey(x.title) === labelKey(f.title)) === i && (q.hints.optional || !/optional/i.test(f.title)))
     .slice(0, MAX_SUGGESTIONS);
   const items = [...new Set(picked.flatMap(({ c }) => itemsOf.get(c.storage_path) ?? []))].slice(0, 6);
@@ -447,7 +448,7 @@ export async function lookupFigures(model: string, q: FigureQuery, embedding?: n
       p_terms: pTerms,
       p_part_numbers: q.partNumbers,
       p_query_embedding: embedding && embedding.length === 3072 ? `[${embedding.join(',')}]` : null,
-      p_limit: 30,
+      p_limit: 45,
     });
     const timeout = new Promise<'timeout'>(r => { timer = setTimeout(() => r('timeout'), FIGURE_TIMEOUT_MS); });
     const res = await Promise.race([Promise.resolve(rpc), timeout]);
@@ -504,7 +505,7 @@ export function figurePromptNote(r: FigureResult | null, asked: boolean): string
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI BAWAH JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
       + (r.items?.length ? `\nBaris Parts Catalog yang cocok (format: item NAMA (PN) ×qty → ganti PN baru; kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
       + legends
-      + (r.suggestions?.length ? `\nGambar lain sudah ditawarkan sebagai tombol di bawah jawaban: ${r.suggestions.map(x => x.title).join('; ')} — cukup sebut teknisi bisa mengetuknya kalau perlu.` : r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan.` : '')
+      + (r.suggestions?.length ? `\nGambar lain sudah ditawarkan sebagai tombol di bawah jawaban: ${r.suggestions.map(x => x.title).join('; ')} — sebut teknisi bisa mengetuknya kalau perlu; JANGAN bilang gambar di daftar tombol itu "belum ketemu".` : r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan; JANGAN bilang gambar itu "belum ketemu".` : '')
       + (r.sheetFallback ? '\nKomponen yang ditanya TIDAK punya potongan gambar sendiri — yang terlampir adalah LEMBAR PENUH diagramnya. Katakan itu terus terang dan sebutkan nama/label yang perlu dicari teknisi di lembar itu (dari data manual), tanpa mengarang letak atau label.' : '')
       + `\nBoleh merujuk "lihat gambar di bawah" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.`
       + (skematik ? ' Gambar dari circuit diagram menunjukkan posisi di rangkaian/skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');

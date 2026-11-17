@@ -233,5 +233,30 @@ module.exports = async function () {
   t(!isMultiAspectQuery('Kit seal arm,,coba kirim part number sm gambarny'),
     '"part number sm gambarny" tidak dianggap multi-aspek RAG');
 
+  // Kasus produksi 17 Nov 20:03–20:34 WIB: "inner part ... dan harganya", chip gambar urai, dan isolasi fungsi dari riwayat harga
+  const qInner = planFigureQuery('Kirim gambar inner part main pump dan harganya', [], true, false);
+  t(!!qInner && qInner.hints.parts === true && qInner.terms.includes('main pump') && !qInner.terms.some(w => /inner|harga/.test(w)),
+    '"Kirim gambar inner part main pump dan harganya" → bersih dari inner/harga + hints.parts', JSON.stringify(qInner?.terms));
+
+  let sawIntentHistoryLen = -1;
+  let sentFlowPrompt = '';
+  const { d: dFlow } = mockDeps([[{ text: 'Flow combiner valve menggabungkan aliran Pump 1 dan Pump 2.', usageMetadata: USAGE }]], {
+    generate: async body => {
+      sawIntentHistoryLen = (body.contents?.[0]?.parts?.[0]?.text ?? '').includes('Cek harga bucket') ? 1 : 0;
+      return { candidates: [{ content: { parts: [{ text: '{"shouldSearch":true,"searchType":"parts","optimizedQuery":"flow combiner valve function"}' }] } }] };
+    },
+    embed: async () => new Array(3072).fill(0.01),
+    rerank: async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.9 })), source: 'google' }),
+    supabase: {
+      rpc: async () => ({ data: [{ id: 8343, similarity: 0.9, content: 'Section: CONTROL VALVE - FLOW COMBINER VALVE\nModel: ZX200-5G\nKategori: OPERATIONAL PRINCIPLE\n\nFlow combiner valve combines oil from Pump 1 and Pump 2.', metadata: { Model: 'ZX200-5G', Kategori: 'OPERATIONAL PRINCIPLE' } }], error: null }),
+      from: () => { const qb = { select: () => qb, or: () => qb, contains: () => qb, ilike: () => qb, eq: () => qb, in: () => qb, not: () => qb, limit: async () => ({ data: [] }), then: r => Promise.resolve({ data: [] }).then(r) }; return qb; },
+    },
+  });
+  const origFlowStream = dFlow.stream;
+  dFlow.stream = async (body, model, onChunk, opts) => { sentFlowPrompt = JSON.stringify(body.contents.at(-1)); return origFlowStream(body, model, onChunk, opts); };
+  await runWithDeps(dFlow, () => generateResponseStream('ZX200-5G', 'Teknisi', H('Cek harga bucket'), 'Carikan fungsi flow combiner', () => {}));
+  t(sawIntentHistoryLen === 0 && /FLOW COMBINER VALVE/.test(sentFlowPrompt),
+    '"Carikan fungsi flow combiner" sesudah "Cek harga bucket" → cari Operational Principle, bukan Parts Catalog', `${sawIntentHistoryLen}`);
+
   return done();
 };

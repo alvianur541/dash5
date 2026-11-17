@@ -248,7 +248,11 @@ export async function generateResponseStream(
       if (fb.figures.length) figRes = fb;
     }
   }
-  const figNote = figurePromptNote(figRes, figPlan?.asked === true);
+  const figNote = figCfg?.enabled
+    ? figurePromptNote(figRes, figPlan?.asked === true)
+    : wantsFigure(trimmed)
+      ? '\n\n[MODE SUARA: lampiran gambar tidak ditampilkan di layar pada mode suara — jelaskan isi atau komponennya secara lisan dan sarankan tanya lewat chat teks bila butuh melihat gambarnya; JANGAN katakan gambarnya "belum tersedia di arsip".]'
+      : '';
   const userText         = ragContent
     ? `${shownQuery || 'Halo'}${followUpNote}${caveat}${kasus}\n\n[${dataLabel}]\n${ragContent}${webHibrida ? `\n\n${HYBRID_DIRECTIVE(model, lemah)}` : ''}`
     : gsTechnical
