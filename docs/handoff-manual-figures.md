@@ -141,6 +141,31 @@ Pilot: **ZX200-5G Circuit Diagram (TTDCD-EN-01)** dengan 161 gambar.
   (isi pompa, 001) = dua grup, keduanya tampil.
 - Total live: **2.114 gambar** (… + 196 Parts Catalog utama).
 
+## Update 17 Nov 2026 22:45: Kapasitas & kecepatan
+
+- Kapasitas (Free plan):
+  - DB 184 MB dari 500 MB. Isinya `documents` 97 MB, `manual_figures` 36 MB (sebagian besar caption/fts di
+    TOAST), `chat_sessions` 15 MB.
+  - Storage 113 MB dari 1 GB (2.114 objek, semuanya gambar manual).
+- RPC dipercepat (migration `manual_figures_rpc_speed` + `manual_figures_rpc_speed_plpgsql`, file
+  `20261117g_manual_figures_rpc_speed.sql`).
+  - Sebelumnya: 460–820 ms per panggilan, karena word_similarity/ts_rank dihitung untuk semua 2.114 baris dan
+    fungsi SQL direncanakan dengan parameter generik.
+  - Sekarang:
+    - Kandidat dipilih lewat index dulu: fts → PN, lalu trigram hanya bila < p_limit.
+    - Fungsi ditulis ulang ke plpgsql dengan `plan_cache_mode = force_custom_plan`.
+    - `SET pg_trgm.word_similarity_threshold` ditolak untuk role migration, jadi memakai bawaan 0,6.
+  - Hasil: **19–110 ms sebagai user login**. Hasil 28 pertanyaan uji identik sebelum dan sesudah (diff kosong).
+- RLS initplan (migration `manual_figures_rls_initplan`, file `20261117h_…`): policy `manual_figures_read` dan
+  `manual_figures_object_read` memakai `(select auth.email())`, jadi tidak dievaluasi per baris.
+- Temuan advisor lain (bukan dari fitur ini, belum disentuh):
+  - auth_rls_initplan di `documents`, `chat_sessions`, `bookmarks`, `message_feedback`, `live_sessions`,
+    `usage_logs`.
+  - `resolve_auth_email` bisa dipanggil anon.
+  - Leaked password protection masih OFF.
+  - Extension `vector`/`pg_trgm` ada di schema public.
+  - Tabel di schema `backup` (±10 MB).
+
 ## Langkah berikutnya (urut)
 
 1. **QA:** buka `review.html` dari `qa-gambar-zx200-5g-circuit.zip` dan cek judul, PN, dan keterbacaan. Gambar

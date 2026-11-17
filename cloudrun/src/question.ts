@@ -20,7 +20,7 @@ export interface ResolvedQuestion {
 }
 const COMPONENT_RE = /travel device|swing device|swing motor|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
 const ATTRIBUTE_RE = /berat|weight|pressure|tekanan|resistance|resistansi|kapasitas|capacity|length|panjang|diameter|torque|torsi|harga|price|part number|\bpn\b/i;
-const KATA_TINDAKAN = new Set(['kirim', 'kirimkan', 'cari', 'carikan', 'cariin', 'part', 'parts', 'number', 'nomor', 'gambar', 'gambarny', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'skema', 'diagram', 'foto', 'fotonya', 'harga', 'minta', 'bantu', 'tunjuk', 'tampilkan', 'lihat', 'liat', 'posisi', 'posisinya', 'posisiny', 'letak', 'letaknya', 'dalaman', 'daleman']);
+const KATA_TINDAKAN = new Set(['kirim', 'kirimkan', 'cari', 'carikan', 'cariin', 'part', 'parts', 'number', 'nomor', 'gambar', 'gambarny', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'skema', 'diagram', 'foto', 'fotonya', 'harga', 'minta', 'bantu', 'tunjuk', 'tampilkan', 'lihat', 'liat', 'posisi', 'posisinya', 'posisiny', 'letak', 'letaknya', 'dalaman', 'daleman', 'pengecekan', 'pngecekan', 'pengecekannya', 'pengecekanny', 'ngecek', 'periksa', 'pemeriksaan']);
 export function resolveQuestion(raw: string, history: Message[], model: string, acceptedOffer: string | null = null): ResolvedQuestion {
   const explicit = COMPONENT_RE.exec(raw)?.[0] ?? null;
   const keluhanBaru = SYMPTOM_RE.test(raw) && !isPartsQuery(raw);
@@ -30,8 +30,8 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
     const p = allPrior[i];
     if (keluhanBaru && isPartsQuery(p)) continue;
     picked.unshift(p);
-    const pShortFollowup = p.trim().split(/\s+/).length <= 4 && !COMPONENT_RE.test(p);
-    if (!pShortFollowup && (COMPONENT_RE.test(p) || kataIsi(p).filter(w => !KATA_TINDAKAN.has(w)).length >= 2)) break;
+    const pShortFollowup = p.trim().split(/\s+/).length <= 4 && !COMPONENT_RE.test(p) && !SYMPTOM_RE.test(p);
+    if (!pShortFollowup && (COMPONENT_RE.test(p) || SYMPTOM_RE.test(p) || kataIsi(p).filter(w => !KATA_TINDAKAN.has(w)).length >= 2)) break;
   }
   const prior = picked;
   const refers = /\b(?:itu|ini|nya|tadi|tersebut|fokus|diputus|dilepas|masih|standarnya|yang|lanjut|jadi|berarti|brarti|terus|trus|nih|bukan|bkn|dll|dsb|list|daftar|lagi|lg|ulang)\b|\b\w+(?:nya|ny)\b/i.test(raw);

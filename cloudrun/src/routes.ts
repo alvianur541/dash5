@@ -418,10 +418,10 @@ export function docKategoriFor(text: string, model: UnitModel): { kategori: stri
   return { kategori, available: modelHasSource(model, kategori) };
 }
 
-const UNIT_FEATURE_RE = /\b(?:kelebihan\w*|keunggulan\w*|unggulan|advantages?|strengths?|selling\s+points?)\b/i;
+const UNIT_FEATURE_RE = /\b(?:kelebihan\w*|keunggulan\w*|unggulan|advantages?|strengths?|selling\s+points?|foto\s*(?:unit\w*|excavator\w*)?|penampakan\s*(?:unit\w*)?|desain\s*(?:unit\w*)?|bentuk\s*(?:unit\w*)?)\b/i;
 export function unitFeatureIntent<T extends { searchType: string; shouldSearch: boolean; optimizedQuery: string }>(text: string, intent: T): T {
   if (intent.shouldSearch || !UNIT_FEATURE_RE.test(text)) return intent;
-  return { ...intent, searchType: 'technical', shouldSearch: true, optimizedQuery: 'machine features advantages performance brochure' };
+  return { ...intent, searchType: 'technical', shouldSearch: true, optimizedQuery: 'ZAXIS-5G excavator features advantages design brochure' };
 }
 
 export async function resolveNaturalLanguageQuery(
@@ -436,11 +436,12 @@ export async function resolveNaturalLanguageQuery(
   }
 
   const resolved = questionFor(trimmed, history, model);
-  // A fresh symptom or technical query without inherited context must not inherit prior parts history.
+  // A fresh symptom or technical query without inherited parts context must not inherit prior parts history.
   const keluhanBaru = isSymptomQuery(resolved.text) && !isPartsQuery(resolved.text);
-  const topikTeknisBaru = resolved.userContext.length === 0 && !isPartsQuery(resolved.text)
-    && (keluhanBaru || /\b(?:fungsi\w*|cara\s+kerja\w*|prinsip|mekanisme|alur|bagaimana|kenapa|mengapa|letak|posisi|lokasi|berat|diameter|panjang|lebar|tinggi|tekanan|pressure|torque|torsi|clearance|kapasitas|capacity|displacement|wiring|skema|schematic|circuit|diagram|rangkaian|prosedur|bongkar|pasang|adjust|stel|ukur)\b/i.test(resolved.text));
-  const intentHistory = topikTeknisBaru ? [] : history;
+  const topikTeknisBaru = (resolved.userContext.length === 0 || resolved.userContext.every(u => isSymptomQuery(u) && !isPartsQuery(u)))
+    && !isPartsQuery(resolved.text)
+    && (keluhanBaru || /\b(?:fungsi\w*|cara\s+kerja\w*|prinsip|mekanisme|alur|bagaimana|kenapa|mengapa|letak|posisi|lokasi|berat|diameter|panjang|lebar|tinggi|tekanan|pressure|torque|torsi|clearance|kapasitas|capacity|displacement|wiring|skema|schematic|circuit|diagram|rangkaian|prosedur|bongkar|pasang|adjust|stel|ukur|pengecekan|pngecekan|pemeriksaan|periksa)\b/i.test(resolved.text));
+  const intentHistory = topikTeknisBaru ? (resolved.userContext.length ? history.slice(-2) : []) : history;
   const rawIntent = await analyzeIntent(resolved.text, intentHistory);
   const coercedIntent = topikTeknisBaru && rawIntent.searchType === 'parts'
     ? { ...rawIntent, searchType: 'technical' as const, shouldSearch: true }

@@ -47,7 +47,7 @@ const RPC_TROUBLESHOOTING = '#troubleshooting';
 const RPC_PHOTO = '#foto';
 const RPC_OPERATOR = '#operator';
 const PROC_RE = /\b(?:bongkar\w*|membongkar|pembongkaran|disassembl\w*|overhaul|rakit|merakit|perakitan|assembl\w*|lepas|melepas\w*|copot\w*|pasang\w*|memasang|pemasangan|removal|remove|install\w*|turunkan|ganti|mengganti|penggantian|replace\w*|langkah|prosedur|procedure|step)\b/i;
-const TEST_RE = /\b(?:tes|test\w*|uji|ukur\w*|mengukur|pengukuran|measure\w*|setting|setel\w*|penyetelan|adjust\w*|kalibrasi|engine\s+learning|relief|set\s+pressure|tekanan\s+(?:pilot|pompa|relief|kerja)|stall|drift|cycle\s+time|kecepatan|speed|bocor\w*|leakage|drainage|drain|service\s+menu|menu\s+service|monitoring)\b/i;
+const TEST_RE = /\b(?:tes|test\w*|uji|ukur\w*|mengukur|pengukuran|measure\w*|setting|setel\w*|penyetelan|adjust\w*|kalibrasi|engine\s+learning|relief|set\s+pressure|tekanan\s+(?:pilot|pompa|relief|kerja)|stall|drift|cycle\s+time|kecepatan|speed|bocor\w*|leakage|drainage|drain|service\s+menu|menu\s+service|monitoring|p?ngecek\w*|periksa\w*|pemeriksaan\w*)\b/i;
 const UPKEEP_RE = /\b(?:perawatan|maintenance|servis\s+berkala|service\s+berkala|ganti\s+oli|oli\s+mesin|level\s+oli|cek\s+oli|grease\w*|gemuk|pelumasan|lumas\w*|interval|kuras\w*|drain\w*|filter\w*|saringan|air\s+cleaner|aki|battery|baterai|radiator|coolant)\b/i;
 const FAULT_RE_Q = /\b(?:fault\s*code|kode\s*(?:error|fault|kesalahan)|error\s*code|dtc)\b|\b(?:1[1-9]|20)\d{3}\b/i;
 
@@ -60,7 +60,7 @@ const VARIANT_WORDS = new Set(['breaker', 'attachment', 'att', 'aux']);
 
 export const FIGURE_INTENT_RE = /\b(?:gambar\w*|g[bm]r|gbar|gmbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|fig\.|pinout|pin\s*out|penampakan|tampilan|bentuk\w*|tunjuk\w*|tampilk\w*|lihatk\w*|letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana|dmna|dimna|dmn|cara\s+kerja\w*|prinsip\s+kerja|mekanisme\w*|alur\s+oli|aliran\s+oli|dalaman|daleman|jeroan|foto\w*|photo\w*|cara\s+(?:bongkar|membongkar|pasang|memasang|lepas|melepas|copot|rakit|merakit|ganti|mengganti|setel|menyetel|ukur|mengukur|tes|cek|overhaul|grease|greasing|menggunakan|mengoperasikan|menghidupkan|menyalakan|mematikan)\w*|prosedur\s+(?:bongkar|pasang|lepas|overhaul|tes|pengukuran|penyetelan)\w*|langkah\s+(?:bongkar|pasang|lepas|overhaul)\w*)\b/i;
 const VISUAL_WORD_RE = /\b(?:gambar\w*|g[bm]r|gbar|gmbr|ilustrasi|skema\w*|skematik\w*|schematic\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|sirkuit\w*|exploded|figure|pinout|foto\w*|photo\w*)\b/i;
-const FOLLOWUP_RE = /^(?:(?:coba|cb|ada|ad|minta|mana|mna|kirim\w*|tunjuk\w*|tampilk\w*|lihat\w*)\s+)*(?:gambar\w*|g[bm]r|gbar|gmbr|skema\w*|skematik\w*|diagram\w*|circuit\w*|wiring\w*|rangkaian\w*|sirkuit\w*|fotonya|bentuknya|posisinya|letaknya)(?:\s+(?:nya|ny|coba|cb|mana|mna|dimana|dong|donk|ya|yg|yang|itu|tsb|tadi|juga|lagi|aja|saja|ada|ad|gak|nggak|ga|\?))*\s*\??$/i;
+const FOLLOWUP_RE = /^(?:(?:coba|cb|ada|ad|minta|mana|mna|kirim\w*|tunjuk\w*|tampilk\w*|lihat\w*)\s+)*(?:gambar\w*|g[bm]r|gbar|gmbr|skema\w*|skematik\w*|diagram\w*|circuit\w*|wiring\w*|rangkaian\w*|sirkuit\w*|fotonya|bentuknya|posisinya|letaknya)(?:\s+(?:nya|ny|coba|cb|mana|mna|dimana|dong|donk|ya|yg|yang|itu|tsb|tadi|juga|lagi|aja|saja|ada|ad|gak|nggak|ga|\?))*[\s.!?]*$/i;
 
 const STOP = new Set([
   'gambar', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'foto', 'fotonya', 'photo', 'ilustrasi', 'skema', 'skemanya', 'skematik', 'schematic', 'diagram', 'diagramnya',
@@ -79,11 +79,12 @@ const STOP = new Set([
   'harga', 'harganya', 'hargany', 'promo', 'promonya', 'promony', 'biaya', 'ongkos',
   'bongkar', 'membongkar', 'pembongkaran', 'bongkarnya', 'disassembly', 'overhaul', 'rakit', 'merakit', 'perakitan', 'assembly',
   'lepas', 'melepas', 'melepaskan', 'copot', 'mencopot', 'pasang', 'memasang', 'pemasangan', 'pasangnya', 'kembali', 'removal', 'remove',
-  'install', 'installation', 'turunkan', 'ganti', 'mengganti', 'penggantian', 'replace', 'langkah', 'langkahnya', 'prosedur', 'prosedurnya',
-  'procedure', 'step', 'steps', 'tes', 'test', 'uji', 'ukur', 'mengukur', 'pengukuran', 'measure', 'measurement', 'setting', 'setel',
+  'install', 'installation', 'turunkan', 'ganti', 'mengganti', 'penggantian', 'replace',
+  'langkah', 'langkahnya', 'prosedur', 'prosedurnya', 'procedure', 'step', 'steps', 'tes', 'test', 'uji', 'ukur', 'mengukur', 'pengukuran', 'measure', 'measurement', 'setting', 'setel',
   'menyetel', 'penyetelan', 'adjust', 'adjustment', 'kalibrasi', 'fault', 'code', 'kode', 'error', 'dtc', 'tombol', 'tombolnya', 'saklar',
+  'pengecekan', 'pngecekan', 'pengecekannya', 'pengecekanny', 'ngecek', 'pemeriksaan', 'periksa', 'periksanya', 'pengetesan', 'pengujian', 'keunggulan', 'kelebihan',
 ]);
-const STOP_PREFIX_RE = /^(?:gambar|gbr|gbar|gmbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info|penampang|potongan|konstruksi|struktur|prinsip|operasi|komponen)\w*$/;
+const STOP_PREFIX_RE = /^(?:gambar|gbr|gbar|gmbr|skema|diagram|foto|letak|posisi|lokasi|bentuk|tampil|tunjuk|kirim|lihat|liat|circuit|wiring|rangkaian|sirkuit|jalur|detail|data|info|penampang|potongan|konstruksi|struktur|prinsip|operasi|komponen|p?ngecek|pemeriksa)\w*$/;
 const STOP_UMUM = new Set(['tidak', 'tdk', 'gk', 'mau', 'jalan', 'mati', 'hidup', 'nyala', 'rusak', 'normal', 'lemah', 'lambat', 'kenapa', 'gimana', 'gmn', 'gmna',
   'fungsi', 'fungsinya', 'kerja', 'standar', 'standart', 'nilai', 'ukur', 'ukuran', 'ganti', 'kondisi', 'saat', 'waktu', 'ketika', 'belum', 'masih', 'error',
   'trouble', 'problem', 'masalah', 'keluhan', 'bermasalah', 'sering', 'kadang', 'tiba', 'tolong', 'bantu', 'jelaskan', 'jelasin', 'dari', 'sampai', 'hingga',
@@ -114,7 +115,7 @@ const STOP_EXTRA = new Set([
   'coba', 'cb', 'kasih', 'kasi', 'ksh', 'cari', 'carikan', 'cariin', 'dong', 'donk', 'deh', 'sih', 'nih', 'tuh', 'si', 'kok',
   'ga', 'gak', 'nggak', 'ngga', 'udah', 'udh', 'sudah', 'sdh', 'ad', 'sm', 'ama', 'sma', 'trs', 'trus', 'lalu', 'aj', 'ajah',
   'jg', 'jga', 'kya', 'kyk', 'kayak', 'spt', 'sprti', 'gtu', 'gitu', 'bkn', 'msh', 'blm', 'yg', 'dgn', 'utk', 'krn', 'karena', 'soalnya',
-  'mna', 'mn', 'dmn', 'dmana', 'dmna', 'dimna', 'mane', 'brpa', 'apaan', 'nya', 'ny', 'dlm', 'dalam', 'pd', 'luar', 'kabin',
+  'mna', 'mn', 'dmn', 'dmana', 'dmna', 'dimna', 'mane', 'brpa', 'apaan', 'nya', 'ny', 'dlm', 'dalam', 'pd', 'luar', 'kabin', 'ynit',
 ]);
 const KONEKTOR_TYPO_RE = /^(?:komentor|konektro|konektr|konektornya|conector|konector|kontektor|konetor|konnektor)$/;
 const isStop = (w: string): boolean => STOP.has(w) || STOP_EXTRA.has(w) || STOP_UMUM.has(w) || STOP_PREFIX_RE.test(w) || KONEKTOR_TYPO_RE.test(w);
@@ -158,7 +159,7 @@ function hintsOf(text: string): Hints {
       : /\b(?:lepas|melepas\w*|copot\w*|removal|remove|turunkan|pasang\w*|memasang|pemasangan|install\w*)\b/i.test(text) ? 'Removal and Installation' : '',
     test: TEST_RE.test(text),
     fault: FAULT_RE_Q.test(text),
-    photo: /\b(?:foto\w*|photo\w*|penampakan\w*|wujud\w*|seperti\s+apa|kayak\s+apa|kaya\s+apa|tampak\s+(?:depan|samping|belakang|atas))\b/i.test(text),
+    photo: /\b(?:foto\w*|photo\w*|penampakan\w*|wujud\w*|seperti\s+apa|kayak\s+apa|kaya\s+apa|tampak\s+(?:depan|samping|belakang|atas)|desain\w*|design|keunggulan\w*|kelebihan\w*)\b/i.test(text),
     spec: /\b(?:spesifikasi|spek|spec\w*|dimensi\w*|ukuran\s+unit|working\s+range|jangkauan\w*|kedalaman\s+gali|kapasitas\s+angkat|lifting\s+capacit\w*|berat\s+operasi|operating\s+weight|ground\s+pressure|perlengkapan\s+standar)\b/i.test(text),
     upkeep: UPKEEP_RE.test(text) && !/\b(?:letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana|where|wiring\w*|skema\w*|schematic\w*|circuit\w*|rangkaian\w*|sirkuit\w*|konektor\w*|connector)\b/i.test(text),
     operate: /\b(?:cara\s+(?:pakai|menggunakan|mengoperasikan|operasi\w*|menghidupkan|menyalakan|mematikan|mengatur|atur)|tombol\w*|switch|saklar|layar|menu|mode\s+kerja|work\s+mode|setting\s+monitor|jam\s+kerja|hour\s+meter|towing|derek|trailer)\b/i.test(text),
@@ -202,7 +203,7 @@ export function figurePartNumbers(text: string): string[] {
   return out.slice(0, 6);
 }
 
-const FOLLOWUP_BARE_RE = /^(?:(?:cek|coba|cb|cari)\s*(?:lagi|lg|ulang)|ulang\w*)\s*\??$/i;
+const FOLLOWUP_BARE_RE = /^(?:(?:cek|coba|cb|cari)\s*(?:lagi|lg|ulang)|ulang\w*)[\s.!?]*$/i;
 
 export function planFigureQuery(asli: string, history: Message[], autoOnPn = false, auto = false): FigureQuery | null {
   const text = aliasKan(asli);
@@ -212,7 +213,7 @@ export function planFigureQuery(asli: string, history: Message[], autoOnPn = fal
   const groups = kelompok(text);
   const lastUser = [...history].reverse().find(m => m.role === 'user')?.content ?? '';
   const redoAfterVisual = FOLLOWUP_BARE_RE.test(text.trim()) && (wantsFigure(aliasKan(lastUser)) || FOLLOWUP_RE.test(aliasKan(lastUser).trim()));
-  if (FOLLOWUP_RE.test(text.trim()) || redoAfterVisual || (wantsFigure(text) && terms.length === 0 && pns.length === 0)) {
+  if (FOLLOWUP_RE.test(text.trim()) || redoAfterVisual || (wantsFigure(text) && terms.length === 0 && pns.length === 0 && !hints.photo && !hints.spec && !hints.sheet)) {
     const prev = [...history].reverse().filter(m => m.role === 'user')
       .map(m => m.content)
       .filter(p => !FOLLOWUP_RE.test(aliasKan(p).trim()) && !FOLLOWUP_BARE_RE.test(aliasKan(p).trim()))
@@ -223,7 +224,7 @@ export function planFigureQuery(asli: string, history: Message[], autoOnPn = fal
       const pn = figurePartNumbers(p);
       if (t.length || pn.length) {
         const h = hintsOf(aliasKan(p));
-        const qUser: FigureQuery = { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet }, asked: true, fallback: lembarCadangan(h, true, p), groups: kelompok(aliasKan(p)) };
+        const qUser: FigureQuery = { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet, test: h.test || hints.test, procedure: h.procedure || hints.procedure, procType: h.procType || hints.procType, exploded: h.exploded || hints.exploded, photo: h.photo || hints.photo }, asked: true, fallback: lembarCadangan(h, true, p), groups: kelompok(aliasKan(p)) };
         if (pn.length || t.some(w => !w.includes(' ') && !GENERIK.has(w))) return qUser;
         bestUser ??= qUser;
       }
@@ -234,7 +235,7 @@ export function planFigureQuery(asli: string, history: Message[], autoOnPn = fal
       const t = figureTerms(lastAsst).filter(w => !w.split(' ').every(x => GENERIK.has(x) || GENERIK.has(x.replace(/nya$|ny$/i, '')))).slice(0, 6);
       if (pn.length || (!bestUser && t.length)) {
         const h = hintsOf(aliasKan(lastAsst));
-        return { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet }, asked: true, fallback: lembarCadangan(h, true, lastAsst) };
+        return { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet, test: h.test || hints.test, procedure: h.procedure || hints.procedure, procType: h.procType || hints.procType, exploded: h.exploded || hints.exploded, photo: h.photo || hints.photo }, asked: true, fallback: lembarCadangan(h, true, lastAsst) };
       }
     }
     if (bestUser) return bestUser;
@@ -378,7 +379,7 @@ export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureR
     else if (c.kind === 'exploded') score += (partsCtx || itemsOf.has(c.storage_path)) ? 4 : -4;
     else if (c.kind === 'sheet') score += q.hints.sheet ? 5 : -3;
     else if (c.kind === 'tile') score += q.hints.sheet ? 1 : -2;
-    else if (c.kind === 'photo') score += q.hints.photo ? 5 : 0;
+    else if (c.kind === 'photo') score += q.hints.photo ? 5 + (q.terms.includes('brosur') && /tampak samping|sampul brosur|pembuka brosur/i.test(c.title) ? 1.5 : 0) : 0;
     if (isOp) {
       if (q.hints.connector || q.hints.wiring) score -= 4;
       if (q.hints.letak && !q.hints.connector) score += isLayout ? 3 : -1;

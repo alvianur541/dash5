@@ -269,5 +269,45 @@ module.exports = async function () {
   }, true);
   t(/Legenda resmi gambar.*ST 1460/.test(noteWs), 'figurePromptNote menyertakan legenda gambar Workshop/Troubleshooting');
 
+  // Regresi audit 22:00 WIB: foto unit, desain unit, "Cari lagi.", & "Ada gambar cara pngecekanny" setelah keluhan baru
+  const qFoto = planFigureQuery('Foto unitny', [{ role: 'user', content: 'Coba kirim keunggulan desain unitnya', timestamp: 1 }]);
+  t(!!qFoto && qFoto.trigger === 'explicit' && qFoto.terms.includes('brosur') && qFoto.hints.photo === true,
+    '"Foto unitny" sesudah "keunggulan desain" → langsung cari foto brosur unit', JSON.stringify(qFoto));
+  const qDesain = planFigureQuery('Klo untuk desain unitny kirim gambarny', H('Coba kirim jangkauan unitnya'));
+  t(!!qDesain && qDesain.terms.includes('desain') && qDesain.hints.photo === true,
+    '"Klo untuk desain unitny kirim gambarny" → cari gambar/foto desain brosur', JSON.stringify(qDesain));
+  const qCariLagi = planFigureQuery('Cari lagi.', H('Cek detail gambar travel device.'));
+  t(!!qCariLagi && qCariLagi.trigger === 'followup' && qCariLagi.terms.includes('travel'),
+    '"Cari lagi." bertitik sesudah tanya gambar tetap dianggap ulangi gambar', JSON.stringify(qCariLagi));
+
+  const histSwing = [
+    { role: 'user', content: 'Cek part number kit seal center joint', timestamp: 1 },
+    { role: 'assistant', content: 'Kit seal center joint YB00003778.', timestamp: 2 },
+    { role: 'user', content: 'Gambar sama harganya', timestamp: 3 },
+    { role: 'assistant', content: 'Gambar urai JOINT;CENTER terlampir.', timestamp: 4 },
+    { role: 'user', content: 'Ynit tidak mau swing', timestamp: 5 },
+    { role: 'assistant', content: 'Cek sesuai Troubleshooting S-1.', timestamp: 6 },
+  ];
+  const qCekSwing = planFigureQuery('Ada gambar cara pngecekanny', histSwing);
+  t(!!qCekSwing && qCekSwing.trigger === 'followup' && qCekSwing.terms.includes('swing') && !qCekSwing.terms.includes('pngecekan') && qCekSwing.hints.test === true && !qCekSwing.terms.includes('center'),
+    '"Ada gambar cara pngecekanny" setelah "Ynit tidak mau swing" → cek swing (#troubleshooting), bukan center joint', JSON.stringify(qCekSwing));
+
+  let sawSwingLeak = false;
+  const { d: dSwing } = mockDeps([[{ text: 'Langkah pengecekan swing S-1.', usageMetadata: USAGE }]], {
+    generate: async body => {
+      const txt = (body.contents?.[0]?.parts?.[0]?.text ?? '');
+      if (txt.includes('center joint')) sawSwingLeak = true;
+      return { candidates: [{ content: { parts: [{ text: '{"shouldSearch":true,"searchType":"technical","optimizedQuery":"swing troubleshooting check procedure"}' }] } }] };
+    },
+    embed: async () => new Array(3072).fill(0.01),
+    rerank: async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.9 })), source: 'google' }),
+    supabase: {
+      rpc: async () => ({ data: [{ id: 9001, similarity: 0.9, content: 'Section: TROUBLESHOOTING S-1 - Swing is slow or unmoving\nModel: ZX200-5G\nKategori: TROUBLESHOOTING\n\nLangkah 1 cek MPDr.', metadata: { Model: 'ZX200-5G', Kategori: 'TROUBLESHOOTING' } }], error: null }),
+      from: () => { const qb = { select: () => qb, or: () => qb, contains: () => qb, ilike: () => qb, eq: () => qb, in: () => qb, not: () => qb, limit: async () => ({ data: [] }), then: r => Promise.resolve({ data: [] }).then(r) }; return qb; },
+    },
+  });
+  await runWithDeps(dSwing, () => generateResponseStream('ZX200-5G', 'Teknisi', histSwing, 'Ada gambar cara pngecekanny', () => {}));
+  t(!sawSwingLeak, '"Ada gambar cara pngecekanny" tidak mewarisi "center joint" dari turn awal');
+
   return done();
 };

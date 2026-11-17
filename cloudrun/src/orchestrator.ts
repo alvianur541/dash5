@@ -237,7 +237,7 @@ export async function generateResponseStream(
   if (rerankDegraded) console.warn('[rerank] gagal — jawaban ditandai degraded ke teknisi');
   const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]` : trimmed;
   const kasus = dataLabel === RAG_LABEL.manual && (diagnostic || adalahLaporan(trimmed)) ? blokKasus(history, trimmed) : '';
-  let figRes = figPromise && !isCasual
+  let figRes = figPromise && (!isCasual || figPlan?.hints.photo)
     ? await Promise.race([figPromise, new Promise<null>(r => setTimeout(() => r(null), FIGURE_GRACE_MS))])
     : null;
   const figAsked = figPlan?.asked === true || (!!figCfg?.enabled && wantsFigure(trimmed));
@@ -273,7 +273,7 @@ export async function generateResponseStream(
     }),
     generationConfig:  { maxOutputTokens, temperature: 0.3, thinkingConfig: { thinkingLevel } },
   }, onChunk, pakaiWeb))), ragContent, history);
-  const figFinal = figRes ?? (figPromise && !isCasual ? await figPromise : null);
+  const figFinal = figRes ?? (figPromise && (!isCasual || figPlan?.hints.photo) ? await figPromise : null);
   if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
   if (figFinal?.suggestions?.length) deps().meta.figureSuggestions = figFinal.suggestions;
   if (figPlan) deps().meta.figureTrigger = `${figPlan.trigger}:${figFinal ? figFinal.figures.length : 'skip'}${figFinal?.suggestions?.length ? `+s${figFinal.suggestions.length}` : ''}${figFinal && !figRes ? ':late' : ''}`;

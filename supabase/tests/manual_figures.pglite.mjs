@@ -16,7 +16,9 @@ const migration = readFileSync(path.join(here, '..', 'migrations', '20261117_man
   + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117c_manual_figures_legend_full.sql'), 'utf8')
   + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117d_manual_figures_priority.sql'), 'utf8')
   + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117e_manual_figures_photo.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117f_manual_figures_brochure_prio.sql'), 'utf8');
+  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117f_manual_figures_brochure_prio.sql'), 'utf8')
+  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117g_manual_figures_rpc_speed.sql'), 'utf8')
+  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117h_manual_figures_rls_initplan.sql'), 'utf8');
 const manifest = process.argv.slice(2).flatMap(f => JSON.parse(readFileSync(f, 'utf8')));
 
 const db = new PGlite({ extensions: { vector, pg_trgm } });
