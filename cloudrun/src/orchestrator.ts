@@ -13,6 +13,7 @@ import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, nam
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate } from './templates';
+import { planFigureQuery, lookupFigures, figurePromptNote, FIGURE_GRACE_MS } from './figures';
 import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, REDO_RE, type RagRouteResult } from './routes';
 
 const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya sebagian cocok dengan pertanyaan. Jawab dari bagian yang relevan saja; kalau inti pertanyaan (angka/nilai/prosedur yang ditanya) TIDAK ada di data, katakan terus terang di kalimat PERTAMA bahwa bagian itu belum ketemu di data ini (jangan simpulkan manualnya tidak memuat), jangan menjawab hal lain seolah itu jawabannya. Jangan ngarang detail.]`;
@@ -20,7 +21,7 @@ const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya seba
 const TABEL_HARGA_RE = /^\s*\|[^\n]*\b(?:Rp|IDR)\.?\s*\d/m;
 const ADA_HARGA_WEB_RE = /\[HARGA HEXINDOPARTS\.COM[^\]\n]*\]\n\s+Part Number/;
 
-const LEAK_RE =/^\s*\[(?:DATA MANUAL TERSEDIA|DATA PARTS CATALOG TERSEDIA|CONFIDENCE:[^\]]*|KODE TIDAK DITEMUKAN|ENGINE MANUAL|SUMBER EKSTERNAL[^\]]*|PETUNJUK KIT|ASPEK[^\]]*|SIMTOM[^\]]*|CATATAN KASUS[^\]]*|Fault Code:[^\]]*)\]\s*\n?/gim;
+const LEAK_RE =/^\s*\[(?:GAMBAR MANUAL TERLAMPIR[^\]]*|GAMBAR TIDAK[^\]]*|DATA MANUAL TERSEDIA|DATA PARTS CATALOG TERSEDIA|CONFIDENCE:[^\]]*|KODE TIDAK DITEMUKAN|ENGINE MANUAL|SUMBER EKSTERNAL[^\]]*|PETUNJUK KIT|ASPEK[^\]]*|SIMTOM[^\]]*|CATATAN KASUS[^\]]*|Fault Code:[^\]]*)\]\s*\n?/gim;
 const LEAK_META_RE = /^\s*(?:Document|Section|Model|Kategori):\s.*\n?/gim;
 
 const LATEX_SYMBOL: Record<string, string> = {
@@ -43,7 +44,7 @@ export function rapikanFormat(text: string): string {
 
 export function scrubLeaks(text: string): string {
   text = text.replace(/\$\s*\\([A-Za-z]+)\s*\$/g, (m, k: string) => LATEX_SYMBOL[k] ?? m);
-  if (!/\[(?:DATA|CONFIDENCE|KODE TIDAK|ENGINE MANUAL|SUMBER EKS|PETUNJUK|ASPEK|SIMTOM|CATATAN KASUS|Fault Code:)/.test(text)) return text;
+  if (!/\[(?:GAMBAR|DATA|CONFIDENCE|KODE TIDAK|ENGINE MANUAL|SUMBER EKS|PETUNJUK|ASPEK|SIMTOM|CATATAN KASUS|Fault Code:)/.test(text)) return text;
   const before = text.length;
   let out = text.replace(LEAK_RE, '');
   const head = out.slice(0, 400);
@@ -172,6 +173,10 @@ export async function generateResponseStream(
     return streamCanned(foreignModelTemplate(foreignModel, model, lang), onChunk);
   }
 
+  const figCfg = deps().figures;
+  const figPlan = figCfg?.enabled ? planFigureQuery(trimmed, history, figCfg.autoOnPn === true) : null;
+  const figPromise = figPlan ? stage('figures', () => lookupFigures(model, figPlan)) : null;
+
   const { isFaultCode, faultQuery } = detectFaultCodeInQuery(q);
 
   const hasServiceInterval = !isFaultCode && SERVICE_INTERVAL_RE.test(q);
@@ -227,6 +232,10 @@ export async function generateResponseStream(
   if (rerankDegraded) console.warn('[rerank] gagal — jawaban ditandai degraded ke teknisi');
   const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]` : trimmed;
   const kasus = dataLabel === RAG_LABEL.manual && (diagnostic || adalahLaporan(trimmed)) ? blokKasus(history, trimmed) : '';
+  const figRes = figPromise && !isCasual
+    ? await Promise.race([figPromise, new Promise<null>(r => setTimeout(() => r(null), FIGURE_GRACE_MS))])
+    : null;
+  const figNote = figurePromptNote(figRes, figPlan?.asked === true);
   const userText         = ragContent
     ? `${shownQuery || 'Halo'}${followUpNote}${caveat}${kasus}\n\n[${dataLabel}]\n${ragContent}${webHibrida ? `\n\n${HYBRID_DIRECTIVE(model, lemah)}` : ''}`
     : gsTechnical
@@ -234,7 +243,8 @@ export async function generateResponseStream(
       : (shownQuery || 'Halo');
 
   const bahasa = langDirective(lang);
-  contents.push({ role: 'user', parts: [{ text: `${userTag(userName, history)}\n${userText}${bahasa ? `\n\n${bahasa}` : ''}` }] });
+  const userTextFig = figNote ? `${userText}${figNote}` : userText;
+  contents.push({ role: 'user', parts: [{ text: `${userTag(userName, history)}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
   const jawaban = await lengkapiHargaAman(rapikanFormat(scrubLeaks(await callProxyStream({
     contents,
@@ -246,6 +256,9 @@ export async function generateResponseStream(
     }),
     generationConfig:  { maxOutputTokens, temperature: 0.3, thinkingConfig: { thinkingLevel } },
   }, onChunk, pakaiWeb))), ragContent, history);
+  const figFinal = figRes ?? (figPromise && !isCasual ? await figPromise : null);
+  if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
+  if (figPlan) deps().meta.figureTrigger = `${figPlan.trigger}:${figFinal ? figFinal.figures.length : 'skip'}${figFinal && !figRes ? ':late' : ''}`;
   const sumberWeb = pakaiWeb && jawaban ? barisSumberWeb(deps().meta.webSources, lang) : '';
   if (sumberWeb) onChunk(`\n\n${sumberWeb}`);
   const fullText = sumberWeb ? `${jawaban.trimEnd()}\n\n${sumberWeb}` : jawaban;

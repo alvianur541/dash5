@@ -1,4 +1,4 @@
-import { UnitModel, Message, SessionMeta, ChatSession } from '../types';
+import { UnitModel, Message, SessionMeta, ChatSession, ManualFigureRef } from '../types';
 
 const MAX_SESSIONS = 25;
 
@@ -100,6 +100,7 @@ export interface PocketItem {
   answer: string;
   savedAt: number;
   synced?: boolean;
+  figures?: ManualFigureRef[];
 }
 
 const MAX_POCKET_ITEMS = 30;

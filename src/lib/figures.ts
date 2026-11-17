@@ -1,0 +1,134 @@
+import type { ManualFigureRef } from '../types';
+import { supabase } from '../services/supabase';
+
+export const FIGURE_BUCKET = 'manual-figures';
+const RECENT_CACHE = 'dash5-figures-v1';
+const POCKET_CACHE = 'dash5-pocket-figures';
+const RECENT_MAX = 60;
+const PATH_RE = /^[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9_.-]+\.webp$/;
+const KINDS = new Set(['sheet', 'component', 'connector', 'tile', 'exploded']);
+const keyOf = (path: string) => `https://figures.dash5.invalid/${path}`;
+
+const objectUrls = new Map<string, string>();
+const inflight = new Map<string, Promise<string>>();
+
+export function isFigurePath(p: unknown): p is string {
+  return typeof p === 'string' && p.length <= 200 && PATH_RE.test(p) && !p.includes('..');
+}
+
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+const int = (v: unknown, lo: number, hi: number) => (Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi ? (v as number) : null);
+
+export function sanitizeFigures(raw: unknown): ManualFigureRef[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ManualFigureRef[] = [];
+  for (const f of raw.slice(0, 4)) {
+    if (!f || typeof f !== 'object') continue;
+    const o = f as Record<string, unknown>;
+    const width = int(o.width, 16, 6000), height = int(o.height, 16, 6000), pageNum = int(o.pageNum, 1, 100000);
+    if (!isFigurePath(o.storagePath) || !str(o.id, 64) || !str(o.title, 200) || !width || !height || !pageNum) continue;
+    const focus = Array.isArray(o.focus)
+      ? o.focus.slice(0, 8).filter((b): b is number[] => Array.isArray(b) && b.length === 4 && b.every(n => typeof n === 'number' && n >= 0 && n <= 1))
+      : [];
+    out.push({
+      id: str(o.id, 64),
+      title: str(o.title, 200),
+      kind: (KINDS.has(o.kind as string) ? o.kind : 'component') as ManualFigureRef['kind'],
+      ...(str(o.figCode, 40) ? { figCode: str(o.figCode, 40) } : {}),
+      docName: str(o.docName, 200),
+      kategori: str(o.kategori, 60),
+      pageNum,
+      storagePath: o.storagePath,
+      ...(Array.isArray(o.partNumbers) ? { partNumbers: o.partNumbers.filter(p => typeof p === 'string').slice(0, 12).map(p => p.slice(0, 24)) } : {}),
+      width,
+      height,
+      ...(focus.length ? { focus } : {}),
+    });
+  }
+  return out;
+}
+
+async function openCache(name: string): Promise<Cache | null> {
+  try { return typeof caches === 'undefined' ? null : await caches.open(name); } catch { return null; }
+}
+
+async function fromCaches(path: string): Promise<Blob | null> {
+  for (const name of [POCKET_CACHE, RECENT_CACHE]) {
+    const c = await openCache(name);
+    const hit = await c?.match(keyOf(path)).catch(() => undefined);
+    if (hit) return hit.blob();
+  }
+  return null;
+}
+
+async function download(path: string): Promise<Blob> {
+  if (!supabase) throw new Error('Supabase belum dikonfigurasi');
+  const { data, error } = await supabase.storage.from(FIGURE_BUCKET).download(path);
+  if (error || !data) throw new Error(error?.message || 'Gambar tidak bisa diunduh');
+  if (data.type && data.type !== 'image/webp' && data.type !== 'application/octet-stream') throw new Error('Format gambar tidak dikenal');
+  return data.type === 'image/webp' ? data : new Blob([data], { type: 'image/webp' });
+}
+
+async function remember(cacheName: string, path: string, blob: Blob): Promise<void> {
+  const c = await openCache(cacheName);
+  if (!c) return;
+  try {
+    await c.put(keyOf(path), new Response(blob, { headers: { 'Content-Type': 'image/webp', 'X-Saved-At': String(Date.now()) } }));
+    if (cacheName === RECENT_CACHE) {
+      const keys = await c.keys();
+      for (const k of keys.slice(0, Math.max(0, keys.length - RECENT_MAX))) await c.delete(k);
+    }
+  } catch {}
+}
+
+export function figureObjectUrl(path: string): Promise<string> {
+  if (!isFigurePath(path)) return Promise.reject(new Error('Path gambar tidak valid'));
+  const known = objectUrls.get(path);
+  if (known) return Promise.resolve(known);
+  const running = inflight.get(path);
+  if (running) return running;
+  const p = (async () => {
+    let blob = await fromCaches(path);
+    if (!blob) {
+      blob = await download(path);
+      void remember(RECENT_CACHE, path, blob);
+    }
+    const url = URL.createObjectURL(blob);
+    objectUrls.set(path, url);
+    return url;
+  })().finally(() => inflight.delete(path));
+  inflight.set(path, p);
+  return p;
+}
+
+export async function pinFiguresOffline(figures: ManualFigureRef[] | undefined): Promise<void> {
+  if (!figures?.length) return;
+  const c = await openCache(POCKET_CACHE);
+  if (!c) return;
+  for (const f of figures) {
+    if (!isFigurePath(f.storagePath)) continue;
+    try {
+      if (await c.match(keyOf(f.storagePath))) continue;
+      const blob = (await fromCaches(f.storagePath)) ?? (await download(f.storagePath));
+      await remember(POCKET_CACHE, f.storagePath, blob);
+    } catch {}
+  }
+}
+
+export async function unpinFigures(figures: ManualFigureRef[] | undefined, stillPinned: Set<string> = new Set()): Promise<void> {
+  if (!figures?.length) return;
+  const c = await openCache(POCKET_CACHE);
+  for (const f of figures) if (!stillPinned.has(f.storagePath)) await c?.delete(keyOf(f.storagePath)).catch(() => false);
+}
+
+export async function clearFigureCaches(): Promise<void> {
+  for (const url of objectUrls.values()) URL.revokeObjectURL(url);
+  objectUrls.clear();
+  try {
+    if (typeof caches !== 'undefined') await Promise.all([caches.delete(RECENT_CACHE), caches.delete(POCKET_CACHE)]);
+  } catch {}
+}
+
+export function figureSourceLabel(f: ManualFigureRef): string {
+  return `${f.kategori || 'Manual'} · Hal. ${f.pageNum}${f.figCode ? ` · ${f.figCode}` : ''}`;
+}

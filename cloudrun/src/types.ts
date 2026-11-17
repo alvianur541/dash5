@@ -10,6 +10,7 @@ export interface Message {
   content: string;
   timestamp: number;
   attachments?: string[];
+  figures?: ManualFigureRef[];
 }
 
 export interface InlineImage { mimeType: string; data: string }
@@ -19,4 +20,19 @@ export interface AgentEvent {
   tool?: string;
   found?: boolean;
   message?: string;
+}
+
+export interface ManualFigureRef {
+  id: string;
+  title: string;
+  kind: 'sheet' | 'component' | 'connector' | 'tile' | 'exploded';
+  figCode?: string;
+  docName: string;
+  kategori: string;
+  pageNum: number;
+  storagePath: string;
+  partNumbers?: string[];
+  width: number;
+  height: number;
+  focus?: number[][];
 }

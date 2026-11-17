@@ -1,7 +1,7 @@
 
 import { createContext, isValidElement, useContext, useEffect, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
 import type { Components } from 'react-markdown';
-import { Message, UnitModel } from '../types';
+import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence } from 'motion/react';
 import { ThumbsUp, ThumbsDown, Check, Search, Sparkles, Loader2, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Camera, MessageCircleMore, BookOpen, Tag, Mic } from 'lucide-react';
 import { useToast } from './Toast';
@@ -13,6 +13,8 @@ import type { AgentEvent } from '../types';
 import { tidyStreamingTail } from '../lib/streamPacer';
 
 const Markdown = lazy(() => import('./Markdown'));
+const FigureStrip = lazy(() => import('./FigureStrip'));
+const FigureLightbox = lazy(() => import('./FigureStrip').then(mod => ({ default: mod.FigureLightbox })));
 
 export function stripLatex(text: string): string {
   const clean = (s: string) =>
@@ -333,7 +335,7 @@ const AgentThinkingIndicator = memo(function AgentThinkingIndicator({
 });
 
 const MessageItem = memo(function MessageItem({
-  message, feedback, onFeedback, isStreaming = false, onSaveTable, inPocket = false, onTogglePocket, resendText, onResend,
+  message, feedback, onFeedback, isStreaming = false, onSaveTable, inPocket = false, onTogglePocket, resendText, onResend, onOpenFigure,
 }: {
   message: Message;
   feedback: 'up' | 'down' | null;
@@ -344,6 +346,7 @@ const MessageItem = memo(function MessageItem({
   onTogglePocket?: (messageId: string) => void;
   resendText?: string;
   onResend?: (text: string) => void;
+  onOpenFigure?: (figure: ManualFigureRef) => void;
 }) {
   const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
   const contentRef = useRef(message.content);
@@ -393,6 +396,12 @@ const MessageItem = memo(function MessageItem({
             </Suspense>
             {isStreaming && <span className="typewriter-cursor" aria-hidden="true" />}
           </div>
+
+          {!isStreaming && !!message.figures?.length && onOpenFigure && (
+            <Suspense fallback={null}>
+              <FigureStrip figures={message.figures} onOpen={onOpenFigure} />
+            </Suspense>
+          )}
 
           {isCut && !isStreaming && onResend && resendText && (
             <button className="resend-btn" onClick={() => onResend(resendText)}>
@@ -490,6 +499,8 @@ export function ChatWindow({
     saveFeedback({ userId: user.uid, messageId: id, rating: next, question, answer, model: selectedModel }).catch(() => {});
   }, []);
   const togglePocket = useCallback((id: string) => latest.current.onTogglePocket?.(id), []);
+  const [openFigure, setOpenFigure] = useState<ManualFigureRef | null>(null);
+  const closeFigure = useCallback(() => setOpenFigure(null), []);
   const resend = useCallback((text: string) => latest.current.onResend?.(text), []);
 
   const handleScroll = useCallback(() => {
@@ -599,6 +610,7 @@ export function ChatWindow({
                 onSaveTable={saveTableImage}
                 inPocket={pocketIds?.has(message.id) ?? false}
                 onTogglePocket={onTogglePocket ? togglePocket : undefined}
+                onOpenFigure={setOpenFigure}
                 resendText={isLast ? prevUser : undefined}
                 onResend={onResend ? resend : undefined}
               />
@@ -627,6 +639,12 @@ export function ChatWindow({
             )}
           </AnimatePresence>
         </div>
+      )}
+
+      {openFigure && (
+        <Suspense fallback={null}>
+          <FigureLightbox figure={openFigure} onClose={closeFigure} />
+        </Suspense>
       )}
 
       <AnimatePresence>

@@ -1,0 +1,279 @@
+import { deps } from './deps';
+import type { Message, ManualFigureRef } from './types';
+
+export type { ManualFigureRef };
+
+
+export interface FigureCandidate {
+  id: string; kind: string; title: string; fig_code: string | null; doc_name: string; kategori: string;
+  page_num: number; storage_path: string; part_numbers: string[]; keywords: string[]; caption: string;
+  width: number; height: number; focus: number[][] | null;
+  pn_hit: boolean; lex_rank: number; trgm_sim: number; cos_sim: number | null;
+}
+
+export type FigureTrigger = 'explicit' | 'followup' | 'pn_auto';
+
+export interface FigureQuery {
+  trigger: FigureTrigger; terms: string[]; partNumbers: string[]; hints: Hints;
+  asked: boolean;
+}
+
+export interface FigureResult {
+  trigger: FigureTrigger;
+  figures: ManualFigureRef[];
+  more: string[];
+  reason?: 'no_match' | 'pn_ambiguous' | 'timeout' | 'error' | 'no_terms';
+  pnAmbiguousCount?: number;
+}
+
+interface Hints { connector: boolean; sheet: boolean; hydraulic: boolean; electrical: boolean; optional: boolean; exploded: boolean }
+
+export const MAX_FIGURES = 2;
+export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 1500;
+export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 250;
+const MIN_COS = 0.62;
+const VARIANT_WORDS = new Set(['breaker', 'attachment', 'att', 'aux']);
+
+export const FIGURE_INTENT_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik|schematic|diagram|wiring|circuit|rangkaian|exploded|figure|fig\.|pinout|pin\s*out|penampakan|tampilan|bentuk\w*|tunjuk\w*|tampilk\w*|lihatk\w*|letak\w*|posisi\w*|lokasi\w*|dimana|di\s+mana)\b/i;
+const VISUAL_WORD_RE = /\b(?:gambar\w*|gbr|ilustrasi|skema\w*|skematik|schematic|diagram|wiring|exploded|figure|pinout)\b/i;
+const FOLLOWUP_RE = /^(?:(?:ada|minta|mana|kirim\w*|tunjuk\w*|tampilk\w*|lihat\w*)\s+)?(?:gambar\w*|gbr|skema\w*|skematik|diagram\w*|fotonya|bentuknya|posisinya|letaknya)(?:\s+(?:nya|ny|dong|donk|ya|yg|yang|itu|tsb|tadi|juga|lagi|aja|saja|ada|gak|nggak|ga|\?))*\s*\??$/i;
+
+const STOP = new Set([
+  'gambar', 'gambarnya', 'gbr', 'foto', 'fotonya', 'ilustrasi', 'skema', 'skemanya', 'skematik', 'schematic', 'diagram', 'diagramnya',
+  'wiring', 'circuit', 'rangkaian', 'rangkaiannya', 'exploded', 'view', 'figure', 'fig', 'penampakan', 'tampilan', 'bentuk', 'bentuknya',
+  'tunjukkan', 'tunjukan', 'tunjukin', 'tampilkan', 'tampilin', 'lihatkan', 'lihat', 'liat', 'letak', 'letaknya', 'posisi', 'posisinya',
+  'lokasi', 'lokasinya', 'dimana', 'di', 'mana', 'ada', 'apa', 'minta', 'kirim', 'kirimkan', 'tolong', 'dong', 'donk', 'ya', 'yg', 'yang',
+  'itu', 'ini', 'nya', 'dari', 'dan', 'atau', 'untuk', 'utk', 'buat', 'pada', 'ke', 'the', 'of', 'for', 'show', 'me', 'please', 'where',
+  'is', 'a', 'an', 'saya', 'aku', 'bisa', 'boleh', 'mau', 'pak', 'bang', 'mas', 'om', 'unit', 'excavator', 'alat', 'tsb', 'tadi', 'juga',
+  'lagi', 'aja', 'saja', 'cara', 'baca', 'manual', 'lengkap', 'keseluruhan', 'full', 'semua', 'seluruh', 'lembar', 'halaman', 'hal',
+  'kelistrikan', 'listrik', 'electrical', 'elektrik', 'hidrolik', 'hydraulic', 'hidraulik', 'standard', 'standar', 'optional', 'opsional',
+  'konektor', 'connector', 'soket', 'socket', 'pin', 'pinout', 'nomor', 'no', 'part', 'number', 'pn', 'p/n', 'komponen', 'component',
+  'berapa', 'brp', 'gimana', 'bagaimana', 'kenapa', 'knp', 'apakah', 'cek', 'check', 'cara', 'how', 'what', 'which',
+]);
+const MODEL_TOKEN_RE = /^(?:zx\d+[\w-]*|zw\d+[\w-]*|\d+g|5g|5a|kcm|60zv|hitachi|mf|usb|u)$/i;
+const PN_TOKEN_RE = /^(?:#?\d{7,10}|[a-z]{1,3}\d{5,12}[a-z0-9]*|\d{4}-\d{4}(?:-\d{2})?)$/i;
+
+const norm = (s: string) => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
+
+export function wantsFigure(text: string): boolean { return FIGURE_INTENT_RE.test(text); }
+
+function hintsOf(text: string): Hints {
+  return {
+    connector: /\b(?:konektor|connector|soket|socket|pinout|pin\s*out|pin\s+\w+|housing)\b/i.test(text),
+    sheet: /\b(?:lengkap|keseluruhan|full|semua|seluruh|lembar|overview)\b/i.test(text),
+    hydraulic: /\b(?:hidrolik|hydraulic|hidraulik|pompa|pump|silinder|cylinder|spool|control\s*valve|motor\s*(?:swing|travel)|pilot\s*valve)\b/i.test(text),
+    electrical: /\b(?:listrik|kelistrikan|electrical|elektrik|wiring|kabel|sekring|fuse|relay|sensor|switch|konektor|connector|harness)\b/i.test(text),
+    optional: /\b(?:optional|opsional|breaker|attachment|att\b|aux)/i.test(text),
+    exploded: /\b(?:exploded|urai\w*|parts?\s*catalog|katalog)\b/i.test(text),
+  };
+}
+
+export function figureTerms(text: string): string[] {
+  const words = text.toLowerCase()
+    .replace(/[“”"'`?!,;:()[\]{}]/g, ' ')
+    .split(/\s+/)
+    .map(w => w.replace(/^[^0-9a-z#]+|[^0-9a-z]+$/g, ''))
+    .filter(Boolean);
+  const keep = words.filter(w => !STOP.has(w) && !MODEL_TOKEN_RE.test(w) && !PN_TOKEN_RE.test(w) && w.length >= 2);
+  const out: string[] = [];
+  for (const w of keep) if (!out.includes(w)) out.push(w);
+  for (let i = 0; i + 1 < keep.length; i++) {
+    const bi = `${keep[i]} ${keep[i + 1]}`;
+    if (!out.includes(bi)) out.push(bi);
+  }
+  const raw = text.replace(/[“”"'`?!,;:()[\]{}]/g, ' ').split(/\s+/).filter(Boolean);
+  for (let i = 1; i < raw.length; i++) {
+    if (/^[A-H]$/.test(raw[i])) {
+      const prev = raw[i - 1].toLowerCase().replace(/[^0-9a-z]+/g, '');
+      if (keep.includes(prev)) out.unshift(`${prev} ${raw[i].toLowerCase()}`);
+    }
+  }
+  return [...new Set(out)].slice(0, 12);
+}
+
+export function figurePartNumbers(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.toUpperCase().matchAll(/#?\b(\d{7,10}|[A-Z]{1,3}\d{5,12}[A-Z0-9]*|\d{4}-\d{4}(?:-\d{2})?)\b/g)) {
+    const pn = m[1].replace(/[^0-9A-Z]/g, '');
+    if (!/^(?:ZX|ZW)\d/.test(pn) && !out.includes(pn)) out.push(pn);
+  }
+  return out.slice(0, 6);
+}
+
+export function planFigureQuery(text: string, history: Message[], autoOnPn = false): FigureQuery | null {
+  const pns = figurePartNumbers(text);
+  const terms = focusTerms(text);
+  const hints = hintsOf(text);
+  if (FOLLOWUP_RE.test(text.trim()) || (wantsFigure(text) && terms.length === 0 && pns.length === 0)) {
+    const prev = [...history].reverse().filter(m => m.role === 'user').slice(0, 2).map(m => m.content);
+    for (const p of prev) {
+      const t = figureTerms(p);
+      const pn = figurePartNumbers(p);
+      if (t.length || pn.length) {
+        const h = hintsOf(p);
+        return { trigger: 'followup', terms: t, partNumbers: pn, hints: { ...h, connector: h.connector || hints.connector, sheet: h.sheet || hints.sheet }, asked: true };
+      }
+    }
+    if (FOLLOWUP_RE.test(text.trim())) return null;
+  }
+  if (wantsFigure(text) || hints.connector) {
+    if (!terms.length && !pns.length) {
+      if (!VISUAL_WORD_RE.test(text) || hints.hydraulic === hints.electrical) return null;
+      return { trigger: 'explicit', terms: [hints.hydraulic ? 'hidrolik' : 'listrik'], partNumbers: [], hints: { ...hints, sheet: true }, asked: true };
+    }
+    return { trigger: 'explicit', terms, partNumbers: pns, hints, asked: VISUAL_WORD_RE.test(text) };
+  }
+  if (autoOnPn && pns.length) return { trigger: 'pn_auto', terms: [], partNumbers: pns, hints, asked: false };
+  return null;
+}
+
+function focusTerms(text: string): string[] {
+  const all = figureTerms(text);
+  if (all.filter(t => !t.includes(' ')).length <= 3) return all;
+  const re = new RegExp(FIGURE_INTENT_RE.source, 'gi');
+  let last: RegExpExecArray | null = null;
+  for (let m = re.exec(text); m; m = re.exec(text)) last = m;
+  const tail = last ? figureTerms(text.slice(last.index + last[0].length)) : [];
+  return tail.length ? tail : all;
+}
+
+function covered(term: string, hay: string): boolean {
+  return hay.includes(norm(term));
+}
+
+interface Scored { c: FigureCandidate; score: number; key: string }
+
+export function selectFigures(q: FigureQuery, cands: FigureCandidate[]): FigureResult {
+  const base: FigureResult = { trigger: q.trigger, figures: [], more: [] };
+  if (!cands.length) return { ...base, reason: 'no_match' };
+
+  const pnHits = cands.filter(c => c.pn_hit);
+  const allSingles = q.terms.filter(t => !t.includes(' '));
+  const singles = allSingles.filter(t => !VARIANT_WORDS.has(t));
+  const variants = allSingles.filter(t => VARIANT_WORDS.has(t));
+  const phrases = q.terms.filter(t => t.includes(' '));
+  const variantPhrases = phrases.map(p => p.match(/^([0-9a-z]+) ([a-h])$/)).filter((m): m is RegExpMatchArray => !!m).map(m => [m[1], m[2]] as const);
+  const scored: Scored[] = [];
+  for (const c of cands) {
+    const primary = norm(c.title.replace(/\s*\(\+.*$/, '').replace(/\s+[—-]\s+Hidrolik.*$/, ''));
+    const hay = norm(`${c.title} ${c.keywords.join(' ')} ${c.fig_code ?? ''}`);
+    const hit = singles.filter(t => covered(t, hay));
+    const coverage = singles.length ? hit.length / singles.length : 0;
+    const phraseHit = phrases.filter(p => covered(p, hay)).length;
+    const primaryHit = singles.filter(t => covered(t, primary)).length;
+    const isHyd = /hidrolik|hydraulic/i.test(c.title);
+    const isOptional = /optional/i.test(c.title);
+    let accept = false;
+    let score = 0;
+    if (c.pn_hit && pnHits.length <= MAX_FIGURES) { accept = true; score += 20; }
+    const phraseHitEarly = phrases.some(p => covered(p, hay));
+    if (singles.length && (coverage === 1 || (singles.length >= 4 && singles.length - hit.length === 1 && phraseHitEarly))) {
+      accept = true; score += coverage * 10;
+    }
+    if (!accept && c.cos_sim != null && c.cos_sim >= MIN_COS && (c.lex_rank > 0 || c.trgm_sim >= 0.6)) { accept = true; score += c.cos_sim * 8; }
+    if (variantPhrases.some(([base, letter]) => {
+      const m = norm(c.title).match(new RegExp(` ${base} ([a-h]) `));
+      return m !== null && m[1] !== letter;
+    })) accept = false;
+    if (q.hints.exploded && c.kind !== 'exploded') accept = false;
+    if (!accept) continue;
+    score += phraseHit * 2 + primaryHit * 1.5 + Math.min(c.lex_rank, 1) + variants.filter(v => covered(v, hay)).length;
+    if (c.kind === 'connector') score += q.hints.connector ? 4 : -1;
+    else if (c.kind === 'component' || c.kind === 'exploded') score += q.hints.connector ? 0 : 2;
+    else if (c.kind === 'sheet') score += q.hints.sheet ? 5 : -3;
+    else if (c.kind === 'tile') score += q.hints.sheet ? 1 : -2;
+    if (q.hints.hydraulic && !q.hints.electrical && !isHyd) score -= 3;
+    if (q.hints.electrical && !q.hints.hydraulic && isHyd) score -= 3;
+    if (isOptional && !q.hints.optional) score -= 1.5;
+    const key = primary.replace(/\s+(standard|optional)\s*$/, '');
+    scored.push({ c, score, key });
+  }
+
+  if (!scored.length) {
+    if (pnHits.length > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: pnHits.length };
+    return { ...base, reason: 'no_match' };
+  }
+  scored.sort((a, b) => b.score - a.score || a.c.title.localeCompare(b.c.title));
+  const top = scored[0].score;
+  const picked: Scored[] = [];
+  const more: string[] = [];
+  for (const s of scored) {
+    if (s.score < top - 2.5) break;
+    if (picked.some(p => p.key === s.key || p.c.storage_path === s.c.storage_path)) continue;
+    if (picked.length < MAX_FIGURES) picked.push(s); else more.push(s.c.title);
+  }
+  return {
+    ...base,
+    figures: picked.map(({ c }) => toRef(c)),
+    more: more.slice(0, 8),
+  };
+}
+
+function toRef(c: FigureCandidate): ManualFigureRef {
+  return {
+    id: c.id,
+    title: c.title,
+    kind: c.kind as ManualFigureRef['kind'],
+    ...(c.fig_code ? { figCode: c.fig_code } : {}),
+    docName: c.doc_name,
+    kategori: c.kategori,
+    pageNum: c.page_num,
+    storagePath: c.storage_path,
+    ...(c.part_numbers?.length ? { partNumbers: c.part_numbers.slice(0, 12) } : {}),
+    width: c.width,
+    height: c.height,
+    ...(Array.isArray(c.focus) && c.focus.length ? { focus: c.focus.slice(0, 8) } : {}),
+  };
+}
+
+export async function lookupFigures(model: string, q: FigureQuery, embedding?: number[] | null): Promise<FigureResult> {
+  const t0 = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const rpc = deps().supabase.rpc('match_manual_figures', {
+      p_model: model,
+      p_terms: q.terms,
+      p_part_numbers: q.partNumbers,
+      p_query_embedding: embedding && embedding.length === 3072 ? `[${embedding.join(',')}]` : null,
+      p_limit: 12,
+    });
+    const timeout = new Promise<'timeout'>(r => { timer = setTimeout(() => r('timeout'), FIGURE_TIMEOUT_MS); });
+    const res = await Promise.race([Promise.resolve(rpc), timeout]);
+    if (res === 'timeout') {
+      console.warn('[figures] timeout %dms', FIGURE_TIMEOUT_MS);
+      return { trigger: q.trigger, figures: [], more: [], reason: 'timeout' };
+    }
+    const { data, error } = res as { data: FigureCandidate[] | null; error: { message?: string } | null };
+    if (error) {
+      console.warn('[figures] rpc error: %s', error.message);
+      return { trigger: q.trigger, figures: [], more: [], reason: 'error' };
+    }
+    const out = selectFigures(q, data ?? []);
+    console.info('[figures] trigger=%s terms=%s pn=%s kandidat=%d tampil=%d%s %dms', q.trigger,
+      JSON.stringify(q.terms.slice(0, 6)), q.partNumbers.join(',') || '-', data?.length ?? 0, out.figures.length,
+      out.reason ? ` reason=${out.reason}` : '', Date.now() - t0);
+    return out;
+  } catch (err) {
+    console.warn('[figures] gagal: %s', (err as Error)?.message);
+    return { trigger: q.trigger, figures: [], more: [], reason: 'error' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function figurePromptNote(r: FigureResult | null, asked: boolean): string {
+  if (!r) return '';
+  if (r.figures.length) {
+    const lines = r.figures.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
+    const skematik = r.figures.some(f => f.kategori === 'Circuit Diagram');
+    return `\n\n[GAMBAR MANUAL TERLAMPIR DI BAWAH JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
+      + (r.more.length ? `\nKandidat lain yang tidak ditampilkan: ${r.more.join('; ')} — tawarkan kalau relevan.` : '')
+      + `\nBoleh merujuk "lihat gambar di bawah" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.`
+      + (skematik ? ' Gambar dari circuit diagram menunjukkan posisi di rangkaian/skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');
+  }
+  if (!asked || r.reason === 'timeout' || r.reason === 'error') return '';
+  if (r.reason === 'pn_ambiguous') {
+    return `\n\n[GAMBAR TIDAK DITAMPILKAN: part number ini muncul di ${r.pnAmbiguousCount} gambar berbeda. Minta teknisi menyebut nama komponen/assembly-nya supaya gambar yang tepat bisa ditampilkan.]`;
+  }
+  return '\n\n[GAMBAR TIDAK TERSEDIA DI INDEKS GAMBAR untuk permintaan ini. Jawab dengan teks saja dan katakan terus terang gambarnya belum tersedia di arsip gambar unit ini. JANGAN mendeskripsikan gambar seolah-olah terlampir.]';
+}

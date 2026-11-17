@@ -25,6 +25,7 @@ async function harness() {
     '../services/supabase': 'export const fetchBookmarksRemote=globalThis.fixture.fetch; export const upsertBookmarkRemote=async()=>true; export const deleteBookmarkRemote=async()=>{};',
     '../services/storage': 'export const loadPocket=globalThis.fixture.load; export const loadPocketTombstones=()=>({}); export const replacePocket=globalThis.fixture.replace; export const markPocketSynced=()=>{}; export const savePocketItem=()=>[]; export const removePocketItem=()=>[]; export const addPocketTombstone=()=>{}; export const clearPocketTombstone=()=>{};',
     '../lib/onForeground': 'export const onForeground=globalThis.fixture.foreground;',
+    '../lib/figures': 'export const pinFiguresOffline=async()=>{}; export const unpinFigures=async()=>{};',
   };
   const result = await build({ entryPoints: [path.join(__dirname, 'usePocket.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', plugins: [{ name: 'fixtures', setup(b) {
     b.onResolve({ filter: /.*/ }, a => a.path in stubs ? { path: a.path, namespace: 'fixture' } : undefined);

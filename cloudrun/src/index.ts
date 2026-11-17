@@ -13,5 +13,5 @@ export { UNIT_MODELS } from './types';
 export { fetchHexParts } from './rag';
 export { FALLBACK_MODELS } from './vertex';
 export type {
-  UnitModel, Message, InlineImage, AgentEvent,
+  UnitModel, Message, InlineImage, AgentEvent, ManualFigureRef,
 } from './types';

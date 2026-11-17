@@ -1,4 +1,5 @@
-import { UnitModel, Message, AgentEvent } from '../types';
+import { UnitModel, Message, AgentEvent, ManualFigureRef } from '../types';
+import { sanitizeFigures } from '../lib/figures';
 import { getAuthToken } from './supabase';
 
 const ASK_IDLE_TIMEOUT_MS = 130_000;
@@ -48,6 +49,7 @@ interface AskOptions {
 
 interface AIResponse {
   text: string;
+  figures?: ManualFigureRef[];
 }
 
 async function ask(
@@ -65,6 +67,7 @@ async function ask(
   const abortReason = () => (cancel?.aborted ? new DOMException('Dibatalkan', 'AbortError') : new Error('SERVER_DIAM'));
 
   let text = '';
+  let figures: ManualFigureRef[] = [];
   let completed = false;
   let receivedFinal = false;
   let serverError: string | null = null;
@@ -121,6 +124,9 @@ async function ask(
           case 'agent_event':
             if (frame.event && onAgentEvent) onAgentEvent(frame.event as AgentEvent);
             break;
+          case 'figures':
+            figures = sanitizeFigures(frame.figures);
+            break;
           case 'meta':
             if (typeof frame.full === 'string' && frame.full.trim()) {
               text = frame.full;
@@ -144,7 +150,7 @@ async function ask(
   if (serverError) throw new Error(serverError);
   if (ctrl.signal.aborted) throw abortReason();
   if (!completed || !receivedFinal || !text.trim()) throw new Error('Stream terputus sebelum jawaban selesai.');
-  return { text };
+  return figures.length ? { text, figures } : { text };
 }
 
 export async function generateResponseStream(

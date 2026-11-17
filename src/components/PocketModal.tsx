@@ -1,11 +1,14 @@
 
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { m, AnimatePresence } from 'motion/react';
 import { X, Trash2 } from 'lucide-react';
 import { PocketItem } from '../services/storage';
+import type { ManualFigureRef } from '../types';
 import { stripLatex, MD_COMPONENTS } from './ChatWindow';
 
 const Markdown = lazy(() => import('./Markdown'));
+const FigureStrip = lazy(() => import('./FigureStrip'));
+const FigureLightbox = lazy(() => import('./FigureStrip').then(mod => ({ default: mod.FigureLightbox })));
 
 function formatSavedAt(ts: number): string {
   return new Date(ts).toLocaleString('id-ID', {
@@ -18,12 +21,14 @@ export function PocketModal({ item, onClose, onDelete }: {
   onClose: () => void;
   onDelete: (id: string) => void;
 }) {
+  const [openFigure, setOpenFigure] = useState<ManualFigureRef | null>(null);
+  useEffect(() => { setOpenFigure(null); }, [item]);
   useEffect(() => {
-    if (!item) return;
+    if (!item || openFigure) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [item, onClose]);
+  }, [item, onClose, openFigure]);
 
   return (
     <AnimatePresence>
@@ -63,8 +68,18 @@ export function PocketModal({ item, onClose, onDelete }: {
                   <Markdown components={MD_COMPONENTS}>{stripLatex(item.answer)}</Markdown>
                 </Suspense>
               </div>
+              {!!item.figures?.length && (
+                <Suspense fallback={null}>
+                  <FigureStrip figures={item.figures} onOpen={setOpenFigure} />
+                </Suspense>
+              )}
             </div>
           </div>
+          {openFigure && (
+            <Suspense fallback={null}>
+              <FigureLightbox figure={openFigure} onClose={() => setOpenFigure(null)} />
+            </Suspense>
+          )}
         </m.div>
       )}
     </AnimatePresence>

@@ -1,0 +1,135 @@
+const fs = require('fs');
+const path = require('path');
+const { FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, planFigureQuery, selectFigures, figureTerms, figurePartNumbers, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
+
+const ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200.json'), 'utf8'));
+const n = s => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
+
+function recall(q, rows = ROWS) {
+  const pns = q.partNumbers.map(p => p.replace(/[^0-9A-Z]/gi, '').toUpperCase());
+  return rows.map(r => {
+    const hay = n(`${r.title} ${r.keywords.join(' ')}`);
+    const hits = q.terms.filter(t => hay.includes(n(t))).length;
+    const pn_hit = pns.length > 0 && r.part_numbers.some(p => pns.includes(p));
+    return { ...r, caption: '', pn_hit, lex_rank: hits * 0.1, trgm_sim: hits ? 0.7 : 0, cos_sim: null };
+  }).filter(r => r.pn_hit || r.lex_rank > 0).sort((a, b) => (b.pn_hit - a.pn_hit) || (b.lex_rank - a.lex_rank)).slice(0, 12);
+}
+const pick = (text, history = [], auto = false) => {
+  const q = planFigureQuery(text, history, auto);
+  return { q, r: q ? selectFigures(q, recall(q)) : null };
+};
+const titles = r => (r ? r.figures.map(f => f.title) : []);
+const CHUNK = 'Section: ELECTRICAL CIRCUIT - Fuse Box Layout, Rating & Circuit Protected\nModel: ZX200-5G\nKategori: Circuit Diagram\nDocument: Circuit Diagram (TTDCD-EN-01)\n\nFuse box 20 slot. Fuse 1 5A GLOW PLUG RELAY, fuse 2 10A WIPER, fuse 3 20A HEATER, fuse 19 20A HORN.';
+
+module.exports = async function () {
+  const { t, done } = suite('Gambar manual (manual_figures)');
+
+  t(planFigureQuery('kenapa engine tidak mau start', []) === null, 'pertanyaan biasa → tidak lookup gambar');
+  t(planFigureQuery('halo pak', []) === null, 'sapaan → tidak lookup');
+  t(planFigureQuery('berapa harga 4255762', []) === null, 'PN tanpa kata visual + AUTO_ON_PN mati → tidak lookup');
+  t(planFigureQuery('berapa harga 4255762', [], true)?.trigger === 'pn_auto', 'PN + AUTO_ON_PN → pn_auto');
+  const q1 = planFigureQuery('tolong tampilkan gambar fuse box ZX200-5G', []);
+  t(q1?.trigger === 'explicit' && q1.asked && q1.terms.includes('fuse box') && !q1.terms.some(x => /zx200|5g|gambar/.test(x)),
+    'explicit: istilah bersih dari kata intent & model', JSON.stringify(q1?.terms));
+  const q2 = planFigureQuery('dimana letak relay starter', []);
+  t(q2?.trigger === 'explicit' && q2.asked === false, '"letak" memicu lookup tapi bukan permintaan gambar eksplisit');
+  const hist = [{ id: '1', role: 'user', content: 'cara cek fuse box zx200 gimana', timestamp: 0 }, { id: '2', role: 'assistant', content: 'Begini…', timestamp: 0 }];
+  const q3 = planFigureQuery('ada gambarnya?', hist);
+  t(q3?.trigger === 'followup' && q3.terms.includes('fuse box'), 'follow-up "ada gambarnya?" → istilah dari pertanyaan sebelumnya', JSON.stringify(q3?.terms));
+  t(planFigureQuery('ada gambarnya?', []) === null, 'follow-up tanpa riwayat → tidak lookup');
+  t(JSON.stringify(figurePartNumbers('gambar part #4255762 dan 7123-7840')) === '["4255762","71237840"]', 'PN dinormalisasi (# dan tanda hubung dibuang)');
+  t(!figureTerms('skematik hidrolik ZX200-5G standard').length, 'kata domain/varian tidak jadi istilah komponen');
+
+  const golden = [
+    ['tampilkan gambar fuse box', /^FUSE BOX/],
+    ['gambar kotak sekring', /FUSE BOX/],
+    ['skematik kunci kontak', /^KEY SW/],
+    ['gambar relay baterai', /BATTERY RELAY/],
+    ['wiring diagram alternator', /^ALTERNATOR/],
+    ['gambar konektor monitor controller A', /^Konektor MONITOR CONTROLLER A$/],
+    ['pinout konektor fuel feed', /^Konektor FUEL FEED M$/],
+    ['gambar pompa hidrolik', /^Pompa Utama.*Standard$/],
+    ['skema hidrolik silinder boom', /^Silinder Boom — Hidrolik Standard$/],
+    ['gambar motor swing', /^Motor Swing — Hidrolik Standard$/],
+    ['gambar silinder boom optional breaker', /^Silinder Boom — Hidrolik Optional$/],
+    ['gambar sensor tekanan pompa', /HIGH PRESS S/],
+    ['skematik wiper', /WIPER/],
+    ['diagram hidrolik lengkap', /Hydraulic Circuit Diagram \(Standard\) \(lembar penuh\)/],
+    ['gambar cab harness lengkap', /Cab Harness \(lembar penuh\)/],
+  ];
+  for (const [text, re] of golden) {
+    const { r } = pick(text);
+    t(!!r && r.figures.length >= 1 && re.test(r.figures[0].title), `"${text}" → ${re}`, titles(r).join(' | ') || r?.reason);
+  }
+  const both = pick('gambar silinder boom').r;
+  t(both.figures.length === 1, 'Standard & Optional untuk komponen sama → satu gambar saja', titles(both).join(' | '));
+  const mc = pick('gambar konektor monitor controller').r;
+  t(mc.figures.length === 2 && mc.more.length >= 2, 'lebih dari 2 kandidat setara → 2 tampil, sisanya di "more"', `${titles(mc).join(' | ')} / more=${mc.more.length}`);
+  t(mc.figures.every(f => f.kind === 'connector'), 'kata "konektor" → pilih gambar connector chart');
+  const mcA = pick('gambar konektor monitor controller A').r;
+  t(mcA.figures.length >= 1 && mcA.figures[0].title === 'Konektor MONITOR CONTROLLER A' && !mcA.figures.slice(1).some(f => /CONTROLLER [B-H]$/.test(f.title)), 'huruf varian ("controller A") → hanya konektor A');
+
+  for (const text of ['gambar exploded view final drive', 'gambar filter solar', 'skematik kompas', 'gambar sensor sudut boom']) {
+    const { r } = pick(text);
+    t(r && r.figures.length === 0, `"${text}" → tidak ada gambar`, titles(r).join(' | '));
+  }
+  const pnOne = pick('gambar part 4255762').r;
+  t(pnOne.figures.length === 1 && /BATTERY RELAY/.test(pnOne.figures[0].title), 'PN unik → gambar komponennya', titles(pnOne).join(' | '));
+  const amb = [0, 1, 2].map(i => ({ ...ROWS[10 + i], id: `amb-${i}`, part_numbers: ['4436534'], title: `Relay ${i}`, keywords: [] }));
+  const pnAmb = selectFigures(planFigureQuery('gambar part 4436534', []), recall({ terms: [], partNumbers: ['4436534'] }, amb));
+  t(pnAmb.figures.length === 0 && pnAmb.reason === 'pn_ambiguous' && pnAmb.pnAmbiguousCount === 3, 'PN muncul di >2 gambar → tidak menebak (pn_ambiguous)');
+  const iso = selectFigures(planFigureQuery('gambar fuse box', []), []);
+  t(iso.figures.length === 0 && iso.reason === 'no_match', 'tanpa kandidat (model lain / belum diindeks) → kosong');
+
+  const f0 = pick('tampilkan gambar fuse box').r.figures[0];
+  const keys = Object.keys(f0).sort().join(',');
+  t(!/url|signed|base64/i.test(JSON.stringify(f0)) && f0.storagePath.endsWith('.webp'), 'ref figure hanya storagePath (tanpa URL/base64)', keys);
+  t(JSON.stringify(pick('gambar konektor monitor controller').r).length < 4000, 'payload SSE figures < 4 KB');
+
+  const note = figurePromptNote(pick('tampilkan gambar fuse box').r, true);
+  t(/GAMBAR MANUAL TERLAMPIR/.test(note) && /JANGAN menulis link/.test(note) && /BUKAN letak fisik/.test(note), 'prompt: label gambar + larangan URL + catatan skematik ≠ letak fisik');
+  t(/GAMBAR TIDAK TERSEDIA/.test(figurePromptNote(pick('gambar filter solar').r, true)), 'prompt: minta gambar tapi tidak ada → bilang jujur');
+  t(figurePromptNote(pick('dimana letak filter solar').r, false) === '', 'prompt: "letak" tanpa minta gambar & tidak ketemu → tanpa catatan');
+  t(figurePromptNote({ trigger: 'explicit', figures: [], more: [], reason: 'timeout' }, true) === '', 'prompt: timeout/error → diam (tidak klaim gambar tidak ada)');
+
+  const rpcCalls = [];
+  const supabase = {
+    rpc: async (fn, args) => {
+      rpcCalls.push({ fn, args });
+      if (fn === 'match_manual_figures') return { data: recall({ terms: args.p_terms, partNumbers: args.p_part_numbers }), error: null };
+      return { data: [{ id: 10186, similarity: 0.8, content: CHUNK, metadata: { Model: 'ZX200-5G', Kategori: 'Circuit Diagram' } }], error: null };
+    },
+    from: () => { const q = { select: () => q, or: () => q, contains: () => q, ilike: () => q, eq: () => q, in: () => q, not: () => q, limit: async () => ({ data: [] }), then: r => r({ data: [] }) }; return q; },
+  };
+  let sentPrompt = '';
+  const { d } = mockDeps([[{ text: 'Fuse box ada di belakang kursi operator. Lihat gambar di bawah.', usageMetadata: USAGE }]], {
+    supabase, embed: async () => [0.1], rerank: async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.8 })), source: 'google' }),
+    figures: { enabled: true },
+    generate: async () => ({ candidates: [{ content: { parts: [{ text: '{"shouldSearch":true,"searchType":"technical","optimizedQuery":"fuse box"}' }] } }] }),
+  });
+  const origStream = d.stream;
+  d.stream = async (body, model, onChunk, opts) => { sentPrompt = JSON.stringify(body.contents.at(-1)); return origStream(body, model, onChunk, opts); };
+  await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', [], 'tampilkan gambar fuse box', () => {}));
+  const figCalls = () => rpcCalls.filter(c => c.fn === 'match_manual_figures');
+  t(figCalls().length === 1 && figCalls()[0].args.p_model === 'ZX200-5G', 'orkestrator memanggil RPC gambar sekali, terfilter model', d.meta.route);
+  t(Array.isArray(d.meta.figures) && /FUSE BOX/.test(d.meta.figures[0].title), 'meta.figures terisi untuk SSE', d.meta.figureTrigger);
+  t(/GAMBAR MANUAL TERLAMPIR/.test(sentPrompt), 'label gambar masuk ke prompt LLM');
+
+  const calls2 = figCalls().length;
+  const t2 = Date.now();
+  const { d: d2 } = mockDeps([[{ text: 'Jawaban.', usageMetadata: USAGE }]], { supabase, embed: async () => [0.1], rerank: async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.8 })), source: 'google' }), figures: { enabled: false } });
+  await runWithDeps(d2, () => generateResponseStream('ZX200-5G', 'Teknisi', [], 'tampilkan gambar fuse box', () => {}));
+  const dt2 = Date.now() - t2;
+  t(figCalls().length === calls2 && !d2.meta.figures, 'figures mati (Live Voice / flag off) → RPC tidak dipanggil');
+
+  const slow = { ...supabase, rpc: () => new Promise(() => {}) };
+  const { d: d3 } = mockDeps([[{ text: 'Jawaban.', usageMetadata: USAGE }]], { supabase: { ...slow, rpc: (fn, a) => fn === 'match_manual_figures' ? new Promise(() => {}) : supabase.rpc(fn, a) }, embed: async () => [0.1], rerank: async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.8 })), source: 'google' }), figures: { enabled: true } });
+  const t0 = Date.now();
+  let firstChunk3 = 0;
+  await runWithDeps(d3, () => generateResponseStream('ZX200-5G', 'Teknisi', [], 'tampilkan gambar fuse box', () => { firstChunk3 ||= Date.now(); }));
+  const dt3 = Date.now() - t0;
+  t(!d3.meta.figures && dt3 - dt2 <= FIGURE_TIMEOUT_MS + 700 && /:0/.test(d3.meta.figureTrigger || ''), `RPC menggantung → timeout ${FIGURE_TIMEOUT_MS}ms, jawaban tetap jalan tanpa gambar (+${dt3 - dt2}ms)`);
+  t(firstChunk3 > 0 && firstChunk3 - t0 <= FIGURE_GRACE_MS + 400, `teks pertama tidak tertahan lookup yang lambat (${firstChunk3 - t0}ms)`);
+
+  return done();
+};

@@ -17,6 +17,10 @@ const registerTranscribe = require('./server/transcribe');
 
 const ASK_MODELS = new Set(orch.UNIT_MODELS);
 
+const FIGURES_ON = process.env.ENABLE_MANUAL_FIGURES === 'true';
+const FIGURES_MODELS = new Set((process.env.MANUAL_FIGURES_MODELS ?? 'ZX200-5G').split(',').map(s => s.trim()).filter(Boolean));
+const FIGURES_AUTO_ON_PN = process.env.MANUAL_FIGURES_AUTO_ON_PN === 'true';
+
 const WEB_EXCLUDE_DOMAINS = (process.env.WEB_EXCLUDE_DOMAINS
   ?? 'scribd.com,slideshare.net,studocu.com,manualslib.com,heavyequipmentforums.com,reddit.com,quora.com,youtube.com,facebook.com,instagram.com,tiktok.com,pinterest.com,alibaba.com,aliexpress.com,ebay.com,amazon.com,tokopedia.com,shopee.co.id,bukalapak.com')
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -166,6 +170,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     thinkOverride: think,
     modelUji,
     langHint: ['id', 'en'].includes(b.lang) ? b.lang : undefined,
+    figures: { enabled: FIGURES_ON && b.source !== 'live' && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN },
     usage: orch.newUsage(),
     meta: {},
     deadlineAt,
@@ -249,7 +254,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       ttft, m.msRag || 0, m.msRerank || 0, totalMs,
       deps.usage.input, deps.usage.output, deps.usage.calls,
       biaya.toFixed(5),
-      m.degraded ? ' degraded=1' : '',
+      (m.degraded ? ' degraded=1' : '') + (m.figureTrigger ? ` figs=${m.figureTrigger}` : ''),
       m.fallbackTo ? ` fallback=${m.fallbackTo}${m.fallbackSebab ? `(${m.fallbackSebab})` : ''}` : '');
     catatPemakaian(req, {
       requestId, userName, unit, usage: deps.usage, meta: m,
@@ -260,6 +265,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       in: deps.usage.input, out: deps.usage.output,
       cost: biaya, fallback: !!m.fallbackTo, sebabFallback: m.fallbackSebab || null, degraded: m.degraded === true,
     });
+    if (Array.isArray(m.figures) && m.figures.length) sseWrite(res, 'figures', { figures: m.figures });
     sseWrite(res, 'meta', {
       usage: deps.usage,
       model: deps.meta.modelUsed || orch.MODEL,

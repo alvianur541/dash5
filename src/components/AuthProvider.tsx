@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
+import { clearFigureCaches } from '../lib/figures';
 
 interface AuthUser {
   uid: string;
@@ -99,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     await supabase?.auth.signOut().catch(() => null);
+    await clearFigureCaches().catch(() => null);
     try {
       for (const k of Object.keys(localStorage)) if (/^sb-.+-auth-token/.test(k)) localStorage.removeItem(k);
     } catch {}

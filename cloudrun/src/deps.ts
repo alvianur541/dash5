@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ThinkingLevel } from './vertex';
 import type { ResolvedQuestion } from './question';
 import type { StageEvent } from './telemetry';
+import type { ManualFigureRef } from './figures';
 
 export type RerankSource = 'google' | 'cohere';
 
@@ -22,11 +23,13 @@ export interface Deps {
     stages?: StageEvent[];
     modelUsed?: string; cacheable?: boolean; route?: string; confidence?: string; degraded?: boolean;
     groundingUnknown?: number; webSources?: Array<{ title?: string; uri?: string }>; msRag?: number; msRerank?: number; fallbackTo?: string; fallbackSebab?: string;
+    figures?: ManualFigureRef[]; figureTrigger?: string;
   };
   resolvedQuestion?: ResolvedQuestion;
   deadlineAt?: number;
   aborted?: () => boolean;
   langHint?: 'id' | 'en';
+  figures?: { enabled: boolean; autoOnPn?: boolean };
 }
 
 interface StreamChunk {
