@@ -13,7 +13,7 @@ import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, nam
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate } from './templates';
-import { lookupFigures, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS } from './figures';
+import { lookupFigures, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
 import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, REDO_RE, type RagRouteResult } from './routes';
@@ -243,7 +243,9 @@ export async function generateResponseStream(
   const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]` : trimmed;
   const kasus = dataLabel === RAG_LABEL.manual && (diagnostic || adalahLaporan(trimmed)) ? blokKasus(history, trimmed) : '';
   const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit');
+  const petaPromise = figCfg?.enabled && ragContent ? stage('figures', () => petaGambarKatalog(model, ragContent)) : null;
   let figRes = figPromise ? await Promise.race([figPromise, new Promise<null>(r => setTimeout(() => r(null), FIGURE_GRACE_MS))]) : null;
+  const petaKatalog = petaPromise ? await petaPromise : [];
   if (!bolehGambar(figRes)) figRes = null;
   if (figRes?.intent.show === 'explicit' && !figRes.figures.length && !figRes.suggestions?.length && ragContent) {
     const dariRag = intentDariRag(ragContent, figRes.intent);
@@ -252,8 +254,11 @@ export async function generateResponseStream(
       if (fb.figures.length) figRes = fb;
     }
   }
+  const notaKatalog = catatanKatalog(petaKatalog);
   const figNote = figCfg?.enabled
-    ? (figRes ? (figRes.intent.show === 'explicit' ? figurePromptNote(figRes) : '') : figPromise && wantsFigure(trimmed) ? CATATAN_GAMBAR_MENYUSUL : '')
+    ? notaKatalog && !figRes?.figures.length
+      ? notaKatalog
+      : `${figRes ? (figRes.intent.show === 'explicit' ? figurePromptNote(figRes) : '') : figPromise && wantsFigure(trimmed) ? CATATAN_GAMBAR_MENYUSUL : ''}${notaKatalog}`
     : wantsFigure(trimmed)
       ? '\n\n[MODE SUARA: lampiran gambar tidak ditampilkan di layar pada mode suara — jelaskan isi atau komponennya secara lisan dan sarankan tanya lewat chat teks bila butuh melihat gambarnya; JANGAN katakan gambarnya "belum tersedia di arsip".]'
       : '';
@@ -279,10 +284,12 @@ export async function generateResponseStream(
   }, onChunk, pakaiWeb))), ragContent, history);
   const figTelat = figRes ? null : figPromise ? await figPromise : null;
   const figMentah = figRes ?? (bolehGambar(figTelat) ? figTelat : null);
-  const figFinal = figMentah && jawaban ? saringDenganJawaban(figMentah, jawaban) : figMentah;
+  const figSaring = figMentah && jawaban ? saringDenganJawaban(figMentah, jawaban) : figMentah;
+  const gambarKatalog = pilihGambarKatalog(petaKatalog, jawaban);
+  const figFinal = gabungGambarKatalog(figSaring, gambarKatalog, figSaring?.intent ?? { show: 'helpful', purpose: 'urai', component: '', system: '', partNumbers: [], optional: false, fullSheet: false });
   if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
   if (figFinal?.suggestions?.length) deps().meta.figureSuggestions = figFinal.suggestions;
-  if (figFinal) deps().meta.figureTrigger = `${figFinal.intent.show}:${figFinal.intent.purpose}:${figFinal.figures.length}${figFinal.suggestions?.length ? `+s${figFinal.suggestions.length}` : ''}${figRes ? '' : ':late'}`;
+  if (figFinal) deps().meta.figureTrigger = `${figFinal.intent.show}:${figFinal.intent.purpose}:${figFinal.figures.length}${figFinal.suggestions?.length ? `+s${figFinal.suggestions.length}` : ''}${gambarKatalog.length ? `:katalog${gambarKatalog.length}` : ''}${figRes ? '' : ':late'}`;
   const sumberWeb = pakaiWeb && jawaban ? barisSumberWeb(deps().meta.webSources, lang) : '';
   if (sumberWeb) onChunk(`\n\n${sumberWeb}`);
   const fullText = sumberWeb ? `${jawaban.trimEnd()}\n\n${sumberWeb}` : jawaban;

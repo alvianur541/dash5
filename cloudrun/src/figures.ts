@@ -191,6 +191,20 @@ async function ambilLembar(model: string, it: FigureIntent): Promise<FigureCandi
   return rows.find(r => /optional/i.test(r.title) === it.optional) ?? rows[0] ?? null;
 }
 
+async function cariKandidat(model: string, it: FigureIntent, terms: string[], embedding: number[] | null): Promise<FigureCandidate[] | 'timeout' | 'error'> {
+  const res = await denganBatas(deps().supabase.rpc('match_manual_figures', {
+    p_model: model, p_terms: terms, p_part_numbers: it.partNumbers,
+    p_query_embedding: embedding ? `[${embedding.join(',')}]` : null, p_limit: 30,
+  })).catch(() => 'error' as const);
+  if (res === 'timeout' || res === 'error') return res;
+  const { data, error } = res as { data: FigureCandidate[] | null; error: { message?: string } | null };
+  if (error) {
+    console.warn('[figures] rpc error: %s', error.message);
+    return 'error';
+  }
+  return data ?? [];
+}
+
 export async function lookupFigures(model: string, it: FigureIntent, embedding?: number[] | null): Promise<FigureResult> {
   const base: FigureResult = { intent: it, figures: [], more: [] };
   if (it.show === 'none' && !it.partNumbers.length) return base;
@@ -201,28 +215,132 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   const terms = rpcTerms(it);
   if (!terms.length && !it.partNumbers.length) return { ...base, reason: 'no_match' };
   const t0 = Date.now();
-  try {
-    const res = await denganBatas(deps().supabase.rpc('match_manual_figures', {
-      p_model: model, p_terms: terms, p_part_numbers: it.partNumbers,
-      p_query_embedding: embedding && embedding.length === 3072 ? `[${embedding.join(',')}]` : null, p_limit: 30,
-    }));
-    if (res === 'timeout') {
-      console.warn('[figures] timeout %dms', FIGURE_TIMEOUT_MS);
-      return { ...base, reason: 'timeout' };
-    }
-    const { data, error } = res as { data: FigureCandidate[] | null; error: { message?: string } | null };
-    if (error) {
-      console.warn('[figures] rpc error: %s', error.message);
-      return { ...base, reason: 'error' };
-    }
-    const out = selectFigures(it, data ?? [], model);
-    console.info('[figures] %s/%s komponen=%s pn=%s kandidat=%d tampil=%d usul=%d%s %dms', it.show, it.purpose, JSON.stringify(it.component),
-      it.partNumbers.join(',') || '-', data?.length ?? 0, out.figures.length, out.suggestions?.length ?? 0, out.reason ? ` reason=${out.reason}` : '', Date.now() - t0);
-    return out;
-  } catch (err) {
-    console.warn('[figures] gagal: %s', (err as Error)?.message);
-    return { ...base, reason: 'error' };
+  const emb = embedding && embedding.length === 3072 ? embedding : null;
+  const tag = new Set(RPC_TAG[it.purpose] ?? []);
+  const tanpaTag = terms.filter(t => !tag.has(t));
+  const frasa = tanpaTag.filter(t => t.includes(' '));
+  const kueri = [terms, tanpaTag, frasa].filter((t, i, all) => t.length && all.findIndex(x => x.join('|') === t.join('|')) === i);
+  let data = await Promise.all(kueri.map(t => cariKandidat(model, it, t, null))).then(hasil => {
+    const ok = hasil.filter((h): h is FigureCandidate[] => Array.isArray(h));
+    if (!ok.length) return hasil[0];
+    const gabung: FigureCandidate[] = [];
+    for (const c of ok.flat()) if (!gabung.some(g => g.id === c.id)) gabung.push(c);
+    return gabung;
+  });
+  let out = Array.isArray(data) ? selectFigures(it, data, model) : null;
+  if (emb && (!out || !out.figures.length)) {
+    const lagi = await cariKandidat(model, it, terms, emb);
+    const out2 = Array.isArray(lagi) ? selectFigures(it, lagi, model) : null;
+    if (out2 && (out2.figures.length || !out)) { data = lagi; out = out2; }
   }
+  if (!out) {
+    console.warn('[figures] %s %dms', data, Date.now() - t0);
+    return { ...base, reason: data === 'timeout' ? 'timeout' : 'error' };
+  }
+  console.info('[figures] %s/%s komponen=%s pn=%s kandidat=%d tampil=%d usul=%d%s %dms', it.show, it.purpose, JSON.stringify(it.component),
+    it.partNumbers.join(',') || '-', Array.isArray(data) ? data.length : 0, out.figures.length, out.suggestions?.length ?? 0, out.reason ? ` reason=${out.reason}` : '', Date.now() - t0);
+  return out;
+}
+
+export const MAX_GAMBAR_KATALOG = 4;
+const PN_BARIS_RE = /^[ \t]*[0-9A-Z]{1,5}[ \t]*\|[ \t]*([A-Z0-9][A-Z0-9-]{3,15})[ \t]*\|/gim;
+const PN_JAWABAN_RE = /\b[A-Z0-9][A-Z0-9-]{4,15}\b/gi;
+const pnBersih = (p: string) => p.replace(/-/g, '').toUpperCase();
+const kunciJudul = (s: string) => s.toUpperCase().replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '').replace(/[^0-9A-Z]+/g, '');
+const dasarJudul = (s: string) => kunciJudul(s.toUpperCase().replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '')
+  .replace(/\s+-\s+.*$/, '').replace(/(\s*\((?:WITH|W\/|REINFORCEMENT|OPT|FOR|GRAMMER|WITHOUT)[^)]*\))+\s*$/, ''));
+
+export interface PetaKatalog { section: string; pns: string[]; figures: FigureCandidate[] }
+
+export function potonganKatalog(rag: string): Array<{ section: string; pns: string[] }> {
+  return rag.split(/\n(?=Section:)/).filter(c => /^Kategori:\s*PARTS CATALOG\s*$/m.test(c)).map(c => ({
+    section: (/^Section:\s*([^\n]+)/m.exec(c)?.[1] ?? '').trim(),
+    pns: [...new Set([...c.matchAll(PN_BARIS_RE)].map(m => pnBersih(m[1])))],
+  })).filter(p => p.section && p.pns.length);
+}
+
+export function cocokKatalog(section: string, pns: string[], f: Pick<FigureCandidate, 'title' | 'part_numbers'>): number {
+  const set = new Set(pns);
+  const fp = (f.part_numbers ?? []).map(pnBersih);
+  const sama = fp.filter(p => set.has(p)).length;
+  const rasio = pns.length ? sama / pns.length : 0;
+  const k1 = kunciJudul(section), k2 = kunciJudul(f.title), d1 = dasarJudul(section), d2 = dasarJudul(f.title);
+  const judul = k1 === k2 ? 3 : d1 === d2 ? 2 : d1.length >= 6 && (k2.startsWith(d1) || k1.startsWith(d2)) ? 1 : 0;
+  const ok = (judul >= 2 && (sama >= 1 || !fp.length)) || (judul === 1 && sama >= 2) || (sama >= 5 && rasio >= 0.6);
+  return ok ? judul * 10 + rasio * 10 + sama / 100 : 0;
+}
+
+export function petakanKatalog(potongan: Array<{ section: string; pns: string[] }>, cands: FigureCandidate[]): PetaKatalog[] {
+  return potongan.map(p => {
+    const nilai = cands.filter(c => c.kind === 'exploded').map(c => ({ c, s: cocokKatalog(p.section, p.pns, c) })).filter(x => x.s > 0);
+    const top = Math.max(0, ...nilai.map(x => x.s));
+    const figures = nilai.filter(x => x.s >= top - 10).sort((a, b) => b.s - a.s || a.c.page_num - b.c.page_num).map(x => x.c);
+    return { ...p, figures };
+  }).filter(p => p.figures.length);
+}
+
+export async function petaGambarKatalog(model: string, rag: string): Promise<PetaKatalog[]> {
+  const potongan = potonganKatalog(rag);
+  if (!potongan.length) return [];
+  const pns = [...new Set(potongan.flatMap(p => p.pns.slice(0, 60)))].slice(0, 400);
+  const t0 = Date.now();
+  const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).eq('kategori', 'PARTS CATALOG')
+    .eq('kind', 'exploded').eq('enabled', true).overlaps('part_numbers', pns).limit(120)).catch(() => null);
+  if (!res || res === 'timeout' || (res as { error: unknown }).error) {
+    console.warn('[figures] katalog gagal (%s) %dms', res === 'timeout' ? 'timeout' : 'error', Date.now() - t0);
+    return [];
+  }
+  const peta = petakanKatalog(potongan, ((res as { data: FigureCandidate[] | null }).data ?? []));
+  console.info('[figures] katalog section=%d bergambar=%d %dms', potongan.length, peta.length, Date.now() - t0);
+  return peta;
+}
+
+export function pilihGambarKatalog(peta: PetaKatalog[], jawaban: string, maks = MAX_GAMBAR_KATALOG): ManualFigureRef[] {
+  if (!peta.length || !jawaban) return [];
+  const disebut = new Map<string, number>();
+  for (const m of jawaban.matchAll(PN_JAWABAN_RE)) {
+    const k = pnBersih(m[0]);
+    if (!disebut.has(k)) disebut.set(k, m.index ?? 0);
+  }
+  const teks = kunciJudul(jawaban);
+  const dipakai = peta.map(p => {
+    const kutip = p.pns.filter(x => disebut.has(x));
+    const pertama = Math.min(...kutip.map(x => disebut.get(x)!), Infinity);
+    const judul = dasarJudul(p.section);
+    return { p, kutip, pertama, sebutJudul: judul.length >= 5 && teks.includes(judul) };
+  }).filter(x => x.kutip.length || x.sebutJudul)
+    .sort((a, b) => b.kutip.length - a.kutip.length || a.pertama - b.pertama);
+  const varian = (f: FigureCandidate) => `${kunciJudul(f.title)}|${/gambar urai\s+(\d+\/\d+)/i.exec(f.title)?.[1] ?? ''}`;
+  const out: FigureCandidate[] = [];
+  const tercakup = new Set<string>();
+  for (const { p, kutip, sebutJudul } of dipakai) {
+    if (kutip.length && kutip.every(x => tercakup.has(x)) && !sebutJudul) continue;
+    kutip.forEach(x => tercakup.add(x));
+    const k = new Set(kutip);
+    const kena = p.figures.filter(f => (f.part_numbers ?? []).some(x => k.has(pnBersih(x))));
+    for (const f of (kena.length ? kena : p.figures.slice(0, 1)).slice(0, 2)) {
+      if (out.length < maks && !out.some(o => o.storage_path === f.storage_path || (o.doc_name !== f.doc_name && varian(o) === varian(f)))) out.push(f);
+    }
+  }
+  return out.map(toRef);
+}
+
+export function catatanKatalog(peta: PetaKatalog[]): string {
+  if (!peta.length) return '';
+  const nama = [...new Set(peta.map(p => p.section))].slice(0, 8).join('; ');
+  return `\n\n[GAMBAR URAI PARTS CATALOG: aplikasi menempelkan otomatis gambar urai resmi untuk section Parts Catalog yang part number-nya kamu kutip (${nama}). Sebut nama section dan nomor item di kalimat/tabel yang membahasnya agar teknisi bisa mencocokkan di gambar. JANGAN bilang gambar tidak tersedia/belum ketemu untuk section ini, dan JANGAN menulis link/URL atau sintaks gambar.]`;
+}
+
+export function gabungGambarKatalog(res: FigureResult | null, katalog: ManualFigureRef[], intent: FigureIntent): FigureResult | null {
+  if (!katalog.length) return res;
+  const lain = (res?.figures ?? []).filter(f => !(f.kategori === 'PARTS CATALOG' && f.kind === 'exploded') && !katalog.some(k => k.storagePath === f.storagePath));
+  const usul = (res?.suggestions ?? []).filter(f => !(f.kategori === 'PARTS CATALOG' && f.kind === 'exploded') && ![...katalog, ...lain].some(k => k.storagePath === f.storagePath));
+  return {
+    ...(res ?? { intent, more: [] }),
+    figures: [...katalog, ...lain.slice(0, MAX_FIGURES)],
+    suggestions: usul.length ? usul : undefined,
+    reason: undefined,
+  };
 }
 
 const TUJUAN_RE: Array<[RegExp, FigurePurpose]> = [

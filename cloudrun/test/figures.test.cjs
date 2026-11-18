@@ -142,7 +142,7 @@ module.exports = async function () {
   const FUSE = '{"show":"explicit","purpose":"letak","component":"fuse box","system":"listrik","partNumbers":[],"optional":false}';
   const figCalls = () => rpcCalls.filter(c => c.fn === 'match_manual_figures');
   const a = await jalankan('tolong tampilkan gambar fuse box', FUSE);
-  t(figCalls().length === 1 && figCalls()[0].args.p_model === 'ZX200-5G' && figCalls()[0].args.p_terms.includes('fuse'), 'orkestrator: intent → satu RPC gambar, terfilter model');
+  t(figCalls().length >= 1 && figCalls().length <= 3 && figCalls().every(c => c.args.p_model === 'ZX200-5G' && c.args.p_query_embedding === null) && figCalls().some(c => c.args.p_terms.includes('fuse')), 'orkestrator: intent → RPC gambar (dengan/tanpa tag/frasa, paralel, tanpa embedding), terfilter model', String(figCalls().length));
   t(/Rear Tray|FUSE BOX/.test(a.d.meta.figures?.[0]?.title ?? '') && /^explicit:letak:/.test(a.d.meta.figureTrigger ?? ''), 'meta.figures terisi untuk SSE', a.d.meta.figureTrigger);
   t(/GAMBAR MANUAL TERLAMPIR/.test(a.sent), 'gambar yang diminta dikabarkan ke model');
   const b = await jalankan('tolong tampilkan gambar fuse box', new Error('down'));

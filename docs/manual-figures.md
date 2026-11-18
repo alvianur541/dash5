@@ -75,10 +75,22 @@ frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ─
    - Gambar `helpful` tidak dikabarkan. Sesudah jawaban selesai, gambar itu hanya ditempel kalau kata judulnya muncul
      di jawaban (`saringDenganJawaban`).
    - Diminta tapi gambar belum siap saat model mulai menulis → model diberi tahu gambar akan menyusul.
-6. TTFT tidak tertahan: prompt hanya menunggu `MANUAL_FIGURES_GRACE_MS` (250 ms) sesudah RAG siap. Timeout lookup
+7. TTFT tidak tertahan: prompt hanya menunggu `MANUAL_FIGURES_GRACE_MS` (250 ms) sesudah RAG siap. Timeout lookup
    `MANUAL_FIGURES_TIMEOUT_MS` (1500 ms). Log: `[figures] explicit/letak komponen="starter relay" …`.
-   Telemetri: `figureTrigger` = `show:purpose:jumlah`.
-7. Diuji dengan RPC asli (22 kasus produksi 17–18 Nov, termasuk salah ketik dan susulan): 22/22 tepat sasaran.
+   Telemetri: `figureTrigger` = `show:purpose:jumlah[:katalogN]`.
+   RPC dipanggil paralel tanpa embedding: kata + tag tujuan, kata tanpa tag, dan frasa saja ("cab glass") — tag
+   "gambar urai" & kata umum ("cab") memenuhi 30 slot kalau dikirim sendirian. Embedding (0,7 dtk hangat, 2,9 dtk
+   dingin → dulu sering timeout) hanya dipakai di percobaan kedua bila kata-kata tidak menghasilkan gambar.
+8. **Gambar urai ikut chunk Parts Catalog** (`petaGambarKatalog` → `pilihGambarKatalog`): setiap chunk
+   `Kategori: PARTS CATALOG` di data jawaban dipetakan ke gambar urai (`kind=exploded`) lewat judul section
+   (sama persis / sama sesudah buang `(WITH …)`, `<K>`, `(OPT)`) + PN bersama; tanpa judul cocok wajib ≥ 5 PN sama
+   dan ≥ 60% PN chunk. Sesudah jawaban selesai, gambar dikirim untuk chunk yang PN-nya dikutip jawaban (halaman yang
+   memuat PN itu, gambar sama di 2 katalog cukup satu, chunk yang PN kutipannya sudah tercakup dilewati), maks 4,
+   walau teknisi tidak minta gambar. Model diberi tahu section yang punya gambar urai → tidak menulis "gambar belum
+   ketemu". Gambar urai tebakan RPC diganti gambar dari chunk ini; gambar sumber lain (OP/Workshop) tetap.
+   Cakupan ZX200-5G: 198 dari 332 chunk katalog punya gambar urai; 134 belum (mis. CAB (1)–(6) kaca kabin, BOOM,
+   TRACK LINK, bucket, guard, cover) — perlu ingest halaman Parts Catalog yang belum masuk.
+9. Diuji dengan RPC asli (22 kasus produksi 17–18 Nov, termasuk salah ketik dan susulan): 22/22 tepat sasaran.
    Kasus yang belum ada gambarnya di data: penampang anti-drift valve.
 
 ## Menjalankan

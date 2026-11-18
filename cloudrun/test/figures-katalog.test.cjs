@@ -1,0 +1,93 @@
+const fs = require('fs');
+const path = require('path');
+const { potonganKatalog, cocokKatalog, petakanKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, lookupFigures,
+  generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
+
+const FX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'katalog-gambar-zx200.json'), 'utf8'));
+const chunk = c => `Section: ${c.section}\nModel: ZX200-5G\nKategori: PARTS CATALOG\nDocument: ZX200-5G Parts Catalog\n\nParts List:\n${c.pns.map((p, i) => `      ${String(i + 1).padStart(2, '0')} | ${p.padEnd(18)} | PART | qty:1`).join('\n')}`;
+const RAG = id => FX.chunks.filter(c => [].concat(id).includes(c.id)).map(chunk).join('\n\n---\n\n');
+const FIGS = FX.figs.map(f => ({ ...f, kategori: 'PARTS CATALOG', fig_code: null, keywords: [], caption: '', width: 800, height: 600, focus: null, legend: null }));
+const jawabLLM = text => ({ candidates: [{ content: { parts: [{ text }] } }] });
+const INTENT = { show: 'helpful', purpose: 'urai', component: '', system: '', partNumbers: [], optional: false, fullSheet: false };
+
+module.exports = async function () {
+  const { t, done } = suite('Gambar urai Parts Catalog ikut chunk katalog yang dipakai jawaban');
+
+  const pot = potonganKatalog(`${RAG([6679, 6681])}\n\n---\n\nSection: OH PACKAGE - Main Pump\nModel: ZX200-5G\nKategori: OH PACKAGE\n    1  YB00001703    BRG;Roll   2`);
+  t(pot.length === 2 && pot[0].section === 'PUMP;UNIT' && pot[0].pns.includes('YB00001703'), 'hanya chunk PARTS CATALOG yang dibaca (OH PACKAGE diabaikan), PN dari kolom tabel', JSON.stringify(pot.map(p => p.section)));
+
+  const fig = title => FIGS.find(f => f.title.startsWith(title));
+  const cyl = FX.chunks.find(c => c.id === 6666);
+  t(cocokKatalog(cyl.section, cyl.pns, fig('CYL.;ARM —')) > cocokKatalog(cyl.section, cyl.pns, fig('CYL.;BOOM (R) — gambar urai 1/2')),
+    '"CYL.;ARM (WITH HOSE RUPTURE VALVE)" → gambar CYL.;ARM, bukan boom yang berbagi seal');
+  const bucket = FX.chunks.find(c => c.id === 6672);
+  const petaBucket = petakanKatalog([bucket], FIGS);
+  t(/^CYL\.;BUCKET/.test(petaBucket[0]?.figures[0]?.title ?? ''), '"CYL.;BUCKET <K>" (kit) → gambar CYL.;BUCKET walau PN kit-nya juga ada di gambar boom', petaBucket[0]?.figures[0]?.title);
+  t(cocokKatalog('AIR CONDITIONER UNIT', ['X1', 'X2', 'X3'], { title: 'ELECTRIC PARTS (5-2) — gambar urai (hal. 110)', part_numbers: ['X1', 'Y2', 'Y3'] }) === 0,
+    'judul beda + PN sama cuma sedikit → tidak dianggap gambar section itu');
+
+  const peta = petakanKatalog(potonganKatalog(RAG([6679, 6681, 6676, 6666, 6778])), FIGS);
+  t(!peta.some(p => p.section === 'CAB (2)'), 'section tanpa gambar urai di arsip (CAB (2)) → tidak dipetakan');
+
+  const regulator = pilihGambarKatalog(peta, 'Seal kit regulator `4455719` dan `YB00000330`, regulator assy `YB60000400` / `YB60000401`.');
+  t(regulator.length === 2 && regulator.every(f => /^REGULATOR;PUMP/.test(f.title)) && new Set(regulator.map(f => f.pageNum)).size === 2,
+    'jawaban mengutip PN regulator → 2 gambar REGULATOR;PUMP (regulator 1 & 2, halaman beda)', regulator.map(f => f.title).join(' | '));
+  const assy = pilihGambarKatalog(peta, 'Main pump assy `YB60001657` PUMP-DEVICE — Belum tersedia.');
+  t(assy.length === 1 && /^PUMP DEVICE/.test(assy[0].title), 'PUMP DEVICE ada di 2 katalog → cukup satu gambar (tidak kembar)', assy.map(f => `${f.title} ${f.docName}`).join(' | '));
+  const pump = pilihGambarKatalog(peta, '| `YB00001703` | BRG;Roll |\n| `2052956` | Rotor |');
+  t(pump.length >= 1 && pump.every(f => /^PUMP;UNIT/.test(f.title)), 'PN rotor/bearing pump unit → gambar urai PUMP;UNIT (halaman yang memuat PN-nya)', pump.map(f => f.title).join(' | '));
+  t(pilihGambarKatalog(peta, 'Main pump adalah pompa piston aksial bent-axis.').length === 0, 'jawaban tidak memakai data katalog (tanpa PN) → tanpa gambar katalog');
+  const banyak = pilihGambarKatalog(peta, FX.chunks.flatMap(c => c.pns.slice(0, 3)).map(p => `\`${p}\``).join(', '));
+  t(banyak.length <= 4, `jumlah gambar katalog dibatasi (${banyak.length} ≤ 4)`);
+
+  t(/GAMBAR URAI PARTS CATALOG/.test(catatanKatalog(peta)) && /JANGAN bilang gambar tidak tersedia/.test(catatanKatalog(peta)) && catatanKatalog([]) === '',
+    'model diberi tahu gambar urai menyusul otomatis → tidak menulis "gambar belum ketemu"');
+
+  const op = { id: 'op', title: 'Outline (Pump Device)', kind: 'component', kategori: 'OPERATIONAL PRINCIPLE', docName: 'OP', pageNum: 1, storagePath: 'op.webp', width: 1, height: 1 };
+  const rpcPc = { id: 'pc', title: 'REGULATOR;PUMP — gambar urai (hal. 007)', kind: 'exploded', kategori: 'PARTS CATALOG', docName: 'PC', pageNum: 2, storagePath: 'lain.webp', width: 1, height: 1 };
+  const gab = gabungGambarKatalog({ intent: { ...INTENT, show: 'explicit' }, figures: [rpcPc, op], more: [] }, assy, INTENT);
+  t(gab.figures[0].storagePath === assy[0].storagePath && gab.figures.some(f => f.storagePath === 'op.webp') && !gab.figures.some(f => f.storagePath === 'lain.webp'),
+    'gabung: gambar katalog yang dikutip menang atas tebakan gambar urai lain; gambar sumber lain (OP) tetap');
+  t(gabungGambarKatalog(null, [], INTENT) === null && gabungGambarKatalog(null, assy, INTENT).figures.length === 1, 'tanpa hasil intent tetap bisa mengirim gambar katalog');
+
+  {
+    const rpc = [];
+    const kandidat = { 'cab glass': [{ ...FIGS[0], id: 'g', title: 'Dimensions of Cab Glass', kategori: 'WORKSHOP MANUAL', kind: 'component', keywords: ['cab glass'], pn_hit: false, lex_rank: 0.3, trgm_sim: 0.9, cos_sim: null }] };
+    const supabase = { rpc: async (_n, a) => { rpc.push(a); return { data: a.p_terms.length === 1 ? (kandidat[a.p_terms[0]] ?? []) : [], error: null }; } };
+    const { d } = mockDeps([[]], { supabase });
+    const it = { show: 'explicit', purpose: 'urai', component: 'cab glass', system: '', partNumbers: [], optional: false, fullSheet: false };
+    const r = await runWithDeps(d, () => lookupFigures('ZX200-5G', it, new Array(3072).fill(0.1)));
+    t(r.figures[0]?.title === 'Dimensions of Cab Glass', 'frasa "cab glass" dicari terpisah → tidak tenggelam oleh ratusan gambar "cab"/"gambar urai"', JSON.stringify(rpc.map(a => a.p_terms)));
+    t(rpc.every(a => a.p_query_embedding === null), 'tahap pertama tanpa embedding (embedding membuat RPC 0,7–2,9 dtk → timeout)');
+    rpc.length = 0;
+    const r2 = await runWithDeps(d, () => lookupFigures('ZX200-5G', { ...it, component: 'wiper' }, new Array(3072).fill(0.1)));
+    t(!r2.figures.length && rpc.some(a => a.p_query_embedding) && rpc.findIndex(a => a.p_query_embedding) >= rpc.length - 1, 'tak ada gambar dari kata → baru dicoba sekali lagi dengan embedding');
+  }
+
+  {
+    const kirim = [];
+    const regulator = FX.chunks.find(c => c.id === 6681);
+    const DOC = { content: chunk(regulator), metadata: { Model: 'ZX200-5G', Kategori: 'PARTS CATALOG' } };
+    const from = tabel => {
+      const q = { _ov: [], _like: '', select: () => q, eq: () => q, contains: () => q, in: () => q, not: () => q, or: () => q, filter: () => q,
+        ilike: (_c, v) => { q._like = v.replace(/%/g, '').toUpperCase(); return q; },
+        overlaps: (_c, v) => { q._ov = v; return q; }, limit: () => q,
+        then: r => r({ data: tabel === 'manual_figures'
+          ? FIGS.filter(f => f.part_numbers.some(p => q._ov.includes(p)))
+          : [DOC].filter(x => q._like && x.content.toUpperCase().includes(q._like)), error: null }) };
+      return q;
+    };
+    const jawab = 'Seal kit regulator: `4455719` (Kit;Seal reg 1), pasangannya `YB00000330`.';
+    const { d } = mockDeps([[]], {
+      supabase: { from, rpc: async () => ({ data: [], error: null }) }, embed: async () => [0.1], figures: { enabled: true, auto: true },
+      generate: async () => jawabLLM('{"show":"none","purpose":"umum","component":"","system":"","partNumbers":[],"optional":false}'),
+      stream: async (body, _m, onChunk) => { kirim.push(JSON.stringify(body)); onChunk({ text: jawab, usageMetadata: USAGE, finishReason: 'STOP' }); },
+    });
+    await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', [], 'harga 4455719', () => {}));
+    t((d.meta.figures ?? []).some(f => /^REGULATOR;PUMP/.test(f.title)) && /katalog\d/.test(d.meta.figureTrigger ?? ''),
+      'orkestrator: tanya PN → chunk katalog dipakai jawaban → gambar urai terkirim walau teknisi tidak minta gambar', `${d.meta.figureTrigger} ${(d.meta.figures ?? []).map(f => f.title).join(' | ')}`);
+    t(/GAMBAR URAI PARTS CATALOG/.test(kirim.join('')), 'orkestrator: catatan gambar katalog ikut ke model');
+  }
+
+  return done();
+};
