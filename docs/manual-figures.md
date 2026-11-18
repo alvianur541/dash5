@@ -18,7 +18,7 @@ Pilot: `ZX200-5G` Circuit Diagram (TTDCD-EN-01, 11 halaman). Hasilnya 161 gambar
 ```
 PDF ──extract_circuit.py──▶ assets/*.webp + manifest.json + review.html (QA manusia)
      ──upload.py──▶ bucket privat manual-figures + public.manual_figures
-/v1/ask ──planFigureQuery──▶ RPC match_manual_figures (paralel dengan RAG) ──selectFigures──▶ SSE ev:figures
+/v1/ask ──analyzeFigureIntent (flash-lite)──▶ RPC match_manual_figures (paralel dengan RAG) ──selectFigures──▶ SSE ev:figures
 frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ──▶ FigureStrip / lightbox zoom
 ```
 
@@ -32,65 +32,47 @@ frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ─
   10 Agustus 2026. Kolom `embedding` boleh kosong, dan pilot memakai pencocokan judul/kata kunci/PN.
 - **Sorotan komponen** (`focus`) adalah overlay CSS di lightbox, dan gambar aslinya tidak diubah.
 
-## Aturan pemilihan (`cloudrun/src/figures.ts`)
+## Aturan pemilihan (`cloudrun/src/intent.ts` + `cloudrun/src/figures.ts`)
 
-1. Lookup hanya jalan kalau ada niat visual: `gambar`, `skema`, `diagram`, `wiring`, `pinout`, `letak`,
-   `posisi`, … atau susulan seperti "ada gambarnya?". Susulan memakai istilah dari pertanyaan user sebelumnya.
-   PN tanpa kata visual hanya memicu lookup kalau `MANUAL_FIGURES_AUTO_ON_PN=true`.
-2. Lookup dilewati untuk Live Voice, foto, rute casual, dan model di luar `MANUAL_FIGURES_MODELS`.
-3. Gambar diterima kalau salah satu syarat ini terpenuhi:
-   - PN cocok di ≤ 2 **grup assy** (halaman 1/2 & 2/2 gambar urai = satu grup);
-   - **semua** kata komponen ada di judul/kata kunci (satu kata boleh hilang hanya kalau kalimatnya panjang
-     dan ada frasa dua kata yang cocok);
-   - cosine ≥ 0,62 dan ada kecocokan leksikal (hanya kalau embedding diisi).
-4. Gambar urai (`exploded`, Parts Catalog) mendapat +4 kalau konteksnya sparepart (PN, seal kit, o-ring, katalog,
-   urai). Kalau tidak, −4 dan hanya ditawarkan lewat `more[0]`. Kata yang bukan nama assy ("sleeve") dicocokkan ke
-   satu baris legenda. Baris legenda yang cocok dengan PN/nama dikirim ke LLM (`items`) beserta nomor item.
-   PN 6 digit hanya dikenali kalau ada kata part/PN/nomor/kode.
-5. Workshop Manual hanya diutamakan untuk pertanyaan prosedur (bongkar/rakit/lepas/pasang). Jenis prosedur
-   memilih judul "Disassembly / Assembly / Removal and Installation of …". Troubleshooting mendapat +3 untuk
-   tes/ukur/setel/kode error. Backend mengirim penanda `#workshop`/`#troubleshooting` ke RPC (migration d).
-6. Foto brosur (`kind='photo'`) +5 untuk "foto/penampakan/tampak …". Halaman spesifikasi brosur +8 untuk pertanyaan
-   spesifikasi/dimensi/working range/lifting. Operator's Manual +3 untuk perawatan berkala dan +2 untuk
-   pengoperasian; skema rangkaian −2 untuk perawatan berkala. Penanda RPC: `#foto`, `#operator` (migration e).
-7. Kalau PN muncul di > 2 grup, tidak ada yang ditampilkan dan LLM diminta menanyakan nama komponennya.
-   Permintaan exploded view juga tidak dijawab dengan simbol skematik.
-5. Maksimal 2 gambar. Versi Standard/Optional dari komponen yang sama dihitung satu. Kandidat setara yang tidak
-   tampil disebut ke LLM ("bisa diminta").
-6. LLM mendapat catatan ringkas berisi judul dan halaman, larangan menulis URL, dan peringatan bahwa skema
-   ≠ letak fisik. Kalau user minta gambar tapi tidak ada, LLM diminta mengatakannya terus terang.
-7. TTFT tidak tertahan. Lookup jalan paralel dengan RAG. Setelah RAG siap, prompt hanya menunggu
-   `MANUAL_FIGURES_GRACE_MS` (250 ms). Kalau lewat, jawaban jalan tanpa catatan gambar, dan gambar tetap
-   ditempel setelah stream selesai (timeout lookup `MANUAL_FIGURES_TIMEOUT_MS`, 1500 ms).
-8. **Salah ketik dan singkatan** dibetulkan sebelum semua pencocokan (`normalisasiKetik`). Caranya: jarak huruf ≤ 1
-   atau kerangka konsonan yang sama/selisih 1 terhadap kata perintah. Contoh: gmbat/gambat/gmbr → gambar,
-   kitimkn → kirimkan, sy → saya, mksud → maksud, sklian → sekalian, dara → data, pemasanagn → pemasangan.
-   Istilah teknis dan kata biasa (kiri, crank, plate, lever, kit, seal, …) dijaga agar tidak ikut berubah.
-9. **Susulan pendek mewarisi konteks** pertanyaan sebelumnya (≤ 6 kata, bukan keluhan):
-   - Istilah generik saja ("pinnya di kabelnya") → komponen diambil dari pertanyaan lalu.
-   - Klarifikasi ("Plate valve maksudnya") → niat (pemasangan/cara kerja/…) dan istilah lama ikut.
-   - Niat milik pertanyaan sekarang (letak, cara kerja, prosedur, …) tidak ditimpa.
-   - Susulan gambar ("Gmbatny kirim") memakai rencana pertanyaan sumber yang sudah mewarisi konteks. Kalau
-     istilah dari pertanyaan tidak menghasilkan gambar, istilah dari jawaban AI sebelumnya dicoba (`alt`).
-10. **Gambar mengikuti konteks jawaban** (`sesuaikanKonteks`, `cloudrun/src/orchestrator.ts`):
-    - Sebelum jawaban ditulis, kandidat dinilai ulang dengan judul section data manual yang dipakai (bobot kecil,
-      hanya pemecah seri).
-    - Sesudah jawaban selesai, gambar **otomatis** wajib punya kata judul yang muncul di jawaban; kalau tidak,
-      gambarnya tidak ditempel. Gambar otomatis tidak lagi dikabarkan ke model sebelumnya, supaya jawaban tidak
-      menyebut "lihat gambar" untuk gambar yang batal.
-    - Gambar yang sudah dikabarkan ke model (permintaan eksplisit) tidak diganti; hanya chip-nya yang diselaraskan.
-    - Chip yang tidak nyambung dengan pertanyaan, data, maupun jawaban dibuang. Chip satu prosedur yang sama
-      (langkah 7/11/17) hanya muncul sekali.
-11. **Kesesuaian sumber dengan niat** (`tidakSesuaiNiat`):
-    - Konektor/wiring → tanpa Operator Manual dan Brosur.
-    - Foto hanya kalau diminta foto, atau untuk perawatan/spesifikasi.
-    - Keluhan otomatis → hanya Troubleshooting, Operational Principle, dan Circuit Diagram.
-    - Cara kerja/wiring → Operator Manual −3.
-    - Gambar varian unit lain (mis. ZX210K) tidak ditawarkan untuk ZX200-5G.
-    - Chip wajib memuat semua kata inti; kata posisi kiri/kanan dikecualikan.
-    - "gambar urai" tidak ditambahkan ke RPC kalau teknisi juga minta fungsi/letak/prosedur/tes.
-    - Replay 82 pertanyaan produksi 17–18 Nov: permintaan gambar tanpa hasil 5 → 1. Yang tersisa, "cara kerja arm
-      anti drift", memang tidak punya gambar penampang di data.
+1. **Maksud teknisi dibaca model kecil** (`analyzeFigureIntent`, `INTENT_MODEL` flash-lite, jalan paralel dengan RAG).
+   Model membaca pesan dan 4 pesan terakhir, lalu mengeluarkan JSON:
+   - `show`: `explicit` (minta lihat/letak/urai), `helpful` (gambar jelas membantu), atau `none` (harga, angka, sapaan).
+   - `purpose`: letak, cara_kerja, wiring, konektor, bongkar, rakit, lepas_pasang, urai, tes, troubleshooting,
+     foto_unit, spesifikasi, perawatan, pengoperasian, umum.
+   - `component`: istilah Inggris manual. "X + Y" untuk jalur dua komponen.
+   - `system`: hidrolik/listrik. Juga `partNumbers` dan `optional`.
+
+   Salah ketik ("gmbat", "kitimkn"), singkatan, dan susulan ("gambarnya kirim", "maksudnya plate valve") ditangani
+   model ini. LLM gagal → `intentCadangan` (regex sederhana, hanya permintaan gambar yang jelas).
+2. **Tujuan menentukan sumber** (`bobotSumber`):
+   - letak → gambar letak komponen (OP Component Layout).
+   - cara_kerja → prinsip kerja (OP).
+   - wiring → Circuit Diagram; konektor → konektor Circuit Diagram.
+   - bongkar/rakit/lepas_pasang → Workshop dengan judul Disassembly/Assembly/Removal.
+   - urai → Parts Catalog exploded.
+   - tes/troubleshooting → Troubleshooting (alur diagnosa didahulukan untuk keluhan, uji komponen untuk tes).
+   - foto_unit → galeri foto brosur; spesifikasi → halaman spesifikasi brosur/Operator Manual.
+   - perawatan/pengoperasian → Operator Manual.
+
+   Sumber yang salah untuk tujuannya ditolak, misalnya Operator Manual untuk wiring, atau foto untuk cara kerja.
+   Gambar layout hanya untuk tujuan letak. Gambar varian unit lain (ZX210K) tidak dipakai.
+3. **Komponen harus cocok:** semua kata `component` ada di judul/kata kunci (atau legenda gambar urai), atau
+   ≥ 66% kata dengan semua kata khas, atau cosine ≥ 0,72. PN cocok → +10. Ke RPC hanya dikirim kata khas + frasa
+   utuh. Kata umum seperti "valve" tidak dikirim sebagai kata tunggal, karena 30 slot akan terisi gambar control valve.
+4. **Jumlah:** `explicit` maks 2 gambar, `helpful` 1 gambar. Tombol (chip) maks 3, tanpa judul kembar. Untuk
+   wiring/cara kerja/konektor/troubleshooting ada tambahan tombol lembar penuh diagram sesuai `system`. Diminta
+   tapi tidak ada → lembar penuh (`sheetFallback`), atau kandidat dari judul section RAG (`intentDariRag`). PN di
+   > 2 assy tanpa nama komponen → model diminta menanyakan nama komponennya.
+5. **Ke model dan ke layar:**
+   - Gambar `explicit` dikabarkan ke model lewat `figurePromptNote` (judul, legenda, baris PN).
+   - Gambar `helpful` tidak dikabarkan. Sesudah jawaban selesai, gambar itu hanya ditempel kalau kata judulnya muncul
+     di jawaban (`saringDenganJawaban`).
+   - Diminta tapi gambar belum siap saat model mulai menulis → model diberi tahu gambar akan menyusul.
+6. TTFT tidak tertahan: prompt hanya menunggu `MANUAL_FIGURES_GRACE_MS` (250 ms) sesudah RAG siap. Timeout lookup
+   `MANUAL_FIGURES_TIMEOUT_MS` (1500 ms). Log: `[figures] explicit/letak komponen="starter relay" …`.
+   Telemetri: `figureTrigger` = `show:purpose:jumlah`.
+7. Diuji dengan RPC asli (22 kasus produksi 17–18 Nov, termasuk salah ketik dan susulan): 22/22 tepat sasaran.
+   Kasus yang belum ada gambarnya di data: penampang anti-drift valve.
 
 ## Menjalankan
 
@@ -115,7 +97,7 @@ where storage_path=…`. Jangan dihapus, karena riwayat chat masih merujuknya.
 
 ## Uji
 
-- `cd cloudrun && npm test`: suite *Gambar manual* (48 cek: intent, golden query, nol-gambar, PN ambigu,
+- `cd cloudrun && npm test`: suite *Gambar manual* (intent LLM, tujuan → sumber dgn fixture 7 dokumen, kasus produksi, PN ambigu,
   timeout, integrasi orkestrator) dan *SSE ev:figures* (urutan frame, Live Voice mati, canary model).
 - `node supabase/tests/manual_figures.pglite.mjs <manifest.json>`: migration diuji di Postgres WASM (PGlite +
   pgvector + pg_trgm). Mencakup jalan 2×, RLS anon/tanpa email, bucket privat, isolasi model, PN

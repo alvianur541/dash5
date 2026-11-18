@@ -208,7 +208,7 @@ enabled = false where storage_path = '…'`. **Jangan di-DELETE**, karena riwaya
 | `tools/figures/upload.py` | unggah aset + upsert baris (idempoten). Baris lama dari dokumen yang sama → `enabled=false` |
 | `supabase/migrations/20261117_manual_figures.sql` | tabel, trigger fts/search_text, index, RLS, bucket privat + policy storage, RPC `match_manual_figures` (SECURITY INVOKER) |
 | `supabase/tests/manual_figures.pglite.mjs` | uji migration offline di PGlite (22 cek) |
-| `cloudrun/src/figures.ts` | `planFigureQuery` (intent), `selectFigures` (aturan pilih), `lookupFigures` (RPC + timeout), `figurePromptNote` |
+| `cloudrun/src/figures.ts` | `analyzeFigureIntent` di intent.ts (maksud teknisi), `selectFigures` (tujuan → sumber), `lookupFigures` (RPC + timeout), `figurePromptNote` |
 | `cloudrun/src/orchestrator.ts` | lookup paralel dengan RAG, grace 250 ms sebelum prompt, catatan gambar ke LLM, `meta.figures` |
 | `cloudrun/server.js` | flag env, `deps.figures` (mati untuk Live Voice/foto/model non-canary), SSE `ev:'figures'` sebelum `meta` |
 | `cloudrun/src/types.ts` | `ManualFigureRef` + `Message.figures` (dipakai bersama oleh frontend) |

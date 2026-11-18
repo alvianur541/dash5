@@ -221,6 +221,94 @@ shouldSearch=false: "general" (greetings/acknowledgment kerja) atau "off_topic" 
   }
 }
 
+export const FIGURE_PURPOSES = ['letak', 'cara_kerja', 'wiring', 'konektor', 'bongkar', 'rakit', 'lepas_pasang', 'urai', 'tes',
+  'troubleshooting', 'foto_unit', 'spesifikasi', 'perawatan', 'pengoperasian', 'umum'] as const;
+export type FigurePurpose = typeof FIGURE_PURPOSES[number];
+
+export interface FigureIntent {
+  show: 'explicit' | 'helpful' | 'none';
+  purpose: FigurePurpose;
+  component: string;
+  system: 'hidrolik' | 'listrik' | '';
+  partNumbers: string[];
+  optional: boolean;
+}
+
+const FIGURE_INTENT_PROMPT = `You decide whether a heavy-equipment technician's chat message needs an OFFICIAL MANUAL FIGURE, and which one.
+Messages are Indonesian chat full of typos/abbreviations: gmbr/gbr/gmbat/gambat/gmbarny = gambar, kirimkn/kitimkn/krm = kirim, sy = saya,
+mksd/mksudny = maksud, sklian = sekalian, dmn/dmna = dimana, pngecekan = pengecekan, ynit = unit. Read the INTENT, not the spelling.
+Short follow-ups ("gambarnya kirim", "mana gambarnya", "cek lagi", "maksudnya plate valve", "pinnya di kabelnya") refer to the component
+and purpose of the conversation — resolve them from the context.
+
+show:
+- "explicit": the technician asks to SEE something — gambar/foto/skema/diagram/wiring/circuit/pinout/kirim gambar/tampilkan,
+  where a component is (letak/posisi/lokasi/dimana), inner parts/gambar urai.
+- "helpful": not asked, but one official figure clearly helps: how a specific component works, a procedure on a specific component
+  (bongkar/pasang/rakit/setel/ukur), a wiring/connector/pin check, a symptom tied to one component or system.
+- "none": price/stock/promo, part-number list only, a single value (berat, kapasitas, torsi, tekanan standar), service-interval
+  part lists, greetings, chat about the assistant, off-topic.
+
+purpose (what the figure must show):
+letak = physical location/layout | cara_kerja = how it works, cross-section, function, oil flow | wiring = electrical circuit / wire path
+konektor = connector, pin, housing | bongkar = disassembly/overhaul | rakit = assembly / installing inner parts (pemasangan)
+lepas_pasang = removal & installation of a whole unit | urai = exploded view, inner parts, part-number positions
+tes = test/measurement/adjustment procedure | troubleshooting = symptom diagnosis | foto_unit = photos/appearance/design of the machine
+spesifikasi = dimensions, working range, spec sheet | perawatan = maintenance, greasing, oil/filter service
+pengoperasian = operating controls, switches, monitor screens | umum = anything else
+
+component: the English term used in Hitachi manuals, 1-5 words, no model names. Translate: pompa utama -> main pump,
+motor swing -> swing motor, EC motor / motor gas -> stepping motor, lampu depan/kerja -> work light, aki -> battery,
+kunci kontak -> key switch, sensor tekanan pompa -> pump delivery pressure sensor, N sensor -> engine speed sensor.
+Two components linked by a path ("dari X ke Y") -> "X + Y". Empty "" only for whole-machine photos or spec sheets.
+system: "hidrolik" for hydraulic parts/circuits, "listrik" for electrical, otherwise "".
+partNumbers: part numbers literally written in the message (e.g. "4179155", "YA00001400"), otherwise [].
+optional: true only when attachment/breaker/optional is mentioned.
+
+Examples:
+"Kitimkn sy gambat inner parts arm regenerative dan fungsiny" -> {"show":"explicit","purpose":"cara_kerja","component":"arm regenerative valve","system":"hidrolik","partNumbers":[],"optional":false}
+"Gmbatny kirim" [context: "Cara pemasanagn valve pada main pump" then "Plate valve mksudny"] -> {"show":"explicit","purpose":"rakit","component":"valve plate","system":"hidrolik","partNumbers":[],"optional":false}
+"pinnya di kabelnya" [context: "cek pin di ec motor"] -> {"show":"helpful","purpose":"konektor","component":"stepping motor","system":"listrik","partNumbers":[],"optional":false}
+"lokasi relay dimana" [context: starting circuit] -> {"show":"explicit","purpose":"letak","component":"starter relay","system":"listrik","partNumbers":[],"optional":false}
+"jalur dari ec motor ke ecu,,kirim detail gambarnya" -> {"show":"explicit","purpose":"wiring","component":"stepping motor + ECF","system":"listrik","partNumbers":[],"optional":false}
+"cara kerja starting circuit" -> {"show":"helpful","purpose":"cara_kerja","component":"starting circuit","system":"listrik","partNumbers":[],"optional":false}
+"Cek cara bongkar travel motor" -> {"show":"helpful","purpose":"bongkar","component":"travel motor","system":"hidrolik","partNumbers":[],"optional":false}
+"Ynit tidak mau swing" -> {"show":"helpful","purpose":"troubleshooting","component":"swing","system":"hidrolik","partNumbers":[],"optional":false}
+"Ada gambar cara pngecekanny" [context: unit tidak mau swing] -> {"show":"explicit","purpose":"tes","component":"swing","system":"hidrolik","partNumbers":[],"optional":false}
+"Kit seal arm,,coba kirim part number sm gambarny" -> {"show":"explicit","purpose":"urai","component":"arm cylinder","system":"hidrolik","partNumbers":[],"optional":false}
+"Gambar part 4179155" -> {"show":"explicit","purpose":"urai","component":"","system":"","partNumbers":["4179155"],"optional":false}
+"Coba kirim jangkauan unitnya" -> {"show":"explicit","purpose":"spesifikasi","component":"working range","system":"","partNumbers":[],"optional":false}
+"Foto unitny" -> {"show":"explicit","purpose":"foto_unit","component":"","system":"","partNumbers":[],"optional":false}
+"harga seal kit swing motor" / "berapa berat travel device" / "parts ps 2000 jam" / "Hei gemini" -> {"show":"none","purpose":"umum","component":"","system":"","partNumbers":[],"optional":false}
+
+Output ONE line of JSON with exactly: show, purpose, component, system, partNumbers, optional.`;
+
+export async function analyzeFigureIntent(userInput: string, history: Message[]): Promise<FigureIntent | null> {
+  const ctx = history.slice(-4).filter(m => m.content?.trim())
+    .map(m => `${m.role === 'user' ? 'Technician' : 'AI'}: ${m.content.trim().slice(0, m.role === 'user' ? 200 : 300)}`).join('\n');
+  try {
+    const res = await stage('figure_intent', () => callProxy({
+      contents: [{ role: 'user', parts: [{ text: `${ctx ? `Conversation so far:\n${ctx}\n\n` : ''}Technician message: "${userInput}"` }] }],
+      systemInstruction: { parts: [{ text: FIGURE_INTENT_PROMPT }] },
+      generationConfig: { maxOutputTokens: 160, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
+    }, false, INTENT_MODEL));
+    const raw = getText(res.candidates?.[0]?.content?.parts ?? []);
+    const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+    if (!json) return null;
+    const p = JSON.parse(json) as Partial<FigureIntent>;
+    return {
+      show: p.show === 'explicit' || p.show === 'helpful' ? p.show : 'none',
+      purpose: FIGURE_PURPOSES.includes(p.purpose as FigurePurpose) ? p.purpose as FigurePurpose : 'umum',
+      component: String(p.component ?? '').replace(/\b(?:zx|zw)\d+\S*/gi, '').trim().slice(0, 80),
+      system: p.system === 'hidrolik' || p.system === 'listrik' ? p.system : '',
+      partNumbers: Array.isArray(p.partNumbers) ? p.partNumbers.map(x => String(x).replace(/[^0-9A-Za-z]/g, '').toUpperCase()).filter(x => x.length >= 6).slice(0, 4) : [],
+      optional: p.optional === true,
+    };
+  } catch (err) {
+    console.warn('[figure-intent] gagal: %s', (err as Error)?.message);
+    return null;
+  }
+}
+
 function ctxSnippet(m: Message): string {
   const c = m.content.trim();
   if (m.role === 'user' || c.length <= 420) return c.slice(0, 420);
