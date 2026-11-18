@@ -23,7 +23,9 @@ function useFigureUrl(path: string): Load {
 
 const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 
-const judulKartu = (t: string) => t
+const tanpaUrai = (t: string) => t.replace(/\s+—\s+gambar urai(?:\s+(\d+\/\d+))?/i, (_m, hal?: string) => (hal ? ` ${hal}` : ''));
+
+const judulKartu = (t: string) => tanpaUrai(t)
   .replace(/\s+·\s+.*$/, '')
   .replace(/\s*\[\d+\/\d+\]/g, '')
   .replace(/\s*\(hal\.[^)]*\)/gi, '')
@@ -237,7 +239,7 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
     <>
       <div className="table-modal-bar">
         <div className="figure-lightbox-head">
-          <span className="table-modal-title figure-lightbox-title">{figure.title}</span>
+          <span className="table-modal-title figure-lightbox-title">{tanpaUrai(figure.title)}</span>
           {galleryCount > 1 && galleryIndex >= 0 && (
             <span className="figure-gallery-count">{galleryIndex + 1}/{galleryCount}</span>
           )}
