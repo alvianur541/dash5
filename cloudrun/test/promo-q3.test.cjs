@@ -102,7 +102,7 @@ module.exports = async () => {
     const user = sent.contents[sent.contents.length - 1].parts.map(p => p.text).join('\n');
     const sys = sent.systemInstruction.parts[0].text;
     t(user.includes('Rp 516.474') && user.includes('Periode Promo  : 8 Oktober 2026'), 'promo aktif → harga & periode Q3 sampai ke model');
-    t(sys.includes('CONTROL VALVE KIT') && sys.includes('[Unit: …]') && !sys.includes('REMAN COMPONENT'), 'system prompt: section Q3 ZX200 + aturan unit sekelas');
+    t(sys.includes('CONTROL VALVE KIT') && sys.includes('[Unit: …]') && sys.includes('REMAN COMPONENT') && sys.includes('INNER PART KOMPONEN HIDROLIK'), 'system prompt: section Q3 ZX200 + aturan unit sekelas');
     t(teks.includes('| Rp 645.593 | 20% | Rp 516.474 |'), `jawaban promo utuh setelah safety net (${teks.slice(-120)})`);
   } finally { process.env.PROMO_UJI = 'off'; }
   return done();

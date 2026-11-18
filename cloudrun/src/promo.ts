@@ -1,8 +1,6 @@
 export const PROMO_KATEGORI = 'PROMO Q3 FY2026';
 export const PROMO_BERAKHIR = '2026-12-31';
 
-export const PROMO_KATEGORI_LAMA: readonly string[] = ['PROMO Q2 FY2026'];
-
 const tanggalJakarta = (now: Date): string =>
   new Date(now.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
 
@@ -34,17 +32,6 @@ export function tanpaHargaDb(text: string): string {
       .replace(/--- HARGA PROMO \(khusus PN di atas\) ---/g, '--- PARTS TERDAFTAR (khusus PN di atas) ---')
       .replace(/PARTS CATALOG & PROMO/g, 'PARTS CATALOG')];
   }).join('\n');
-}
-
-const CATATAN_PROMO_LAMA = 'Catatan: daftar PN ini berasal dari program promo yang SUDAH BERAKHIR, bukan promo yang sedang berjalan. PN di sini tidak mendapat harga promo; harga yang berlaku hanya harga normal. Kalau teknisi menanyakan harga/promo PN ini, sampaikan singkat bahwa PN ini tidak termasuk promo yang sedang berjalan.';
-
-const sisipCatatan = (c: string): string => {
-  const i = c.indexOf('\n');
-  return i < 0 ? `${c}\n${CATATAN_PROMO_LAMA}` : `${c.slice(0, i)}\n${CATATAN_PROMO_LAMA}${c.slice(i)}`;
-};
-
-export function bersihkanPromoLama<T extends { content: string; metadata?: any }>(rows: T[]): T[] {
-  return rows.map(r => PROMO_KATEGORI_LAMA.includes(r.metadata?.Kategori) ? { ...r, content: sisipCatatan(tanpaHargaDb(r.content)) } : r);
 }
 
 const angkaRp = (s: string): string => s.replace(/\D/g, '');
