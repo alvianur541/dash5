@@ -23,6 +23,8 @@ import json, os, re, statistics, sys, time, urllib.error, urllib.request
 project, runs, baseline, extra, sysfile = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
 think = os.environ.get("THINK", "low")
 H = {"Authorization": "Bearer " + os.environ["TOKEN"], "Content-Type": "application/json"}
+if os.environ.get("PRIORITY") == "1":
+    H["X-Vertex-AI-LLM-Shared-Request-Type"] = "priority"
 BASE = f"https://aiplatform.googleapis.com/v1beta1/projects/{project}/locations/global/publishers/google/models"
 
 def call(url, body=None, headers=H, timeout=150):
@@ -167,5 +169,5 @@ print("\n  Catatan: di produksi, waktu ke huruf pertama bertambah ~2-4 dtk (anal
       "\n  Bandingkan antar model pada tabel yang sama, bukan dengan angka produksi.")
 PY
 
-echo "Project: $PROJECT | pembanding: $BASELINE | run: $RUNS"
-TOKEN="$TOKEN" THINK="$THINK" python3 "$TMP/uji.py" "$PROJECT" "$RUNS" "$BASELINE" "${MODELS:-}" "$SYS"
+echo "Project: $PROJECT | pembanding: $BASELINE | run: $RUNS | priority: ${PRIORITY:-0}"
+TOKEN="$TOKEN" THINK="$THINK" PRIORITY="${PRIORITY:-0}" python3 "$TMP/uji.py" "$PROJECT" "$RUNS" "$BASELINE" "${MODELS:-}" "$SYS"

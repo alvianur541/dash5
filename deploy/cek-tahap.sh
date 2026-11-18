@@ -27,4 +27,14 @@ for (const list of Object.values(byRid)) {
 }
 console.log(`\nsebelum model mulai (cari+rerank+intent): median ${med(preLlm)} dtk, p90 ${p90(preLlm)} dtk, n=${preLlm.length}`);
 console.log(`huruf pertama keluar: median ${med(first)} dtk, p90 ${p90(first)} dtk, n=${first.length}`);
+const lambat = Object.entries(byRid).map(([rid, list]) => ({ rid, list, f: (list.find(e => e.stage === "first_text") || {}).start_ms }))
+  .filter(x => x.f).sort((a, b) => b.f - a.f).slice(0, Number(process.env.WATERFALL || 8));
+const dt = ms => (ms / 1000).toFixed(2);
+for (const { rid, list, f } of lambat) {
+  console.log(`\n${rid}  huruf pertama ${dt(f)} dtk`);
+  for (const e of list.filter(e => e.stage !== "first_text").sort((a, b) => a.start_ms - b.start_ms)) {
+    const nama = e.stage + (e.op ? ` ${e.op}` : "") + (e.model ? ` ${e.model}` : "") + (e.thinking ? ` ${e.thinking}` : "");
+    console.log(`  ${dt(e.start_ms).padStart(6)} → ${dt(e.start_ms + e.wall_ms).padStart(6)}  ${nama}`);
+  }
+}
 '

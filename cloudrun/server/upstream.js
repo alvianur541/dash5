@@ -128,6 +128,7 @@ async function vertexFetch(model, body, { stream, signal, label }) {
   const stallMs = !stream
     ? STALL_MS_NONSTREAM
     : (mikirPanjang ? STALL_MS_STREAM_MIKIR : STALL_MS_STREAM_CEPAT);
+  if (stream && process.env.VERTEX_PRIORITY === 'on' && GLOBAL_MODEL_RE.test(model)) headers['X-Vertex-AI-LLM-Shared-Request-Type'] = 'priority';
   let upstream = await fetchAntiMacet(url, { method: 'POST', headers, body: payload }, signal, label, stallMs);
   const msFetch = Date.now() - tFetch;
   if (msAuth > 1000 || msFetch > 3000) {

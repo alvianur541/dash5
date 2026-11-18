@@ -62,6 +62,12 @@ module.exports = async function () {
     rpc.length = 0;
     const r2 = await runWithDeps(d, () => lookupFigures('ZX200-5G', { ...it, component: 'wiper' }, new Array(3072).fill(0.1)));
     t(!r2.figures.length && rpc.some(a => a.p_query_embedding) && rpc.findIndex(a => a.p_query_embedding) >= rpc.length - 1, 'tak ada gambar dari kata → baru dicoba sekali lagi dengan embedding');
+    let dipanggil = 0;
+    const malas = async () => { dipanggil++; return new Array(3072).fill(0.1); };
+    const r3 = await runWithDeps(d, () => lookupFigures('ZX200-5G', it, malas));
+    t(r3.figures.length === 1 && dipanggil === 0, 'gambar ketemu dari kata → embedding tidak dihitung sama sekali (hemat ±0,45 dtk + kuota embedding)');
+    await runWithDeps(d, () => lookupFigures('ZX200-5G', { ...it, component: 'wiper' }, malas));
+    t(dipanggil === 1, 'embedding baru dihitung kalau kata-kata tidak menemukan gambar');
   }
 
   {

@@ -547,8 +547,11 @@ export async function resolveMultiAspectQuery(
     const [tm, parts] = await Promise.all([
       wantTm ? (async () => {
         emit({ type: 'tool_call', tool: 'search_technical_manual' });
-        const r = await searchTechnicalManualMulti([clean], model, MULTI_ASPECT_TM_TOP).catch(() => empty);
-        const literalSpec = await findSpecLines(model, clean, r.content).catch(() => null);
+        const [r, spec] = await Promise.all([
+          searchTechnicalManualMulti([clean], model, MULTI_ASPECT_TM_TOP).catch(() => empty),
+          findSpecLines(model, clean, '').catch(() => null),
+        ]);
+        const literalSpec = spec && (spec.split('\n\n---\n\n').filter(p => !r.content.includes(p.split('\n')[0])).join('\n\n---\n\n') || null);
         const merged = literalSpec && !r.content.includes(literalSpec)
           ? { ...r, content: [literalSpec, r.content].filter(Boolean).join('\n\n---\n\n'), hasResults: true,
               evidence: [...evidenceBlocks(literalSpec), ...(r.evidence ?? evidenceBlocks(r.content))], confidence: r.confidence ?? 'medium' as Confidence }

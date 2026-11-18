@@ -205,7 +205,7 @@ async function cariKandidat(model: string, it: FigureIntent, terms: string[], em
   return data ?? [];
 }
 
-export async function lookupFigures(model: string, it: FigureIntent, embedding?: number[] | null): Promise<FigureResult> {
+export async function lookupFigures(model: string, it: FigureIntent, embedding?: number[] | null | (() => Promise<number[] | null>)): Promise<FigureResult> {
   const base: FigureResult = { intent: it, figures: [], more: [] };
   if (it.show === 'none' && !it.partNumbers.length) return base;
   if (it.fullSheet) {
@@ -215,7 +215,6 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   const terms = rpcTerms(it);
   if (!terms.length && !it.partNumbers.length) return { ...base, reason: 'no_match' };
   const t0 = Date.now();
-  const emb = embedding && embedding.length === 3072 ? embedding : null;
   const tag = new Set(RPC_TAG[it.purpose] ?? []);
   const tanpaTag = terms.filter(t => !tag.has(t));
   const frasa = tanpaTag.filter(t => t.includes(' '));
@@ -228,7 +227,8 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
     return gabung;
   });
   let out = Array.isArray(data) ? selectFigures(it, data, model) : null;
-  if (emb && (!out || !out.figures.length)) {
+  const emb = embedding && (!out || !out.figures.length) ? (typeof embedding === 'function' ? await embedding().catch(() => null) : embedding) : null;
+  if (emb && emb.length === 3072) {
     const lagi = await cariKandidat(model, it, terms, emb);
     const out2 = Array.isArray(lagi) ? selectFigures(it, lagi, model) : null;
     if (out2 && (out2.figures.length || !out)) { data = lagi; out = out2; }

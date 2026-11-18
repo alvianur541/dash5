@@ -13,7 +13,7 @@ import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, nam
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate } from './templates';
-import { lookupFigures, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog } from './figures';
+import { lookupFigures, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
 import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, REDO_RE, type RagRouteResult } from './routes';
@@ -182,9 +182,7 @@ export async function generateResponseStream(
     if (!dibaca) return null;
     const it: FigureIntent = dibaca.show === 'none' && figCfg.autoOnPn && dibaca.partNumbers.length ? { ...dibaca, show: 'helpful', purpose: 'urai' } : dibaca;
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !figCfg.autoOnPn)) return { intent: it, figures: [], more: [] };
-    const emb = it.component && !it.partNumbers.length
-      ? await Promise.race([getEmbedding(it.component).catch(() => null), new Promise<null>(r => setTimeout(() => r(null), 350))])
-      : null;
+    const emb = it.component && !it.partNumbers.length ? () => getEmbedding(it.component) : null;
     return lookupFigures(model, it, emb);
   }) : null;
 
@@ -248,18 +246,26 @@ export async function generateResponseStream(
   let figRes = figPromise ? await Promise.race([figPromise, new Promise<null>(r => setTimeout(() => r(null), FIGURE_GRACE_MS))]) : null;
   const petaKatalog = petaPromise ? await petaPromise : [];
   if (!bolehGambar(figRes)) figRes = null;
+  let cadanganGambar: Promise<FigureResult> | null = null;
   if (figRes?.intent.show === 'explicit' && !figRes.figures.length && !figRes.suggestions?.length && ragContent) {
     const dariRag = intentDariRag(ragContent, figRes.intent);
     if (dariRag) {
-      const fb = await stage('figures', () => lookupFigures(model, dariRag));
-      if (fb.figures.length) figRes = fb;
+      cadanganGambar = stage('figures', () => lookupFigures(model, dariRag));
+      const fb = await Promise.race([cadanganGambar, new Promise<null>(r => setTimeout(() => r(null), FIGURE_GRACE_MS))]);
+      if (fb) {
+        if (fb.figures.length) figRes = fb;
+        cadanganGambar = null;
+      }
     }
   }
   const notaKatalog = catatanKatalog(petaKatalog);
+  const notaGambar = cadanganGambar ? CATATAN_GAMBAR_MENYUSUL
+    : figRes ? (figRes.intent.show === 'explicit' ? figurePromptNote(figRes) : '')
+    : figPromise && wantsFigure(trimmed) ? CATATAN_GAMBAR_MENYUSUL : '';
   const figNote = figCfg?.enabled
     ? notaKatalog && !figRes?.figures.length
       ? notaKatalog
-      : `${figRes ? (figRes.intent.show === 'explicit' ? figurePromptNote(figRes) : '') : figPromise && wantsFigure(trimmed) ? CATATAN_GAMBAR_MENYUSUL : ''}${notaKatalog}`
+      : `${notaGambar}${notaKatalog}`
     : wantsFigure(trimmed)
       ? '\n\n[MODE SUARA: lampiran gambar tidak ditampilkan di layar pada mode suara — jelaskan isi atau komponennya secara lisan dan sarankan tanya lewat chat teks bila butuh melihat gambarnya; JANGAN katakan gambarnya "belum tersedia di arsip".]'
       : '';
@@ -284,7 +290,8 @@ export async function generateResponseStream(
     generationConfig:  { maxOutputTokens, temperature: 0.3, thinkingConfig: { thinkingLevel } },
   }, onChunk, pakaiWeb))), ragContent, history);
   const figTelat = figRes ? null : figPromise ? await figPromise : null;
-  const figMentah = figRes ?? (bolehGambar(figTelat) ? figTelat : null);
+  const figCadangan = cadanganGambar ? await cadanganGambar : null;
+  const figMentah = figCadangan?.figures.length ? figCadangan : figRes ?? (bolehGambar(figTelat) ? figTelat : null);
   const figSaring = figMentah && jawaban ? saringDenganJawaban(figMentah, jawaban) : figMentah;
   const gambarKatalog = pilihGambarKatalog(petaKatalog, jawaban);
   const figFinal = gabungGambarKatalog(figSaring, gambarKatalog, figSaring?.intent ?? { show: 'helpful', purpose: 'urai', component: '', system: '', partNumbers: [], optional: false, fullSheet: false });

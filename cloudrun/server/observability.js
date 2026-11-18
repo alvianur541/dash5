@@ -45,6 +45,7 @@ function registerMetrics(app) {
       usage_log: USAGE_LOG_ON ? 'on' : 'off',
       uji_model: /^[a-z0-9.-]{3,60}$/.test(process.env.UJI_MODEL || '') ? process.env.UJI_MODEL : '-',
       thinking_diagnosa: process.env.THINKING_DIAGNOSA === 'medium' ? 'medium' : 'low',
+      prioritas: process.env.VERTEX_PRIORITY === 'on' ? 'on' : 'off',
       web_pelengkap: ['off', 'medium'].includes((process.env.WEB_PELENGKAP || '').toLowerCase()) ? process.env.WEB_PELENGKAP.toLowerCase() : 'low',
     };
     const uptime = Math.round((Date.now() - _stat.mulai) / 1000);
