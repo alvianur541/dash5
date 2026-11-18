@@ -76,7 +76,7 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
     case 'tes': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 3 : 5) : ws ? 0 : op ? 0 : -3;
     case 'troubleshooting': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 5 : 3) : op && !layout ? 2 : cd ? 1 : -4;
     case 'foto_unit': return -6;
-    case 'spesifikasi': return br && c.kind === 'sheet' ? 6 : om ? 3 : op && /specification/i.test(c.title) ? 2 : -3;
+    case 'spesifikasi': return /\bdimensions?\b/i.test(c.title) ? 6 : br && c.kind === 'sheet' ? 6 : om ? 3 : op && /specification/i.test(c.title) ? 2 : -3;
     case 'perawatan': case 'pengoperasian': return om ? 5 : -2;
     default: return op ? 2 : cd ? 1 : ws || pc ? -2 : 0;
   }
@@ -96,7 +96,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   const inti = words.filter(x => !GENERIK.has(x));
   const cov = words.length ? hit.length / words.length : 0;
   const cocok = c.pn_hit || (words.length > 0 && cov === 1) || (words.length >= 3 && cov >= 0.66 && inti.every(x => hit.includes(x)))
-    || (c.cos_sim ?? 0) >= 0.72 || (!words.length && w > 0);
+    || (c.cos_sim ?? 0) >= 0.72 || (!words.length && w > 0 && (it.purpose === 'foto_unit' || it.purpose === 'spesifikasi'));
   if (!cocok) return null;
   const frasa = words.length >= 2 && judul.includes(` ${words.join(' ')} `) ? 2 : 0;
   const diJudul = words.filter(x => ada(x, judul)).length;
@@ -300,21 +300,18 @@ export function pilihGambarKatalog(peta: PetaKatalog[], jawaban: string, maks = 
   const disebut = new Map<string, number>();
   for (const m of jawaban.matchAll(PN_JAWABAN_RE)) {
     const k = pnBersih(m[0]);
-    if (!disebut.has(k)) disebut.set(k, m.index ?? 0);
+    for (const v of [k, k.replace(/(\d)[A-Z]{1,4}$/, '$1')]) if (!disebut.has(v)) disebut.set(v, m.index ?? 0);
   }
-  const teks = kunciJudul(jawaban);
   const dipakai = peta.map(p => {
     const kutip = p.pns.filter(x => disebut.has(x));
-    const pertama = Math.min(...kutip.map(x => disebut.get(x)!), Infinity);
-    const judul = dasarJudul(p.section);
-    return { p, kutip, pertama, sebutJudul: judul.length >= 5 && teks.includes(judul) };
-  }).filter(x => x.kutip.length || x.sebutJudul)
+    return { p, kutip, pertama: Math.min(...kutip.map(x => disebut.get(x)!), Infinity) };
+  }).filter(x => x.kutip.length)
     .sort((a, b) => b.kutip.length - a.kutip.length || a.pertama - b.pertama);
   const varian = (f: FigureCandidate) => `${kunciJudul(f.title)}|${/gambar urai\s+(\d+\/\d+)/i.exec(f.title)?.[1] ?? ''}`;
   const out: FigureCandidate[] = [];
   const tercakup = new Set<string>();
-  for (const { p, kutip, sebutJudul } of dipakai) {
-    if (kutip.length && kutip.every(x => tercakup.has(x)) && !sebutJudul) continue;
+  for (const { p, kutip } of dipakai) {
+    if (kutip.every(x => tercakup.has(x))) continue;
     kutip.forEach(x => tercakup.add(x));
     const k = new Set(kutip);
     const kena = p.figures.filter(f => (f.part_numbers ?? []).some(x => k.has(pnBersih(x))));
@@ -327,8 +324,7 @@ export function pilihGambarKatalog(peta: PetaKatalog[], jawaban: string, maks = 
 
 export function catatanKatalog(peta: PetaKatalog[]): string {
   if (!peta.length) return '';
-  const nama = [...new Set(peta.map(p => p.section))].slice(0, 8).join('; ');
-  return `\n\n[GAMBAR URAI PARTS CATALOG: aplikasi menempelkan otomatis gambar urai resmi untuk section Parts Catalog yang part number-nya kamu kutip (${nama}). Sebut nama section dan nomor item di kalimat/tabel yang membahasnya agar teknisi bisa mencocokkan di gambar. JANGAN bilang gambar tidak tersedia/belum ketemu untuk section ini, dan JANGAN menulis link/URL atau sintaks gambar.]`;
+  return '\n\n[GAMBAR URAI PARTS CATALOG: aplikasi menempelkan otomatis gambar urai resmi HANYA untuk section Parts Catalog yang part number-nya kamu kutip di jawaban. Untuk part yang PN-nya kamu kutip: sebut nama section dan nomor item agar teknisi bisa mencocokkan di gambar, dan JANGAN bilang gambarnya tidak tersedia. JANGAN menyebut gambar section/komponen lain sebagai pengganti, JANGAN menulis "terlampir" untuk komponen yang PN-nya tidak kamu kutip, JANGAN menulis link/URL atau sintaks gambar.]';
 }
 
 export function gabungGambarKatalog(res: FigureResult | null, katalog: ManualFigureRef[], intent: FigureIntent): FigureResult | null {

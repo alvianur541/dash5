@@ -3,7 +3,7 @@ import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, type PromptNeed } fro
 import { UnitModel, Message, InlineImage } from './types';
 import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
 import { deps } from './deps';
-import { resolveQuestion } from './question';
+import { resolveQuestion, lengkapiRiwayatFoto } from './question';
 import { auditMeasurements } from './grounding';
 import { evidenceBlocks } from './evidence';
 import { stage } from './telemetry';
@@ -154,6 +154,7 @@ export async function generateResponseStream(
   onAgentEvent?: AgentEventEmit,
 ): Promise<string> {
   resetUsage();
+  history = lengkapiRiwayatFoto(history);
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
 
   const trimmed = sanitize(userInput);
@@ -324,6 +325,7 @@ export async function generateResponse(
   onAgentEvent?: AgentEventEmit,
 ): Promise<string> {
   resetUsage();
+  history = lengkapiRiwayatFoto(history);
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
   const userInput = sanitize(rawInput);
   deps().resolvedQuestion = resolveQuestion(userInput, history, model);

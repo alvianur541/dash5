@@ -32,15 +32,15 @@ module.exports = async function () {
   const regulator = pilihGambarKatalog(peta, 'Seal kit regulator `4455719` dan `YB00000330`, regulator assy `YB60000400` / `YB60000401`.');
   t(regulator.length === 2 && regulator.every(f => /^REGULATOR;PUMP/.test(f.title)) && new Set(regulator.map(f => f.pageNum)).size === 2,
     'jawaban mengutip PN regulator → 2 gambar REGULATOR;PUMP (regulator 1 & 2, halaman beda)', regulator.map(f => f.title).join(' | '));
-  const assy = pilihGambarKatalog(peta, 'Main pump assy `YB60001657` PUMP-DEVICE — Belum tersedia.');
-  t(assy.length === 1 && /^PUMP DEVICE/.test(assy[0].title), 'PUMP DEVICE ada di 2 katalog → cukup satu gambar (tidak kembar)', assy.map(f => `${f.title} ${f.docName}`).join(' | '));
+  const assy = pilihGambarKatalog(peta, 'Main pump reman `YB60001225PI` PUMP-DEVICE Rp 132.640.480.');
+  t(assy.length === 1 && /^PUMP DEVICE/.test(assy[0].title), 'PN reman bersufiks (YB60001225PI) cocok ke baris katalog YB60001225; PUMP DEVICE ada di 2 katalog → cukup satu gambar', assy.map(f => `${f.title} ${f.docName}`).join(' | '));
   const pump = pilihGambarKatalog(peta, '| `YB00001703` | BRG;Roll |\n| `2052956` | Rotor |');
   t(pump.length >= 1 && pump.every(f => /^PUMP;UNIT/.test(f.title)), 'PN rotor/bearing pump unit → gambar urai PUMP;UNIT (halaman yang memuat PN-nya)', pump.map(f => f.title).join(' | '));
   t(pilihGambarKatalog(peta, 'Main pump adalah pompa piston aksial bent-axis.').length === 0, 'jawaban tidak memakai data katalog (tanpa PN) → tanpa gambar katalog');
   const banyak = pilihGambarKatalog(peta, FX.chunks.flatMap(c => c.pns.slice(0, 3)).map(p => `\`${p}\``).join(', '));
   t(banyak.length <= 4, `jumlah gambar katalog dibatasi (${banyak.length} ≤ 4)`);
 
-  t(/GAMBAR URAI PARTS CATALOG/.test(catatanKatalog(peta)) && /JANGAN bilang gambar tidak tersedia/.test(catatanKatalog(peta)) && catatanKatalog([]) === '',
+  t(/GAMBAR URAI PARTS CATALOG/.test(catatanKatalog(peta)) && /JANGAN bilang gambarnya tidak tersedia/.test(catatanKatalog(peta)) && catatanKatalog([]) === '',
     'model diberi tahu gambar urai menyusul otomatis → tidak menulis "gambar belum ketemu"');
 
   const op = { id: 'op', title: 'Outline (Pump Device)', kind: 'component', kategori: 'OPERATIONAL PRINCIPLE', docName: 'OP', pageNum: 1, storagePath: 'op.webp', width: 1, height: 1 };

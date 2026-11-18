@@ -23,7 +23,7 @@ export { wantsNumeric, rankAndSelect } from '../src/rag/retrieve';
 export { unitFeatureIntent } from '../src/routes';
 export { promoAktif, tanpaHargaDb, hargaPromo, PROMO_BERAKHIR, PROMO_KATEGORI } from '../src/promo';
 export { fetchHexParts, hargaWeb, blokHargaWeb, resetHargaWebCache, pilihPnHarga, MINTA_HARGA_RE, lengkapiHarga } from '../src/rag';
-export { resolveQuestion } from '../src/question';
+export { resolveQuestion, lengkapiRiwayatFoto } from '../src/question';
 export { SYSTEM_PROMPT } from '../src/constants';
 export { groundClaim, auditMeasurements } from '../src/grounding';
 export { stage } from '../src/telemetry';

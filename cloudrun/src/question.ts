@@ -18,6 +18,17 @@ export interface ResolvedQuestion {
   readonly aspects: readonly string[];
   readonly acceptedOffer: string | null;
 }
+export function lengkapiRiwayatFoto(history: Message[]): Message[] {
+  return history.map((m, i) => {
+    if (m.role !== 'user' || m.content?.trim()) return m;
+    const jawab = history[i + 1];
+    if (jawab?.role !== 'assistant' || !jawab.content?.trim()) return m;
+    const kode = [...new Set((jawab.content.match(/\b\d{5}-\d{1,2}\b|\b[EW]:\s?\d{3,4}\b/g) ?? []).map(k => k.replace(/-0(\d)$/, '-$1')))].slice(0, 6);
+    const kalimat = jawab.content.replace(/[#*`|>_]+/g, ' ').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0].slice(0, 220);
+    return { ...m, content: `[Foto dari teknisi]${kode.length ? ` kode ${kode.join(', ')}` : ''}: ${kalimat}` };
+  });
+}
+
 const COMPONENT_RE = /travel device|swing device|swing motor|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
 const ATTRIBUTE_RE = /berat|weight|pressure|tekanan|resistance|resistansi|kapasitas|capacity|length|panjang|diameter|torque|torsi|harga|price|part number|\bpn\b/i;
 const KATA_TINDAKAN = new Set(['kirim', 'kirimkan', 'cari', 'carikan', 'cariin', 'part', 'parts', 'number', 'nomor', 'gambar', 'gambarny', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'skema', 'diagram', 'foto', 'fotonya', 'harga', 'minta', 'bantu', 'tunjuk', 'tampilkan', 'lihat', 'liat', 'posisi', 'posisinya', 'posisiny', 'letak', 'letaknya', 'dalaman', 'daleman', 'pengecekan', 'pngecekan', 'pengecekannya', 'pengecekanny', 'ngecek', 'periksa', 'pemeriksaan']);
