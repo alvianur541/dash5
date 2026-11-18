@@ -45,23 +45,30 @@ export async function searchServiceIntervalParts(
   };
 }
 
+const SUMBER_PN = ['PARTS CATALOG', PROMO_KATEGORI, 'OH PACKAGE', 'ENGINE PARTS CATALOG', 'CPM', 'TECHNICAL NEWS', ...PROMO_KATEGORI_LAMA];
+
 export async function exactPartRows(pn: string, model: string): Promise<HybridResult[]> {
   if (!sb()) return [];
-  const kategori = new Set<string>(['PARTS CATALOG', 'ENGINE PARTS CATALOG', PROMO_KATEGORI, ...PROMO_KATEGORI_LAMA]);
-  const cell = new RegExp(`(?:^|\\|)\\s*${pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\|`, 'im');
+  const pas = new RegExp(`(?:^|[^0-9A-Z])#?${pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:-?[A-Z]{1,4})?(?![0-9A-Z])`, 'i');
+  const urutan = (d: { metadata?: any }) => SUMBER_PN.indexOf(d.metadata?.Kategori);
   try {
     const { data } = await sb().from('documents').select('id, content, metadata')
       .contains('metadata', { Model: model })
       .ilike('content', `%${escapeLike(pn)}%`)
-      .limit(12);
-    registerEvidence(data ?? []);
-    const urut = (d: { metadata?: any }) => PROMO_KATEGORI_LAMA.includes(d.metadata?.Kategori) ? 1 : 0;
-    return bersihkanPromoLama((data ?? [])
-      .filter((d: { content?: string; metadata?: any }) => d?.content && d.metadata?.Model === model
-        && kategori.has(d.metadata?.Kategori) && cell.test(d.content))
-      .sort((a: any, b: any) => urut(a) - urut(b))
-      .slice(0, 4)
-      .map((d: { content: string; metadata?: any }) => ({ ...d, similarity: 1, match_type: 'exact_part_no' })));
+      .limit(40);
+    const cocok = ((data ?? []) as Array<{ content: string; metadata?: any }>)
+      .filter(d => d?.content && d.metadata?.Model === model && urutan(d) >= 0 && pas.test(d.content))
+      .sort((a, b) => urutan(a) - urutan(b));
+    const perSumber = new Map<string, number>();
+    const pilih = cocok.filter(d => {
+      const k = d.metadata?.Kategori as string;
+      const n = perSumber.get(k) ?? 0;
+      perSumber.set(k, n + 1);
+      return n < 2;
+    }).slice(0, 6);
+    registerEvidence(pilih);
+    if (pilih.length) console.info('[parts] PN %s ditemukan di: %s', pn, [...new Set(pilih.map(d => d.metadata?.Kategori))].join(', '));
+    return bersihkanPromoLama(pilih.map(d => ({ ...d, similarity: 1, match_type: 'exact_part_no' })) as HybridResult[]);
   } catch {
     return [];
   }
