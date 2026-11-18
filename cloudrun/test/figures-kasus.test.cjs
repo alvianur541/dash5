@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { planFigureQuery, selectFigures, figureSearchTerms, rpcTerms, lookupFigures, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
+const { planFigureQuery, selectFigures, figureSearchTerms, rpcTerms, normalisasiKetik, sesuaikanKonteks, konteksDariRag, lookupFigures, figurePromptNote, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
 
 const ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'manual-figures-zx200.json'), 'utf8'));
 const n = s => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
@@ -308,6 +308,55 @@ module.exports = async function () {
   });
   await runWithDeps(dSwing, () => generateResponseStream('ZX200-5G', 'Teknisi', histSwing, 'Ada gambar cara pngecekanny', () => {}));
   t(!sawSwingLeak, '"Ada gambar cara pngecekanny" tidak mewarisi "center joint" dari turn awal');
+
+  const ketik = [['Gmbatny kirim', /^gambarnya kirim$/], ['Kitimkn sy gambat inner parts', /^kirimkan saya gambar inner parts$/], ['Mna gmbarny', /gambarnya$/],
+    ['Cara pemasanagn valve', /pemasangan valve/], ['Plate valve mksudny', /maksudnya/], ['Cek dara ec motor', /Cek data ec motor/], ['sklian hargany', /^sekalian/]];
+  t(ketik.every(([a, re]) => re.test(normalisasiKetik(a))), 'salah ketik teknisi 18 Nov dibetulkan (gmbat/gambat/gmbarny/kitimkn/sy/mksud/dara/sklian/pemasanagn)', JSON.stringify(ketik.map(([a]) => normalisasiKetik(a))));
+  const aman = 'travel kiri lambat crank pilot plate pressure delay lever light fuse kit seal data relay lock swing boom monitor cabin hose filter regulator solenoid pemanasan peralatan kanan dari kata'.split(' ');
+  t(aman.every(w => normalisasiKetik(w) === w), 'istilah teknis & kata biasa tidak ikut "dibetulkan"', JSON.stringify(aman.filter(w => normalisasiKetik(w) !== w)));
+  t(planFigureQuery('Mna gmbarny', H('Kitimkn sy gambat inner parts arm regenerative dan fungsiny'))?.terms.includes('regenerative'), '"Mna gmbarny" = susulan gambar (dulu jadi istilah "gmbar")');
+  const kitim = planFigureQuery('Kitimkn sy gambat inner parts arm regenerative dan fungsiny', []);
+  t(kitim?.trigger === 'explicit' && !kitim.terms.some(x => /kitim|gambat|^sy$/.test(x)) && !rpcTerms(kitim).includes('gambar urai'), 'permintaan gambar salah ketik dikenali; "gambar urai" tidak membanjiri pencarian saat juga minta fungsi', JSON.stringify(kitim && rpcTerms(kitim)));
+
+  const pin = planFigureQuery('pinnya di kabelnya', H('cek pin di ec motor'), false, true);
+  t(pin?.terms.includes('stepping'), 'susulan "pinnya di kabelnya" mewarisi komponen (EC motor) dari pertanyaan sebelumnya', JSON.stringify(pin?.terms));
+  const plate = planFigureQuery('Plate valve mksudny', H('Cara pemasanagn valve pada main pump'), false, true);
+  t(plate?.hints.procedure && plate.terms.includes('plate') && plate.terms.includes('pump'), 'klarifikasi "…maksudnya" mewarisi niat pemasangan + istilah main pump', JSON.stringify(plate && { terms: plate.terms, proc: plate.hints.procType }));
+  const relay = planFigureQuery('lokasi relay dimana', H('cara kerja starting circuit'), false, true);
+  t(relay?.hints.letak && !relay.hints.kerja, 'niat sendiri (letak) tidak ditimpa niat pertanyaan lalu (cara kerja)');
+  t(planFigureQuery('Ynit tidak mau swing', H('Gambar sama harganya'), false, true)?.hints.parts !== true, 'keluhan baru tidak mewarisi niat parts dari turn sebelumnya');
+  t(planFigureQuery('Beratny brpa', H('Gambar travel device'), false, true) === null, '"Beratny brpa" bukan permintaan gambar');
+  t(planFigureQuery('Cara pemasanagn valve pada main pump', [], false, true)?.hints.procType === 'Pemasangan', '"pemasangan" menerima Assembly maupun Installation');
+
+  const wsRow = (title) => ({ ...op(title, ['valve plate', 'pump device', 'main pump']), kategori: 'WORKSHOP MANUAL', doc_name: 'Workshop Manual ZX200-5G', pn_hit: false, lex_rank: 0.5, trgm_sim: 0.8, cos_sim: null });
+  const pemasangan = selectFigures(plate, [wsRow('Assembly of Pump Device — langkah 36: Insert pins (61) of valve plate (62) into the hole (Pump Device)'), wsRow('Removal of Pump Device — langkah 2: Remove valve plate cover (Pump Device)')]);
+  t(/^Assembly of Pump Device/.test(pemasangan.figures[0]?.title ?? ''), '"pemasangan valve plate" mendahulukan gambar Assembly', JSON.stringify(pemasangan.figures.map(f => f.title)));
+
+  const row = (title, kategori, kind = 'component', keywords = []) => ({ ...op(title, keywords), kategori, kind, pn_hit: false, lex_rank: 0.5, trgm_sim: 0.8, cos_sim: null });
+  const kon = planFigureQuery('mna gambar konektor monitor', []);
+  const konR = selectFigures(kon, [row('Monitor Display (Operator)', 'OPERATOR MANUAL', 'component', ['monitor']), row('Foto: Layar monitor', 'BROCHURE', 'photo', ['monitor']), row('Konektor MONITOR CONTROLLER A', 'Circuit Diagram', 'connector', ['monitor', 'konektor'])]);
+  t(konR.figures.length === 1 && /Konektor MONITOR/.test(konR.figures[0].title) && !(konR.suggestions ?? []).some(s => /BROCHURE|OPERATOR/.test(s.kategori)), 'permintaan konektor: tanpa gambar Operator Manual / foto brosur', JSON.stringify(konR.figures.map(f => f.title)));
+  const start = planFigureQuery('cara kerja starting circuit', []);
+  const startR = selectFigures(start, [row('Before Starting Engine', 'OPERATOR MANUAL', 'component', ['starting']), row('Starting Circuit (Key Switch: START) (Electrical System)', 'OPERATIONAL PRINCIPLE', 'component', ['starting circuit'])]);
+  t(startR.figures.every(f => f.kategori !== 'OPERATOR MANUAL') && !(startR.suggestions ?? []).some(s => s.kategori === 'OPERATOR MANUAL'), 'cara kerja circuit: Operator Manual ("Before Starting Engine") tidak ikut');
+  const jangkau = planFigureQuery('Coba kirim jangkauan unitnya', [], false, true);
+  const jR = selectFigures({ ...jangkau, model: 'ZX200-5G' }, [row('Working Ranges (Grouser shoe)', 'OPERATOR MANUAL', 'component', ['jangkauan']), row('ZX210K-5G, 210LCK-5G (Specifications)', 'OPERATIONAL PRINCIPLE', 'component', ['jangkauan kerja'])]);
+  t(![...jR.figures, ...(jR.suggestions ?? [])].some(f => /ZX210K/.test(f.title)), 'gambar spesifikasi varian lain (ZX210K) tidak ditawarkan untuk ZX200-5G');
+  const cj = planFigureQuery('gambar center joint', []);
+  const cjR = selectFigures(cj, [row('Center Joint (Others (Undercarriage))', 'OPERATIONAL PRINCIPLE', 'component', ['center joint']), row('Front Joint Pins --- 500 hours (A. GREASING)', 'OPERATOR MANUAL', 'component', ['joint', 'greasing'])]);
+  t(!(cjR.suggestions ?? []).some(s => /Front Joint/.test(s.title)), 'chip wajib memuat semua kata inti: "center joint" tidak menawarkan "Front Joint Pins"');
+
+  const swingQ = planFigureQuery('unit tidak mau swing', [], false, true);
+  const swingPool = [row('Outline (Swing Device)', 'OPERATIONAL PRINCIPLE', 'component', ['swing']), row('Swing System Troubleshooting (Troubleshooting B)', 'TROUBLESHOOTING', 'component', ['swing'])];
+  const swingRes = { trigger: 'auto', figures: selectFigures(swingQ, swingPool).figures, more: [], pool: swingPool, query: swingQ };
+  const sesuai = sesuaikanKonteks(swingRes, { teks: `unit tidak mau swing\n${konteksDariRag('Section: TROUBLESHOOTING B - S-1 Swing is slow or unmoving.\nModel: ZX200-5G')}`, jawaban: 'Kita cek sesuai troubleshooting S-1: pilot pressure swing dulu…' }, true);
+  t(/Swing System Troubleshooting/.test(sesuai.figures[0]?.title ?? ''), 'gambar otomatis mengikuti section data manual yang dipakai jawaban (S-1 → Swing System Troubleshooting)', JSON.stringify(sesuai.figures.map(f => f.title)));
+  const meleset = sesuaikanKonteks({ ...swingRes, figures: swingRes.figures }, { teks: 'unit tidak mau swing', jawaban: 'Cek fuse dan relay R6 dulu, lalu ukur tegangan di konektor.' }, true);
+  t(meleset.figures.length === 0, 'gambar otomatis yang tidak nyambung dengan isi jawaban tidak ditempel', JSON.stringify(meleset.figures.map(f => f.title)));
+  const travelQ = planFigureQuery('Cek cara bongkar travel motor', []);
+  const step = (n) => row(`Disassembly of Travel Motor — langkah ${n}: Remove part (${n}) (Travel Device)`, 'WORKSHOP MANUAL', 'component', ['travel motor']);
+  const stepRes = selectFigures(travelQ, [row('Disassembly of Travel Motor (Travel Device)', 'WORKSHOP MANUAL', 'component', ['travel motor']), step(7), step(11), step(17), row('Disassembly of Travel Device — langkah 11: Remove bearing nut (Travel Device)', 'WORKSHOP MANUAL', 'component', ['travel motor'])]);
+  t((stepRes.suggestions ?? []).filter(s => /^Disassembly of Travel Motor — langkah/.test(s.title)).length <= 1, 'chip langkah prosedur yang sama tidak kembar 3×', JSON.stringify(stepRes.suggestions?.map(s => s.title)));
 
   return done();
 };

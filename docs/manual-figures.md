@@ -62,6 +62,35 @@ frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ─
 7. TTFT tidak tertahan. Lookup jalan paralel dengan RAG. Setelah RAG siap, prompt hanya menunggu
    `MANUAL_FIGURES_GRACE_MS` (250 ms). Kalau lewat, jawaban jalan tanpa catatan gambar, dan gambar tetap
    ditempel setelah stream selesai (timeout lookup `MANUAL_FIGURES_TIMEOUT_MS`, 1500 ms).
+8. **Salah ketik dan singkatan** dibetulkan sebelum semua pencocokan (`normalisasiKetik`). Caranya: jarak huruf ≤ 1
+   atau kerangka konsonan yang sama/selisih 1 terhadap kata perintah. Contoh: gmbat/gambat/gmbr → gambar,
+   kitimkn → kirimkan, sy → saya, mksud → maksud, sklian → sekalian, dara → data, pemasanagn → pemasangan.
+   Istilah teknis dan kata biasa (kiri, crank, plate, lever, kit, seal, …) dijaga agar tidak ikut berubah.
+9. **Susulan pendek mewarisi konteks** pertanyaan sebelumnya (≤ 6 kata, bukan keluhan):
+   - Istilah generik saja ("pinnya di kabelnya") → komponen diambil dari pertanyaan lalu.
+   - Klarifikasi ("Plate valve maksudnya") → niat (pemasangan/cara kerja/…) dan istilah lama ikut.
+   - Niat milik pertanyaan sekarang (letak, cara kerja, prosedur, …) tidak ditimpa.
+   - Susulan gambar ("Gmbatny kirim") memakai rencana pertanyaan sumber yang sudah mewarisi konteks. Kalau
+     istilah dari pertanyaan tidak menghasilkan gambar, istilah dari jawaban AI sebelumnya dicoba (`alt`).
+10. **Gambar mengikuti konteks jawaban** (`sesuaikanKonteks`, `cloudrun/src/orchestrator.ts`):
+    - Sebelum jawaban ditulis, kandidat dinilai ulang dengan judul section data manual yang dipakai (bobot kecil,
+      hanya pemecah seri).
+    - Sesudah jawaban selesai, gambar **otomatis** wajib punya kata judul yang muncul di jawaban; kalau tidak,
+      gambarnya tidak ditempel. Gambar otomatis tidak lagi dikabarkan ke model sebelumnya, supaya jawaban tidak
+      menyebut "lihat gambar" untuk gambar yang batal.
+    - Gambar yang sudah dikabarkan ke model (permintaan eksplisit) tidak diganti; hanya chip-nya yang diselaraskan.
+    - Chip yang tidak nyambung dengan pertanyaan, data, maupun jawaban dibuang. Chip satu prosedur yang sama
+      (langkah 7/11/17) hanya muncul sekali.
+11. **Kesesuaian sumber dengan niat** (`tidakSesuaiNiat`):
+    - Konektor/wiring → tanpa Operator Manual dan Brosur.
+    - Foto hanya kalau diminta foto, atau untuk perawatan/spesifikasi.
+    - Keluhan otomatis → hanya Troubleshooting, Operational Principle, dan Circuit Diagram.
+    - Cara kerja/wiring → Operator Manual −3.
+    - Gambar varian unit lain (mis. ZX210K) tidak ditawarkan untuk ZX200-5G.
+    - Chip wajib memuat semua kata inti; kata posisi kiri/kanan dikecualikan.
+    - "gambar urai" tidak ditambahkan ke RPC kalau teknisi juga minta fungsi/letak/prosedur/tes.
+    - Replay 82 pertanyaan produksi 17–18 Nov: permintaan gambar tanpa hasil 5 → 1. Yang tersisa, "cara kerja arm
+      anti drift", memang tidak punya gambar penampang di data.
 
 ## Menjalankan
 

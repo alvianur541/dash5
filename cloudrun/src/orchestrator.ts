@@ -13,7 +13,7 @@ import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, nam
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate } from './templates';
-import { planFigureQuery, lookupFigures, figurePromptNote, extractChunkFigureQuery, wantsFigure, FIGURE_GRACE_MS } from './figures';
+import { planFigureQuery, lookupFigures, figurePromptNote, extractChunkFigureQuery, wantsFigure, sesuaikanKonteks, konteksDariRag, FIGURE_GRACE_MS } from './figures';
 import { getEmbedding } from './rag/embed';
 import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, REDO_RE, type RagRouteResult } from './routes';
 
@@ -248,8 +248,11 @@ export async function generateResponseStream(
       if (fb.figures.length) figRes = fb;
     }
   }
+  const konteksGambar = `${trimmed}\n${q}\n${konteksDariRag(ragContent)}`;
+  if (figRes && ragContent) figRes = sesuaikanKonteks(figRes, { teks: konteksGambar }, true);
+  const figAuto = figPlan?.trigger === 'auto';
   const figNote = figCfg?.enabled
-    ? figurePromptNote(figRes, figPlan?.asked === true)
+    ? (figAuto ? '' : figurePromptNote(figRes, figPlan?.asked === true))
     : wantsFigure(trimmed)
       ? '\n\n[MODE SUARA: lampiran gambar tidak ditampilkan di layar pada mode suara — jelaskan isi atau komponennya secara lisan dan sarankan tanya lewat chat teks bila butuh melihat gambarnya; JANGAN katakan gambarnya "belum tersedia di arsip".]'
       : '';
@@ -273,7 +276,8 @@ export async function generateResponseStream(
     }),
     generationConfig:  { maxOutputTokens, temperature: 0.3, thinkingConfig: { thinkingLevel } },
   }, onChunk, pakaiWeb))), ragContent, history);
-  const figFinal = figRes ?? (figPromise && (!isCasual || figPlan?.hints.photo) ? await figPromise : null);
+  const figMentah = figRes ?? (figPromise && (!isCasual || figPlan?.hints.photo) ? await figPromise : null);
+  const figFinal = figMentah && jawaban ? sesuaikanKonteks(figMentah, { teks: konteksGambar, jawaban }, figAuto || !figRes) : figMentah;
   if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
   if (figFinal?.suggestions?.length) deps().meta.figureSuggestions = figFinal.suggestions;
   if (figPlan) deps().meta.figureTrigger = `${figPlan.trigger}:${figFinal ? figFinal.figures.length : 'skip'}${figFinal?.suggestions?.length ? `+s${figFinal.suggestions.length}` : ''}${figFinal && !figRes ? ':late' : ''}`;
