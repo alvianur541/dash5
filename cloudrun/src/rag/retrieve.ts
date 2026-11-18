@@ -256,6 +256,14 @@ export async function rankAndSelect(
 
 export type HybridResult = { content: string; similarity?: number; match_type?: string; metadata?: any };
 
+export function hangatkanDb(model: string): void {
+  if (!sb()) return;
+  void stage('db_search', async () => {
+    const vektor = await getEmbedding(`${model} hydraulic excavator service manual`);
+    await sb().rpc('match_documents', { query_embedding: vektor, match_count: 1, filter: { Model: model } });
+  }, { op: 'warm' }).catch(() => {});
+}
+
 export function hybrid(
   queryText: string, embedding: number[], matchCount: number,
   filter: Record<string, string>, threshold: number,

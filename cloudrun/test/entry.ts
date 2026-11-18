@@ -5,7 +5,7 @@ export { extractPartNumber, isPartsQuery, extractSearchTerms, KATA_HARGA_RE } fr
 export { runWithDeps } from '../src/deps';
 export { MODEL_CHAIN, clampThinking, biayaPanggilan } from '../src/vertex';
 export { scrubLeaks, generateResponse, generateResponseStream } from '../src/orchestrator';
-export { stripMeasuredValues, stripModelFromQuery } from '../src/rag';
+export { stripMeasuredValues, stripModelFromQuery, hangatkanDb } from '../src/rag';
 export { isCasualExact, docKategoriFor, resolvePartsQuery, resolveMultiAspectQuery, isPromoPriceLine } from '../src/routes';
 export { exactPartRows, searchPartsCatalog, findCheckAdjustment, findComponentWeight, findSpecLines, weightComponent, findPerformanceStandard, engineSectionRows, searchTechnicalManualMulti, manualTerms } from '../src/rag';
 export { STREAM_LONG_NOTE } from '../src/stream';

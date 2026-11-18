@@ -327,6 +327,8 @@ export function catatanKatalog(peta: PetaKatalog[]): string {
   return '\n\n[GAMBAR URAI PARTS CATALOG: aplikasi menempelkan otomatis gambar urai resmi HANYA untuk section Parts Catalog yang part number-nya kamu kutip di jawaban. Untuk part yang PN-nya kamu kutip: sebut nama section dan nomor item agar teknisi bisa mencocokkan di gambar, dan JANGAN bilang gambarnya tidak tersedia. JANGAN menyebut gambar section/komponen lain sebagai pengganti, JANGAN menulis "terlampir" untuk komponen yang PN-nya tidak kamu kutip, JANGAN menulis link/URL atau sintaks gambar.]';
 }
 
+export const CATATAN_KATALOG_MENYUSUL = '\n\n[GAMBAR URAI PARTS CATALOG: aplikasi menempelkan otomatis gambar urai resmi bila tersedia, HANYA untuk section yang part number-nya kamu kutip. JANGAN menjanjikan atau menyangkal ketersediaan gambar, JANGAN menyebut gambar section/komponen lain sebagai pengganti, JANGAN menulis link/URL atau sintaks gambar.]';
+
 export function gabungGambarKatalog(res: FigureResult | null, katalog: ManualFigureRef[], intent: FigureIntent): FigureResult | null {
   if (!katalog.length) return res;
   const lain = (res?.figures ?? []).filter(f => !(f.kategori === 'PARTS CATALOG' && f.kind === 'exploded') && !katalog.some(k => k.storagePath === f.storagePath));

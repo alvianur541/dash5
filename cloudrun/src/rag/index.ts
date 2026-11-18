@@ -5,3 +5,4 @@ export { findCheckAdjustment, findComponentWeight, findPerformanceStandard, find
 export type { HasilWeb } from './hexparts';
 export { MINTA_HARGA_RE, adaHarga, blokHargaWeb, fetchHexParts, hargaWeb, pilihPnHarga, pnChunkTeratas, lengkapiHarga, resetHargaWebCache } from './hexparts';
 export { MODELS_WITHOUT_PARTS_CATALOG, engineSectionRows, exactPartRows, searchPartsCatalog, searchServiceIntervalParts } from './parts';
+export { hangatkanDb } from './retrieve';
