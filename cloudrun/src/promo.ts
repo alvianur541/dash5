@@ -36,8 +36,15 @@ export function tanpaHargaDb(text: string): string {
   }).join('\n');
 }
 
+const CATATAN_PROMO_LAMA = 'Catatan: daftar PN ini berasal dari program promo yang SUDAH BERAKHIR, bukan promo yang sedang berjalan. PN di sini tidak mendapat harga promo; harga yang berlaku hanya harga normal. Kalau teknisi menanyakan harga/promo PN ini, sampaikan singkat bahwa PN ini tidak termasuk promo yang sedang berjalan.';
+
+const sisipCatatan = (c: string): string => {
+  const i = c.indexOf('\n');
+  return i < 0 ? `${c}\n${CATATAN_PROMO_LAMA}` : `${c.slice(0, i)}\n${CATATAN_PROMO_LAMA}${c.slice(i)}`;
+};
+
 export function bersihkanPromoLama<T extends { content: string; metadata?: any }>(rows: T[]): T[] {
-  return rows.map(r => PROMO_KATEGORI_LAMA.includes(r.metadata?.Kategori) ? { ...r, content: tanpaHargaDb(r.content) } : r);
+  return rows.map(r => PROMO_KATEGORI_LAMA.includes(r.metadata?.Kategori) ? { ...r, content: sisipCatatan(tanpaHargaDb(r.content)) } : r);
 }
 
 const angkaRp = (s: string): string => s.replace(/\D/g, '');

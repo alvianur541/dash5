@@ -22,6 +22,7 @@ module.exports = async () => {
   t(!/Rp\s?\d|%|Periode Promo|Syarat|Document:|Astrea/i.test(lama.content), `harga, diskon & syarat Q2 hilang (${(lama.content.match(/.*(Rp|%|Periode|Syarat|Document).*/g) || []).join(' / ')})`);
   t(/3088577PS\s+\| BUCKET,PIN/.test(lama.content) && /XP00000001PS\s+\| KIT;O-RING/.test(lama.content), 'PN + nama part tetap ada untuk pencarian');
   t(!/PROMO Q\d/.test(lama.content) && /DAFTAR PARTS/.test(lama.content), 'label tidak lagi mengaku promo');
+  t(/SUDAH BERAKHIR/.test(lama.content.split('\n')[1]) && /tidak termasuk promo yang sedang berjalan/.test(lama.content), 'model diberi tahu PN ini dari promo yang sudah berakhir (kasus main pump reman YB60001225PI)');
 
   const aktif = { content: Q2.replace(/Q2/g, 'Q3'), metadata: { Kategori: PROMO_KATEGORI } };
   const [sama] = bersihkanPromoLama([aktif]);
