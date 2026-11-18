@@ -78,6 +78,10 @@ module.exports = async function () {
   const pnSemua = selectFigures(I('explicit', 'urai', '', '', ['X1']), [1, 2, 3].map(k => ({ ...ROWS.find(r => r.kind === 'exploded'), title: `ASSY ${k} — gambar urai`, storage_path: `p${k}`, pn_hit: true, lex_rank: 0, trgm_sim: 0, cos_sim: null })), 'ZX200-5G');
   t(pnSemua.reason === 'pn_ambiguous' && pnSemua.pnAmbiguousCount === 3, 'PN muncul di >2 assy tanpa nama komponen → minta nama komponen');
   t(pilih(I('explicit', 'cara_kerja', 'flux capacitor')).reason === 'no_match', 'komponen tidak ada di indeks → no_match');
+  const potong = pilih(I('explicit', 'cara_kerja', 'main pump cross-section', 'hidrolik'));
+  t(potong.figures.some(f => /^Main Pump \(Pump Device\)/.test(f.title)) && !potong.figures.some(f => /Signal Control Valve|Detail A/.test(f.title)), 'kata jenis gambar di komponen ("cross-section") tidak menyesatkan: penampang Main Pump, bukan Signal Control Valve', JSON.stringify(judul(potong)));
+  const dalam = pilih(I('explicit', 'urai', 'main pump inner parts', 'hidrolik'));
+  t(dalam.figures.length > 0 && dalam.figures.every(f => f.kind === 'exploded' && /PUMP/.test(f.title)), '"main pump inner parts" → gambar urai pompa (dulu 0 gambar)', JSON.stringify(judul(dalam)));
 
   const swing = pilih(I('helpful', 'troubleshooting', 'swing', 'hidrolik'));
   t(saringDenganJawaban(swing, 'Cek fuse dan relay R6 dulu, lalu ukur tegangan di konektor.').figures.length === 0, 'gambar tidak-diminta yang tidak nyambung dengan isi jawaban dibuang');

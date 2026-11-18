@@ -256,7 +256,9 @@ tes = test/measurement/adjustment procedure | troubleshooting = symptom diagnosi
 spesifikasi = dimensions, working range, spec sheet | perawatan = maintenance, greasing, oil/filter service
 pengoperasian = operating controls, switches, monitor screens | umum = anything else
 
-component: the English term used in Hitachi manuals, 1-5 words, no model names. Translate: pompa utama -> main pump,
+component: ONLY the component's own name as used in Hitachi manuals, 1-4 words, no model names. NEVER add what kind of
+picture is wanted ("inner parts", "cross section", "potongan", "detail", "diagram", "data", "function", "layout") — that goes in purpose.
+Translate: pompa utama -> main pump,
 motor swing -> swing motor, EC motor / motor gas -> stepping motor, lampu depan/kerja -> work light, aki -> battery,
 kunci kontak -> key switch, sensor tekanan pompa -> pump delivery pressure sensor, N sensor -> engine speed sensor.
 Two components linked by a path ("dari X ke Y") -> "X + Y". Empty "" only for whole-machine photos or spec sheets.
@@ -275,6 +277,9 @@ Examples:
 "Ynit tidak mau swing" -> {"show":"helpful","purpose":"troubleshooting","component":"swing","system":"hidrolik","partNumbers":[],"optional":false}
 "Ada gambar cara pngecekanny" [context: unit tidak mau swing] -> {"show":"explicit","purpose":"tes","component":"swing","system":"hidrolik","partNumbers":[],"optional":false}
 "Kit seal arm,,coba kirim part number sm gambarny" -> {"show":"explicit","purpose":"urai","component":"arm cylinder","system":"hidrolik","partNumbers":[],"optional":false}
+"coba kirimkan data inner parts main pump" -> {"show":"explicit","purpose":"urai","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
+"kirimkan gambar potngan main pump" / "diagram potongan pump unit" -> {"show":"explicit","purpose":"cara_kerja","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
+"ada gambarny ngga detail main pump" -> {"show":"explicit","purpose":"cara_kerja","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
 "Gambar part 4179155" -> {"show":"explicit","purpose":"urai","component":"","system":"","partNumbers":["4179155"],"optional":false}
 "Coba kirim jangkauan unitnya" -> {"show":"explicit","purpose":"spesifikasi","component":"working range","system":"","partNumbers":[],"optional":false}
 "Foto unitny" -> {"show":"explicit","purpose":"foto_unit","component":"","system":"","partNumbers":[],"optional":false}

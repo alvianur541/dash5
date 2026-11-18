@@ -32,7 +32,10 @@ const KOLOM = 'id, kind, title, fig_code, doc_name, kategori, page_num, storage_
 const VISUAL_RE = /\b(?:gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|photo\w*|skema\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|dmna|urai\w*|exploded)\b/i;
 export const wantsFigure = (text: string): boolean => VISUAL_RE.test(text);
 
-const KECIL = new Set(['the', 'of', 'and', 'a', 'an', 'for', 'to', 'in', 'on', 'with', 'unit', 'machine', 'zaxis', 'hitachi']);
+const KECIL = new Set(['the', 'of', 'and', 'a', 'an', 'for', 'to', 'in', 'on', 'with', 'unit', 'machine', 'zaxis', 'hitachi',
+  'inner', 'internal', 'parts', 'part', 'cross', 'section', 'sectional', 'detail', 'details', 'diagram', 'drawing', 'picture', 'image',
+  'view', 'exploded', 'data', 'function', 'working', 'principle', 'location', 'layout', 'structure', 'overview', 'potongan', 'gambar',
+  'dalaman', 'penampang', 'cara', 'kerja', 'fungsi', 'letak', 'posisi', 'procedure', 'prosedur']);
 const GENERIK = new Set(['valve', 'motor', 'sensor', 'switch', 'relay', 'pump', 'cylinder', 'solenoid', 'controller', 'filter', 'oil', 'pressure',
   'light', 'control', 'pilot', 'main', 'engine', 'circuit', 'system', 'device', 'unit', 'harness', 'connector', 'assembly', 'kit', 'seal']);
 const SINONIM: Record<string, string[]> = {
