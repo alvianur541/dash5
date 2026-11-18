@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { m, AnimatePresence } from 'motion/react';
-import { X, Crosshair, ZoomIn, ZoomOut, Maximize2, Copy, ImageOff, RotateCcw, Image as ImageIcon, ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { X, Crosshair, ZoomIn, ZoomOut, Maximize2, Copy, ImageOff, RotateCcw, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import type { ManualFigureRef } from '../types';
-import { figureObjectUrl, figureSourceLabel, cleanPhotoLabel, sanitizeFigures } from '../lib/figures';
+import { figureObjectUrl, cleanPhotoLabel, sanitizeFigures } from '../lib/figures';
 import { useToast } from './Toast';
 
 type Load = { url: string | null; error: boolean; retry: () => void };
@@ -23,9 +23,14 @@ function useFigureUrl(path: string): Load {
 
 const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 
+const judulKartu = (t: string) => t
+  .replace(/\s+·\s+.*$/, '')
+  .replace(/\s*\[\d+\/\d+\]/g, '')
+  .replace(/\s*\(hal\.[^)]*\)/gi, '')
+  .replace(/^Halaman brosur:\s*/i, '');
+
 function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
   const { url, error, retry } = useFigureUrl(figure.storagePath);
-  const pnCount = figure.partNumbers?.length ?? 0;
   return (
     <div className="figure-card">
       <button type="button" className="figure-thumb" onClick={url ? onOpen : retry}
@@ -41,8 +46,7 @@ function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () =>
         )}
       </button>
       <div className="figure-meta">
-        <span className="figure-title">{figure.title}</span>
-        <span className="figure-source">{figureSourceLabel(figure)}{pnCount ? ` · ${pnCount}\u00A0PN` : ''}</span>
+        <span className="figure-title" title={figure.title}>{judulKartu(figure.title)}</span>
       </div>
     </div>
   );
@@ -85,51 +89,11 @@ export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef
   }
   return (
     <section className="figure-strip" aria-label="Gambar dari manual">
-      <div className="figure-row">
+      <div className={`figure-row${figures.length === 1 ? ' is-single' : ''}`}>
         {figures.map(f => <FigureCard key={f.id} figure={f} onOpen={() => onOpen(f)} />)}
       </div>
-      {figures.some(isSchematic) && (
-        <p className="figure-note">Skema rangkaian: menunjukkan posisi di diagram, bukan letak fisik di unit. Part number di gambar hanya referensi — order tetap cek Parts Catalog.</p>
-      )}
     </section>
   );
-}
-
-export function FigureChips({ figures: raw, onOpen }: { figures: ManualFigureRef[]; onOpen: (figure: ManualFigureRef) => void }) {
-  const figures = useMemo(() => sanitizeFigures(raw).slice(0, 3), [raw]);
-  if (!figures.length) return null;
-  const baseNames = figures.map(chipBase);
-  return (
-    <nav className="figure-chips" aria-label="Gambar manual lain">
-      {figures.map(f => (
-        <button key={f.id} type="button" className="figure-chip" onClick={() => onOpen(f)} title={`${f.title} — ${figureSourceLabel(f)}`}>
-          <ImageIcon size={13} aria-hidden="true" />
-          <span>{chipLabel(f, baseNames)}</span>
-        </button>
-      ))}
-    </nav>
-  );
-}
-
-function chipBase(f: ManualFigureRef): string {
-  if (f.kind === 'sheet') return /hydraulic/i.test(f.title) ? 'Diagram hidrolik lengkap' : /electrical/i.test(f.title) ? 'Diagram kelistrikan lengkap' : f.title.replace(/^Halaman brosur:\s*/i, '').replace(/\s*\(lembar penuh\)\s*$/i, '');
-  return f.title
-    .replace(/^(?:Foto|Halaman brosur):\s*/i, '')
-    .replace(/\s+—\s+(?:gambar urai|langkah \d+:).*$/i, '')
-    .replace(/\s+·\s+.*$/, '')
-    .replace(/\s*\[\d+\/\d+\]/g, '')
-    .replace(/\s*\(Component Layout\)/i, '')
-    .replace(/\s*\(\+.*$/, '')
-    .replace(/\s+—\s+Hidrolik\s+(Standard|Optional)$/i, (_, v: string) => v === 'Optional' ? ' (Optional)' : '');
-}
-
-function chipLabel(f: ManualFigureRef, bases: string[]): string {
-  const base = chipBase(f);
-  const dup = bases.filter(b => b === base).length > 1;
-  const suffix = dup || f.kind === 'exploded' ? ` · ${f.figCode || `Hal. ${f.pageNum}`}` : '';
-  const max = Math.max(20, 44 - suffix.length);
-  const head = base.length > max ? `${base.slice(0, max - 1).trimEnd()}…` : base;
-  return `${head}${suffix}`;
 }
 
 const MIN_S = 1;
@@ -319,7 +283,7 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
         ) : <span className="figure-loading figure-loading-lg" aria-label="Memuat gambar" />}
       </div>
       <div className="figure-lightbox-foot">
-        <span className="figure-source">{figure.docName} · Hal. {figure.pageNum}{figure.figCode ? ` · ${figure.figCode}` : ''}</span>
+        <span className="figure-source">{figure.kategori ? `${figure.kategori} · ` : ''}{figure.docName} · Hal. {figure.pageNum}{figure.figCode ? ` · ${figure.figCode}` : ''}</span>
         {!!figure.partNumbers?.length && (
           <div className="figure-pn-row">
             <span className="figure-pn-label">Part no. di gambar:</span>

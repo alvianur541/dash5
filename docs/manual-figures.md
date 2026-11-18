@@ -59,11 +59,17 @@ frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ─
 3. **Komponen harus cocok:** semua kata `component` ada di judul/kata kunci (atau legenda gambar urai), atau
    ≥ 66% kata dengan semua kata khas, atau cosine ≥ 0,72. PN cocok → +10. Ke RPC hanya dikirim kata khas + frasa
    utuh. Kata umum seperti "valve" tidak dikirim sebagai kata tunggal, karena 30 slot akan terisi gambar control valve.
-4. **Jumlah:** `explicit` maks 2 gambar, `helpful` 1 gambar. Tombol (chip) maks 3, tanpa judul kembar. Untuk
-   wiring/cara kerja/konektor/troubleshooting ada tambahan tombol lembar penuh diagram sesuai `system`. Diminta
+4. **Jumlah:** `explicit` maks 2 gambar, `helpful` 1 gambar. Gambar tambahan (`suggestions`, maks 3, tanpa judul
+   kembar) juga DITAMPILKAN sebagai gambar (tidak ada chip lagi). Untuk wiring/cara kerja/konektor/troubleshooting
+   ditambah lembar penuh diagram sesuai `system`. Diminta
    tapi tidak ada → lembar penuh (`sheetFallback`), atau kandidat dari judul section RAG (`intentDariRag`). PN di
    > 2 assy tanpa nama komponen → model diminta menanyakan nama komponennya.
-5. **Ke model dan ke layar:**
+5. **Posisi di layar** (`src/lib/figurePlacement.ts`): jawaban dipecah per blok (paragraf/daftar/tabel; blok kode utuh),
+   tiap gambar diletakkan sesudah blok yang paling banyak menyebut kata judul gambarnya (gambar "langkah N" → blok
+   berisi langkah N; judul heading tidak dipisah dari isinya). Tidak cocok / galeri foto → di akhir. Kartu hanya
+   judul; sumber (kategori · dokumen · halaman · kode) tampil di layar detail saat gambar diketuk. Model diminta
+   menyebut nama komponen gambar di kalimat yang membahasnya agar penempatan tepat.
+6. **Ke model dan ke layar:**
    - Gambar `explicit` dikabarkan ke model lewat `figurePromptNote` (judul, legenda, baris PN).
    - Gambar `helpful` tidak dikabarkan. Sesudah jawaban selesai, gambar itu hanya ditempel kalau kata judulnya muncul
      di jawaban (`saringDenganJawaban`).

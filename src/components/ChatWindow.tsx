@@ -11,11 +11,11 @@ import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
 import type { AgentEvent } from '../types';
 import { tidyStreamingTail } from '../lib/streamPacer';
+import { placeFigures, uniqueFigures } from '../lib/figurePlacement';
 
 const Markdown = lazy(() => import('./Markdown'));
 const FigureStrip = lazy(() => import('./FigureStrip'));
 const FigureLightbox = lazy(() => import('./FigureStrip').then(mod => ({ default: mod.FigureLightbox })));
-const FigureChips = lazy(() => import('./FigureStrip').then(mod => ({ default: mod.FigureChips })));
 
 export function stripLatex(text: string): string {
   const clean = (s: string) =>
@@ -357,8 +357,12 @@ const MessageItem = memo(function MessageItem({
     [onSaveTable],
   );
   const gallery = useMemo(
-    () => [...(message.figures ?? []), ...(message.figureSuggestions ?? [])],
+    () => uniqueFigures(message.figures, message.figureSuggestions),
     [message.figures, message.figureSuggestions],
+  );
+  const segments = useMemo(
+    () => !isStreaming && gallery.length && onOpenFigure ? placeFigures(stripLatex(message.content), gallery) : null,
+    [isStreaming, gallery, onOpenFigure, message.content],
   );
   const openFig = useCallback(
     (f: ManualFigureRef) => onOpenFigure?.(f, gallery),
@@ -395,27 +399,25 @@ const MessageItem = memo(function MessageItem({
     <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
       <div className="msg-ai">
         <div className="ai-msg-wrap">
-          <div className="markdown-body">
+          {segments ? (
             <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
-              <TableSaveCtx.Provider value={!isStreaming && onSaveTable ? saveTable : undefined}>
-                <Markdown components={MD_COMPONENTS}>
-                  {stripLatex(isStreaming ? tidyStreamingTail(message.content) : message.content)}
-                </Markdown>
+              <TableSaveCtx.Provider value={onSaveTable ? saveTable : undefined}>
+                {segments.map((seg, i) => seg.kind === 'md'
+                  ? <div key={i} className="markdown-body"><Markdown components={MD_COMPONENTS}>{seg.text}</Markdown></div>
+                  : <FigureStrip key={i} figures={seg.figures} onOpen={openFig} />)}
               </TableSaveCtx.Provider>
             </Suspense>
-            {isStreaming && <span className="typewriter-cursor" aria-hidden="true" />}
-          </div>
-
-          {!isStreaming && !!message.figures?.length && onOpenFigure && (
-            <Suspense fallback={null}>
-              <FigureStrip figures={message.figures} onOpen={openFig} />
-            </Suspense>
-          )}
-
-          {!isStreaming && !!message.figureSuggestions?.length && onOpenFigure && (
-            <Suspense fallback={null}>
-              <FigureChips figures={message.figureSuggestions} onOpen={openFig} />
-            </Suspense>
+          ) : (
+            <div className="markdown-body">
+              <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
+                <TableSaveCtx.Provider value={!isStreaming && onSaveTable ? saveTable : undefined}>
+                  <Markdown components={MD_COMPONENTS}>
+                    {stripLatex(isStreaming ? tidyStreamingTail(message.content) : message.content)}
+                  </Markdown>
+                </TableSaveCtx.Provider>
+              </Suspense>
+              {isStreaming && <span className="typewriter-cursor" aria-hidden="true" />}
+            </div>
           )}
 
           {isCut && !isStreaming && onResend && resendText && (

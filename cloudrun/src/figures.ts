@@ -265,28 +265,23 @@ export function saringDenganJawaban(res: FigureResult, jawaban: string): FigureR
 export function figurePromptNote(r: FigureResult | null): string {
   if (!r) return '';
   const asked = r.intent.show === 'explicit';
-  if (r.figures.length) {
-    const lines = r.figures.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
+  const semua = [...r.figures, ...(r.suggestions ?? []).filter(s => !r.figures.some(f => f.storagePath === s.storagePath))];
+  if (semua.length) {
+    const lines = semua.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
     let sisa = 2400;
-    const legends = r.figures.filter(f => f.legend?.trim()).map(f => {
+    const legends = semua.filter(f => f.legend?.trim()).map(f => {
       const potong = f.legend!.slice(0, Math.min(f.kind === 'exploded' ? 1400 : 750, sisa));
       sisa -= potong.length;
       return potong.length > 100 ? `\nLegenda resmi ${f.kind === 'exploded' ? 'Parts Catalog' : 'gambar'} (${f.title}): ${potong}` : '';
     }).join('');
-    const foto = r.figures.every(f => f.kind === 'photo');
-    return `\n\n[GAMBAR MANUAL TERLAMPIR DI BAWAH JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
+    const foto = semua.every(f => f.kind === 'photo');
+    return `\n\n[GAMBAR MANUAL TERLAMPIR DI DALAM JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
       + (r.items?.length ? `\nBaris Parts Catalog yang cocok (kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
       + legends
-      + (r.suggestions?.length ? `\nGambar lain ditawarkan sebagai tombol di bawah jawaban: ${r.suggestions.map(x => x.title).join('; ')} — JANGAN bilang gambar itu "belum ketemu".` : '')
       + (r.sheetFallback ? '\nKomponen yang ditanya TIDAK punya potongan gambar sendiri — yang terlampir LEMBAR PENUH diagramnya. Katakan itu terus terang dan sebutkan nama/label yang perlu dicari teknisi di lembar itu (dari data manual), tanpa mengarang letak atau label.' : '')
-      + '\nBoleh merujuk "lihat gambar di bawah" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.'
+      + '\nAplikasi meletakkan tiap gambar tepat sesudah paragraf/langkah yang menyebut nama komponennya — jadi sebut nama komponen pada gambar (istilah Inggris manual) di kalimat yang membahasnya, dan pisahkan paragraf/langkah dengan baris kosong. Boleh merujuk "lihat gambar" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.'
       + (foto ? ' Semua foto sudah tampil dalam galeri — cukup 1–2 kalimat pengantar, tanpa mengulang keterangan tiap foto.' : '')
-      + (r.figures.some(f => /circuit/i.test(f.kategori)) ? ' Gambar circuit diagram menunjukkan posisi di skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');
-  }
-  if (r.suggestions?.length) {
-    return `\n\n[GAMBAR DITAWARKAN SEBAGAI TOMBOL DI BAWAH JAWABAN: ${r.suggestions.map(f => f.title).join('; ')}]\n`
-      + (asked ? 'Katakan singkat bahwa gambar yang paling mendekati bisa dibuka lewat tombol di bawah jawaban. ' : '')
-      + 'JANGAN bilang gambar tidak tersedia, JANGAN menulis link/URL, dan JANGAN mendeskripsikan isi gambar.';
+      + (semua.some(f => /circuit/i.test(f.kategori)) ? ' Gambar circuit diagram menunjukkan posisi di skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');
   }
   if (!asked || r.reason === 'timeout' || r.reason === 'error') return '';
   if (r.reason === 'pn_ambiguous') return `\n\n[GAMBAR TIDAK DITAMPILKAN: part number ini muncul di ${r.pnAmbiguousCount} gambar berbeda. Minta teknisi menyebut nama komponen/assembly-nya supaya gambar yang tepat bisa ditampilkan.]`;
