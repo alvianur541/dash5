@@ -232,6 +232,7 @@ export interface FigureIntent {
   system: 'hidrolik' | 'listrik' | '';
   partNumbers: string[];
   optional: boolean;
+  fullSheet: boolean;
 }
 
 const FIGURE_INTENT_PROMPT = `You decide whether a heavy-equipment technician's chat message needs an OFFICIAL MANUAL FIGURE, and which one.
@@ -265,6 +266,8 @@ Two components linked by a path ("dari X ke Y") -> "X + Y". Empty "" only for wh
 system: "hidrolik" for hydraulic parts/circuits, "listrik" for electrical, otherwise "".
 partNumbers: part numbers literally written in the message (e.g. "4179155", "YA00001400"), otherwise [].
 optional: true only when attachment/breaker/optional is mentioned.
+fullSheet: true ONLY when the technician explicitly asks for the WHOLE/complete diagram sheet ("diagram hidrolik lengkap",
+"full circuit", "skema keseluruhan", "lembar penuh", "semua rangkaian listrik"). Otherwise false.
 
 Examples:
 "Kitimkn sy gambat inner parts arm regenerative dan fungsiny" -> {"show":"explicit","purpose":"cara_kerja","component":"arm regenerative valve","system":"hidrolik","partNumbers":[],"optional":false}
@@ -280,12 +283,13 @@ Examples:
 "coba kirimkan data inner parts main pump" -> {"show":"explicit","purpose":"urai","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
 "kirimkan gambar potngan main pump" / "diagram potongan pump unit" -> {"show":"explicit","purpose":"cara_kerja","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
 "ada gambarny ngga detail main pump" -> {"show":"explicit","purpose":"cara_kerja","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
+"kirim diagram hidrolik lengkap" -> {"show":"explicit","purpose":"wiring","component":"","system":"hidrolik","partNumbers":[],"optional":false,"fullSheet":true}
 "Gambar part 4179155" -> {"show":"explicit","purpose":"urai","component":"","system":"","partNumbers":["4179155"],"optional":false}
 "Coba kirim jangkauan unitnya" -> {"show":"explicit","purpose":"spesifikasi","component":"working range","system":"","partNumbers":[],"optional":false}
 "Foto unitny" -> {"show":"explicit","purpose":"foto_unit","component":"","system":"","partNumbers":[],"optional":false}
 "harga seal kit swing motor" / "berapa berat travel device" / "parts ps 2000 jam" / "Hei gemini" -> {"show":"none","purpose":"umum","component":"","system":"","partNumbers":[],"optional":false}
 
-Output ONE line of JSON with exactly: show, purpose, component, system, partNumbers, optional.`;
+Output ONE line of JSON with exactly: show, purpose, component, system, partNumbers, optional, fullSheet.`;
 
 export async function analyzeFigureIntent(userInput: string, history: Message[]): Promise<FigureIntent | null> {
   const ctx = history.slice(-4).filter(m => m.content?.trim())
@@ -307,6 +311,7 @@ export async function analyzeFigureIntent(userInput: string, history: Message[])
       system: p.system === 'hidrolik' || p.system === 'listrik' ? p.system : '',
       partNumbers: Array.isArray(p.partNumbers) ? p.partNumbers.map(x => String(x).replace(/[^0-9A-Za-z]/g, '').toUpperCase()).filter(x => x.length >= 6).slice(0, 4) : [],
       optional: p.optional === true,
+      fullSheet: p.fullSheet === true,
     };
   } catch (err) {
     console.warn('[figure-intent] gagal: %s', (err as Error)?.message);

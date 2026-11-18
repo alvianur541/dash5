@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, rpcTerms, selectFigures, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, analyzeFigureIntent,
+const { FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, rpcTerms, selectFigures, lookupFigures, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, analyzeFigureIntent,
   generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
 
 const ROWS = fs.readdirSync(path.join(__dirname, 'fixtures')).filter(f => /^manual-figures-zx200.*\.json$/.test(f))
@@ -82,6 +82,23 @@ module.exports = async function () {
   t(potong.figures.some(f => /^Main Pump \(Pump Device\)/.test(f.title)) && !potong.figures.some(f => /Signal Control Valve|Detail A/.test(f.title)), 'kata jenis gambar di komponen ("cross-section") tidak menyesatkan: penampang Main Pump, bukan Signal Control Valve', JSON.stringify(judul(potong)));
   const dalam = pilih(I('explicit', 'urai', 'main pump inner parts', 'hidrolik'));
   t(dalam.figures.length > 0 && dalam.figures.every(f => f.kind === 'exploded' && /PUMP/.test(f.title)), '"main pump inner parts" → gambar urai pompa (dulu 0 gambar)', JSON.stringify(judul(dalam)));
+
+  {
+    const sheets = ROWS.filter(r => r.kind === 'sheet' && /circuit/i.test(r.kategori));
+    const sb = {
+      rpc: async (_fn, a) => ({ data: recall(a.p_terms, a.p_part_numbers), error: null }),
+      from: () => { const q = { _t: '', select: () => q, eq: () => q, ilike: (_c, v) => { q._t = v.replace(/%/g, ''); return q; }, limit: () => q, then: r => r({ data: sheets.filter(s => s.title.includes(q._t)), error: null }) }; return q; },
+    };
+    const cari = it => { const { d } = mockDeps([[]], { supabase: sb }); return runWithDeps(d, () => lookupFigures('ZX200-5G', it)); };
+    const biasa = await cari(I('explicit', 'cara_kerja', 'regenerative valve', 'hidrolik'));
+    const semua = [...biasa.figures, ...(biasa.suggestions ?? [])];
+    t(semua.length > 0 && !semua.some(f => f.kind === 'sheet' && /circuit/i.test(f.kategori)), 'lembar penuh diagram TIDAK ikut kalau tidak diminta', JSON.stringify(semua.map(f => f.title)));
+    const kosong = await cari(I('explicit', 'cara_kerja', 'flux capacitor', 'hidrolik'));
+    t(!kosong.figures.length, 'komponen tak ada gambarnya → tidak diganti lembar penuh');
+    const penuh = await cari({ ...I('explicit', 'wiring', '', 'hidrolik'), fullSheet: true });
+    t(penuh.figures.length === 1 && /Hydraulic Circuit Diagram/.test(penuh.figures[0].title), 'diminta "diagram hidrolik lengkap" → lembar penuh tampil', JSON.stringify(penuh.figures.map(f => f.title)));
+    t(intentCadangan('kirim diagram hidrolik lengkap')?.fullSheet === true && intentCadangan('gambar wiring wiper motor')?.fullSheet === false, 'cadangan regex mengenali permintaan diagram lengkap');
+  }
 
   const swing = pilih(I('helpful', 'troubleshooting', 'swing', 'hidrolik'));
   t(saringDenganJawaban(swing, 'Cek fuse dan relay R6 dulu, lalu ukur tegangan di konektor.').figures.length === 0, 'gambar tidak-diminta yang tidak nyambung dengan isi jawaban dibuang');

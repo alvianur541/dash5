@@ -18,7 +18,6 @@ export interface FigureResult {
   more: string[];
   items?: string[];
   reason?: 'no_match' | 'pn_ambiguous' | 'timeout' | 'error';
-  sheetFallback?: boolean;
   pnAmbiguousCount?: number;
 }
 
@@ -87,6 +86,7 @@ interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
   if (unitLain(c.title, model)) return null;
+  if (c.kind === 'sheet' && /circuit/i.test(c.kategori) && !it.fullSheet) return null;
   const w = bobotSumber(it.purpose, c);
   if (w <= -4 && !c.pn_hit) return null;
   const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : '';
@@ -194,10 +194,13 @@ async function ambilLembar(model: string, it: FigureIntent): Promise<FigureCandi
 export async function lookupFigures(model: string, it: FigureIntent, embedding?: number[] | null): Promise<FigureResult> {
   const base: FigureResult = { intent: it, figures: [], more: [] };
   if (it.show === 'none' && !it.partNumbers.length) return base;
+  if (it.fullSheet) {
+    const lembar = await ambilLembar(model, it);
+    if (lembar) return { ...base, figures: [toRef(lembar)] };
+  }
   const terms = rpcTerms(it);
   if (!terms.length && !it.partNumbers.length) return { ...base, reason: 'no_match' };
   const t0 = Date.now();
-  const lembarPromise = ['wiring', 'cara_kerja', 'konektor', 'troubleshooting'].includes(it.purpose) ? ambilLembar(model, it) : Promise.resolve(null);
   try {
     const res = await denganBatas(deps().supabase.rpc('match_manual_figures', {
       p_model: model, p_terms: terms, p_part_numbers: it.partNumbers,
@@ -212,13 +215,7 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
       console.warn('[figures] rpc error: %s', error.message);
       return { ...base, reason: 'error' };
     }
-    let out = selectFigures(it, data ?? [], model);
-    const lembar = await lembarPromise;
-    if (lembar && !out.figures.length && it.show === 'explicit' && out.reason === 'no_match') {
-      out = { ...out, figures: [toRef(lembar)], sheetFallback: true, reason: undefined };
-    } else if (lembar && out.figures.length && !out.figures.some(f => f.storagePath === lembar.storage_path)) {
-      out = { ...out, suggestions: [...(out.suggestions ?? []).slice(0, MAX_SUGGESTIONS - 1), toRef(lembar)] };
-    }
+    const out = selectFigures(it, data ?? [], model);
     console.info('[figures] %s/%s komponen=%s pn=%s kandidat=%d tampil=%d usul=%d%s %dms', it.show, it.purpose, JSON.stringify(it.component),
       it.partNumbers.join(',') || '-', data?.length ?? 0, out.figures.length, out.suggestions?.length ?? 0, out.reason ? ` reason=${out.reason}` : '', Date.now() - t0);
     return out;
@@ -246,6 +243,7 @@ export function intentCadangan(text: string): FigureIntent | null {
       : /\b(?:listrik|electrical|relay|sensor|fuse|sekring|kabel|wiring|lampu|motor)\b/i.test(text) ? 'listrik' : '',
     partNumbers: [...text.toUpperCase().matchAll(/\b([A-Z]{1,3}\d{5,12}|\d{7,10})\b/g)].map(m => m[1]).slice(0, 4),
     optional: /\b(?:optional|breaker|attachment)\b/i.test(text),
+    fullSheet: /\b(?:lengkap|keseluruhan|full|seluruh\w*|semua|lembar\s+penuh)\b/i.test(text),
   };
 }
 
@@ -281,7 +279,6 @@ export function figurePromptNote(r: FigureResult | null): string {
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI DALAM JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
       + (r.items?.length ? `\nBaris Parts Catalog yang cocok (kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
       + legends
-      + (r.sheetFallback ? '\nKomponen yang ditanya TIDAK punya potongan gambar sendiri — yang terlampir LEMBAR PENUH diagramnya. Katakan itu terus terang dan sebutkan nama/label yang perlu dicari teknisi di lembar itu (dari data manual), tanpa mengarang letak atau label.' : '')
       + '\nAplikasi meletakkan tiap gambar tepat sesudah paragraf/langkah yang menyebut nama komponennya — jadi sebut nama komponen pada gambar (istilah Inggris manual) di kalimat yang membahasnya, dan pisahkan paragraf/langkah dengan baris kosong. Boleh merujuk "lihat gambar" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.'
       + (foto ? ' Semua foto sudah tampil dalam galeri — cukup 1–2 kalimat pengantar, tanpa mengulang keterangan tiap foto.' : '')
       + (semua.some(f => /circuit/i.test(f.kategori)) ? ' Gambar circuit diagram menunjukkan posisi di skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');

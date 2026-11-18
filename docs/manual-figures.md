@@ -60,9 +60,10 @@ frontend ──supabase.storage.download(storagePath)──▶ Cache Storage ─
    ≥ 66% kata dengan semua kata khas, atau cosine ≥ 0,72. PN cocok → +10. Ke RPC hanya dikirim kata khas + frasa
    utuh. Kata umum seperti "valve" tidak dikirim sebagai kata tunggal, karena 30 slot akan terisi gambar control valve.
 4. **Jumlah:** `explicit` maks 2 gambar, `helpful` 1 gambar. Gambar tambahan (`suggestions`, maks 3, tanpa judul
-   kembar) juga DITAMPILKAN sebagai gambar (tidak ada chip lagi). Untuk wiring/cara kerja/konektor/troubleshooting
-   ditambah lembar penuh diagram sesuai `system`. Diminta
-   tapi tidak ada → lembar penuh (`sheetFallback`), atau kandidat dari judul section RAG (`intentDariRag`). PN di
+   kembar) juga DITAMPILKAN sebagai gambar (tidak ada chip lagi). **Lembar penuh Circuit Diagram hanya kalau diminta**
+   (`fullSheet`: "diagram hidrolik lengkap", "full circuit", "skema keseluruhan") — tidak ditambahkan otomatis dan
+   bukan pengganti saat gambar komponen tidak ada. Diminta tapi tidak ada → kandidat dari judul section RAG
+   (`intentDariRag`), kalau tetap kosong model diminta jujur bahwa gambarnya belum tersedia. PN di
    > 2 assy tanpa nama komponen → model diminta menanyakan nama komponennya.
 5. **Posisi di layar** (`src/lib/figurePlacement.ts`): jawaban dipecah per blok (paragraf/daftar/tabel; blok kode utuh),
    tiap gambar diletakkan sesudah blok yang paling banyak menyebut kata judul gambarnya (gambar "langkah N" → blok
