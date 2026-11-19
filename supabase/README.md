@@ -5,17 +5,16 @@ Core tables: `documents` (pgvector, 3072-dim `gemini-embedding-001`), `chat_sess
 
 | Folder | Contents | Run it? |
 | --- | --- | --- |
-| `migrations/` | Dated schema changes — the source of truth | Yes, in filename order |
+| `migrations/` | Dated schema changes — the source of truth | Apply pending migrations in dependency order |
 | `sql/` | Older changes applied by hand before migrations existed | Already applied in production |
 | `snapshots/` | Dump of production RPC functions | Only to restore missing functions |
-| `tests/` | Read-only checks against the database | Yes, `SELECT` only |
+| `tests/` | Read-only SQL checks and local PGlite tests | Run PGlite locally |
 
-## Setting up from scratch
+## Restoring a database
 
-1. `create extension if not exists vector;` and `pg_trgm`.
-2. Run `migrations/*.sql` in filename order, then `sql/*.sql`.
-3. Run `snapshots/functions_backup_prod.sql` for the search RPCs (`match_documents*`, `search_parts_*`).
-4. Load `documents`; embeddings must be `gemini-embedding-001`, 3072 dims.
+Restore the base schema and data from a database backup, including function permissions. Check the restored migration history before applying pending changes. For manual figures, create the table first, apply the legend migration before the later RPC revisions, then load the figures before applying keyword updates.
+
+The August snapshot is a historical recovery reference. Running it in full after a restore overwrites newer retrieval functions and permissions. For a missing function, use its latest migration and the applicable grants. The vector and hybrid searches are defined in `migrations/20261119c_vector_768_prefilter.sql`. For a function available only in the snapshot, recover its individual definition and check later access changes, including `migrations/20261001_security_hardening.sql`.
 
 ## Rules
 

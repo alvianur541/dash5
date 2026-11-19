@@ -11,14 +11,16 @@ import { vector } from '@electric-sql/pglite/vector';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const migration = readFileSync(path.join(here, '..', 'migrations', '20261117_manual_figures.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117b_manual_figures_legend.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117c_manual_figures_legend_full.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117d_manual_figures_priority.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117e_manual_figures_photo.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117f_manual_figures_brochure_prio.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117g_manual_figures_rpc_speed.sql'), 'utf8')
-  + '\n' + readFileSync(path.join(here, '..', 'migrations', '20261117h_manual_figures_rls_initplan.sql'), 'utf8');
+const migrations = [
+  '20261117_manual_figures.sql',
+  '20261117b_manual_figures_legend.sql',
+  '20261117c_manual_figures_legend_full.sql',
+  '20261117d_manual_figures_priority.sql',
+  '20261117e_manual_figures_photo.sql',
+  '20261117f_manual_figures_brochure_prio.sql',
+  '20261117g_manual_figures_rpc_speed.sql',
+  '20261117h_manual_figures_rls_initplan.sql',
+];
 const manifest = process.argv.slice(2).flatMap(f => JSON.parse(readFileSync(f, 'utf8')));
 
 const db = new PGlite({ extensions: { vector, pg_trgm } });
@@ -38,9 +40,12 @@ await db.exec(`
   grant select on storage.objects to anon, authenticated;
 `);
 
-await db.exec(migration);
-await db.exec(migration); // harus aman dijalankan ulang
-t(true, 'migration jalan dua kali tanpa error');
+for (const file of migrations) {
+  const sql = readFileSync(path.join(here, '..', 'migrations', file), 'utf8');
+  await db.exec(sql);
+  await db.exec(sql);
+}
+t(true, 'setiap migrasi gambar bisa diulang pada versi skemanya');
 
 const cols = ['model', 'kategori', 'doc_name', 'page_num', 'fig_code', 'kind', 'title', 'caption', 'part_numbers', 'keywords',
   'storage_path', 'width', 'height', 'bytes', 'focus', 'source_rect', 'source_hash', 'legend'];
@@ -76,7 +81,7 @@ t(bucket && bucket.public === false && bucket.allowed_mime_types[0] === 'image/w
 // Disabled figure tidak tampil
 await db.exec(`update public.manual_figures set enabled=false where title='Konektor QOS'`);
 const rpc = (model, terms, pns = []) => asRole('authenticated', 'a@b.c',
-  'select * from public.match_manual_figures($1, $2, $3)', [model, terms, pns]).then(r => r.rows);
+  'select * from public.match_manual_figures($1, $2, $3, null, 30)', [model, terms, pns]).then(r => r.rows);
 t(!(await rpc('ZX200-5G', ['qos'])).some(r => r.title === 'Konektor QOS'), 'figure enabled=false tidak ikut hasil');
 
 // Golden: kandidat teratas harus memuat judul yang diharapkan
@@ -92,7 +97,7 @@ const golden = [
 ];
 for (const [terms, re] of golden) {
   const rows = await rpc('ZX200-5G', terms);
-  t(rows.slice(0, 24).some(r => re.test(r.title)), `RPC ${JSON.stringify(terms)} → ${re} (dalam 24 kandidat, batas backend)`, rows.slice(0, 3).map(r => r.title).join(' | '));
+  t(rows.slice(0, 24).some(r => re.test(r.title)), `RPC ${JSON.stringify(terms)} → ${re} (dalam 24 kandidat pertama)`, rows.slice(0, 3).map(r => r.title).join(' | '));
 }
 const pnRows = await rpc('ZX200-5G', [], ['4255762']);
 t(pnRows[0]?.pn_hit && /BATTERY RELAY/.test(pnRows[0].title), 'PN #4255762 → Battery Relay (pn_hit)');

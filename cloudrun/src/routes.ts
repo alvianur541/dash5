@@ -603,18 +603,20 @@ export async function resolveMultiAspectQuery(
 
   let blokHarga = '';
   if (KATA_HARGA_RE.test(trimmed)) {
-    const pns = [...new Set(perAspect.flatMap(a => (a.parts.hasResults && a.parts.content)
-      ? (pilihPnHarga(a.parts.content, [a.sub, trimmed]).length ? pilihPnHarga(a.parts.content, [a.sub, trimmed]) : pnChunkTeratas(a.parts.content, 4)) : []))].slice(0, 14);
+    const pns = [...new Set(perAspect.flatMap(a => {
+      if (!a.parts.hasResults || !a.parts.content) return [];
+      const selected = pilihPnHarga(a.parts.content, [a.sub, trimmed]);
+      return selected.length ? selected : pnChunkTeratas(a.parts.content, 4);
+    }))].slice(0, 14);
     if (pns.length) {
       emit({ type: 'thinking', message: 'Mengecek harga di hexindoparts.com…' });
       blokHarga = blokHargaWeb(await hargaWeb(pns));
     }
   }
 
-  const seen = new Set<string>();
   const blocks: string[] = [];
   const missing: string[] = [];
-  const evidence: EvidenceDocument[] = [];
+  const evidence = new Map<string, EvidenceDocument>();
   const aspectConfidence: Array<{ aspect: string; status: 'found' | 'missing'; confidence: Confidence; sources: Array<RerankSource | undefined> }> = [];
   perAspect.forEach((a, idx) => {
     const hits = [a.tm, a.parts].filter(r => r.hasResults && r.content);
@@ -623,16 +625,17 @@ export async function resolveMultiAspectQuery(
     if (!hits.length) { missing.push(a.sub); return; }
     const fresh: EvidenceDocument[] = [];
     for (const r of hits) for (const d of r.evidence ?? evidenceBlocks(r.content)) {
-      const prior = evidence.find(e => e.content === d.content);
+      const prior = evidence.get(d.content);
       if (prior) { prior.aspects = [...(prior.aspects ?? []), a.sub]; continue; }
       const tagged = { ...d, aspects: [a.sub] };
-      evidence.push(tagged); fresh.push(tagged); seen.add(d.content);
+      evidence.set(d.content, tagged);
+      fresh.push(tagged);
     }
     blocks.push(`[ASPEK ${idx + 1}/${subs.length}: ${a.sub}]\n${fresh.length ? assembleEvidence(fresh) : 'Gunakan sumber yang sama pada aspek sebelumnya; bukti ini juga relevan untuk aspek ini.'}`);
   });
 
   console.info('[multi-aspect] %d aspek (%s) → %d blok, %d chunk unik, %d tanpa data',
-    subs.length, perAspect.map(a => a.kind).join('/'), blocks.length, seen.size, missing.length);
+    subs.length, perAspect.map(a => a.kind).join('/'), blocks.length, evidence.size, missing.length);
 
   if (blocks.length === 0) return resolveNaturalLanguageQuery(trimmed, history, model, emit);
 
@@ -642,5 +645,5 @@ export async function resolveMultiAspectQuery(
     `Data tiap aspek ada di blok [ASPEK n/${subs.length}]. Aspek yang datanya ada tapi kamu lewati = jawaban tidak lengkap.` +
     (missing.length ? ` Aspek berikut belum ketemu di pencarian ini: ${missing.join('; ')} — katakan singkat belum ketemu (jangan simpulkan manual ${model} tidak memuatnya) dan sarankan satu istilah lain untuk ditanyakan ulang; jangan dikarang.` : '');
 
-  return { type: 'rag_found', content: `${directive}\n\n${blokHarga ? `${blokHarga}\n\n=====\n\n` : ''}${blocks.join('\n\n=====\n\n')}`, dataLabel: RAG_LABEL.manual, evidence, aspectConfidence, confidence: weakestConfidence(aspectConfidence.map(a => a.confidence)), rerankDegraded: perAspect.some(a => isRerankError(a.tm.ragError) || isRerankError(a.parts.ragError)) };
+  return { type: 'rag_found', content: `${directive}\n\n${blokHarga ? `${blokHarga}\n\n=====\n\n` : ''}${blocks.join('\n\n=====\n\n')}`, dataLabel: RAG_LABEL.manual, evidence: [...evidence.values()], aspectConfidence, confidence: weakestConfidence(aspectConfidence.map(a => a.confidence)), rerankDegraded: perAspect.some(a => isRerankError(a.tm.ragError) || isRerankError(a.parts.ragError)) };
 }

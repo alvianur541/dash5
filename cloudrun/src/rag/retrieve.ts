@@ -42,8 +42,7 @@ export function wantsNumeric(primaryQuery: string): boolean {
   if (SYMPTOM_RE.test(primaryQuery)) return false;
   return primaryQuery.toLowerCase().split(/\s+/)
       .map(w => w.replace(/[^\w°·/-]/g, ''))
-      .some(w => SPEC_TERMS.has(w))
-    || NUMERIC_INTENT_RE.test(primaryQuery);
+      .some(w => SPEC_TERMS.has(w));
 }
 
 export async function gatherCandidates(

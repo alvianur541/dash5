@@ -254,11 +254,10 @@ export async function searchPartsCatalog(
   let rerankError: string | undefined;
   if (nonCpm.length > 3) {
     const rerankInput = capRerankPayload(nonCpm.map(d => d.content));
-    const rerankRest = nonCpm.slice(0, rerankInput.length);
     const { docs: reranked, error, source } = await rerankDocs(
       queryText,
       rerankInput,
-      Math.min(rerankRest.length, 12),
+      Math.min(rerankInput.length, 12),
     );
     rerankError = error;
     if (!error && reranked.length > 0) {

@@ -139,10 +139,6 @@ export async function clearFigureCaches(): Promise<void> {
   } catch { /* abaikan */ }
 }
 
-export function figureSourceLabel(f: ManualFigureRef): string {
-  return `${f.kategori || 'Manual'} · Hal. ${f.pageNum}${f.figCode ? ` · ${f.figCode}` : ''}`;
-}
-
 export function cleanPhotoLabel(title: string): string {
   const cleaned = title
     .replace(/^(?:Foto|Halaman brosur):\s*/i, '')

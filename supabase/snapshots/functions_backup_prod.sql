@@ -19,14 +19,13 @@
 -- `match_documents_hybrid` TIDAK punya fallback — jalur vector & hybrid langsung
 -- mati total tanpa jaring pengaman.
 --
--- CARA PAKAI (kalau restore gagal / fungsi tidak terbawa)
---   psql -U postgres -d postgres -f supabase/snapshots/functions_backup_prod.sql
--- Aman dijalankan berulang: semuanya CREATE OR REPLACE.
+-- Untuk pemulihan, lihat supabase/README.md. Ambil hanya definisi yang hilang
+-- beserta izin terkini; menjalankan snapshot utuh akan menimpa RPC dan izin yang lebih baru.
 --
 -- ⚠️ URUTAN: jalankan SETELAH `CREATE EXTENSION vector;` dan `pg_trgm`,
 -- karena tipe `vector` dipakai di signature beberapa fungsi.
 --
--- ⚠️ Blok GRANT di bagian bawah WAJIB ikut dijalankan. `pg_dump --no-privileges`
+-- ⚠️ Pulihkan izin sesuai migrasi terakhir. `pg_dump --no-privileges`
 -- membuangnya, dan PostgreSQL memberi EXECUTE ke PUBLIC secara default — artinya
 -- tanpa blok itu, fungsi SECURITY DEFINER yang seharusnya service_role-only
 -- (get_dashboard_snapshot, get_auth_email_by_real_email, ingest_field_note_document)

@@ -1,6 +1,8 @@
 const KURS_IDR = 17977;
 const { GOOGLE_RANK_MODEL, RERANKER, SUPABASE_ANON_KEY, SUPABASE_URL, USAGE_LOG_ON } = require('./config');
 
+const { namaModel } = require('../dist/orchestrator.cjs');
+
 const _stat = { mulai: Date.now(), req: [], err: [] };
 
 const JENDELA_MS = 15 * 60 * 1000;
@@ -28,9 +30,6 @@ function operator(req) {
   return token.length >= 16 && kirim.length > 0 && timingSafeEqual(sidik(kirim), sidik(token));
 }
 
-const namaModel = id => /^gemini-[a-z0-9.-]+$/.test(id)
-  ? id.replace('flash-lite', 'flash_lite').split('-').map(k => k === 'flash_lite' ? 'Flash-Lite' : k.charAt(0).toUpperCase() + k.slice(1)).join(' ')
-  : id;
 const namaDaftar = v => String(v || '-').split(',').map(s => namaModel(s.trim())).join(', ');
 
 function registerMetrics(app) {

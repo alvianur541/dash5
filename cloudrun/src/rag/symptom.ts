@@ -13,9 +13,9 @@ const SNIPPET_CHARS = 1500;
 const PER_QUERY = 5;
 const MAX_PICK = 2;
 
-interface Entry { content: string; snippet: string; summary: string }
+interface Entry { content: string; snippet: string }
 
-let caches = new WeakMap<object, Map<string, { at: number; entries: Promise<Entry[]> }>>();
+let caches = new WeakMap<object, Map<string, { at: number; entries: Promise<string[]> }>>();
 export const resetSymptomIndex = (): void => { caches = new WeakMap(); };
 
 const titleOf = (c: string) => (c.match(/^Section:[^\n]*/)?.[0] ?? '').replace(/\r/g, '');
@@ -25,7 +25,7 @@ function bodyOf(c: string): string {
     .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-async function loadIndex(model: string): Promise<Entry[]> {
+async function loadIndex(model: string): Promise<string[]> {
   const { data, error } = await sb().from('documents').select('id, content, metadata')
     .contains('metadata', { Model: model })
     .filter('content', 'imatch', SYMPTOM_SECTION_RE)
@@ -34,16 +34,12 @@ async function loadIndex(model: string): Promise<Entry[]> {
   registerEvidence(data ?? []);
   const entries = (data ?? [])
     .map((d: { content?: string }) => d?.content)
-    .filter((c: unknown): c is string => typeof c === 'string' && !SKIP_TITLE_RE.test(titleOf(c)))
-    .map((content: string) => {
-      const body = bodyOf(content);
-      return { content, snippet: `${titleOf(content)}\n${body.slice(0, SNIPPET_CHARS)}`, summary: `${titleOf(content).slice(9)} — ${body.slice(0, 220)}` };
-    });
+    .filter((c: unknown): c is string => typeof c === 'string' && !SKIP_TITLE_RE.test(titleOf(c)));
   console.info('[simtom] indeks %s: %d section', model, entries.length);
   return entries.slice(0, MAX_RECORDS);
 }
 
-function indexFor(model: string): Promise<Entry[]> {
+function indexFor(model: string): Promise<string[]> {
   const client = sb();
   let cache = caches.get(client);
   if (!cache) { cache = new Map(); caches.set(client, cache); }
@@ -77,7 +73,7 @@ A different system, a fault-code list, a component layout, or a test procedure f
 Wording can be Indonesian or English; judge the meaning. If nothing fits, output [].`;
 
 async function verify(complaint: string, cands: Entry[]): Promise<Entry[]> {
-  const list = cands.map((c, i) => `[${i + 1}] ${c.summary}`).join('\n');
+  const list = cands.map((c, i) => `[${i + 1}] ${c.snippet.replace(/^Section:\s*/, '')}`).join('\n');
   const res = await callProxy({
     contents: [{ role: 'user', parts: [{ text: `Complaint: "${complaint}"\n\nCandidates:\n${list}` }] }],
     systemInstruction: { parts: [{ text: VERIFY_SYS }] },
@@ -95,22 +91,19 @@ export async function findSymptomSections(model: string, rankQueries: string[], 
     const indexed = await indexFor(model);
     if (!indexed.length) return [];
     const queries = [...new Set(rankQueries.map(q => q.trim()).filter(Boolean))];
-    const entries = indexed.map(entry => {
-      const snippet = symptomSnippet(entry.content, queries);
-      return { ...entry, snippet, summary: snippet.replace(/^Section:\s*/, '') };
-    });
+    const entries = indexed.map(content => ({ content, snippet: symptomSnippet(content, queries) }));
     const snippets = entries.map(e => e.snippet);
     const settled = await Promise.allSettled(queries.map(q => deps().rerank(q, snippets, PER_QUERY)));
     const runs = settled.flatMap(r => r.status === 'fulfilled' && !r.value.error ? [r.value] : []);
     if (runs.length < queries.length) console.warn('[simtom] rerank berhasil %d/%d', runs.length, queries.length);
     if (!runs.length) return [];
-    const best = new Map<number, { rank: number; high: boolean; score: number; source: string | undefined }>();
+    const best = new Map<number, { rank: number; high: boolean; score: number }>();
     for (const r of runs) r.results.forEach(({ index, score }, rank) => {
       if (!Number.isInteger(index) || !entries[index] || !Number.isFinite(score)) return;
       const high = !!r.source && computeConfidence([{ content: '', score }], r.source).confidence === 'high';
       const old = best.get(index);
       best.set(index, { rank: (old?.rank ?? 0) + 1 / (60 + rank + 1), high: high || old?.high === true,
-        score: old?.score ?? score, source: old?.source ?? r.source });
+        score: old?.score ?? score });
     });
     const ranked = [...best].sort((a, b) => b[1].rank - a[1].rank).map(([i, score]) => ({ entry: entries[i], ...score }));
     if (!ranked.length) return [];
