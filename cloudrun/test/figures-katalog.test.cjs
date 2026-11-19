@@ -37,6 +37,15 @@ module.exports = async function () {
   const pump = pilihGambarKatalog(peta, '| `YB00001703` | BRG;Roll |\n| `2052956` | Rotor |');
   t(pump.length >= 1 && pump.every(f => /^PUMP;UNIT/.test(f.title)), 'PN rotor/bearing pump unit → gambar urai PUMP;UNIT (halaman yang memuat PN-nya)', pump.map(f => f.title).join(' | '));
   t(pilihGambarKatalog(peta, 'Main pump adalah pompa piston aksial bent-axis.').length === 0, 'jawaban tidak memakai data katalog (tanpa PN) → tanpa gambar katalog');
+  const salahHalaman = { ...fig('CYL.;ARM —'), part_numbers: ['1111111'] };
+  const tepatHalaman = { ...fig('CYL.;BUCKET —'), part_numbers: ['2222222'] };
+  const halaman = [
+    { section: 'CYL.;ARM', pns: ['2222222'], figures: [salahHalaman] },
+    { section: 'CYL.;BUCKET', pns: ['2222222'], figures: [tepatHalaman] },
+  ];
+  t(pilihGambarKatalog(halaman.slice(0, 1), 'Gunakan PN `2222222`.').length === 0
+    && pilihGambarKatalog(halaman, 'Gunakan PN `2222222`.')[0]?.storagePath === tepatHalaman.storage_path,
+  'halaman tanpa PN yang dikutip dilewati dan tidak menutupi gambar dari halaman yang memuat PN itu');
   const banyak = pilihGambarKatalog(peta, FX.chunks.flatMap(c => c.pns.slice(0, 3)).map(p => `\`${p}\``).join(', '));
   t(banyak.length <= 4, `jumlah gambar katalog dibatasi (${banyak.length} ≤ 4)`);
 

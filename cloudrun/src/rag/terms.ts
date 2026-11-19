@@ -8,6 +8,12 @@ export function isFaultCode(query: string): boolean {
   return FAULT_CODE_RE.test(q) && !NOT_CODE_PREFIX_RE.test(q);
 }
 
+export function isFrontAttachmentPinSpec(query: string): boolean {
+  return /\b(?:diameter\w*|dimensi\w*|ukuran\w*|batas\s+(?:pakai|keausan)|allowable\s+limit)\b/i.test(query)
+    && /\b(?:pins?|bushings?)\b/i.test(query)
+    && /\b(?:front\s+attachment|bucket|arm|boom)\b/i.test(query);
+}
+
 const PARTS_KEYWORDS_RE = /\b(part\s*number\w*|part\s*no\.?|p\/?n[\s:]+\w|spare\s*part|suku\s*cadang|nomor\s*part|kode\s*part|harga\s*part|katalog\s*part|parts?\s*catalog|cross[-\s]?ref(?:erence)?|kompatibel|compatibility|substitu(?:te|si)|pengganti\s*part|hexindo\s*parts?)\b/i;
 
 const HARGA_COMPONENT_RE = /\b(?:harga\w*|harg\w*|hrga\w*|hrg|hraga\w*|price)\s+(?:promo\s+)?(?:seal|kit|pump|valve|motor|cylinder|filter|gasket|bearing|o-?ring|element|hose|sensor|coupling|grease|oil|oli|coolant|breaker|controller|reman|rotor|piston|spring|nozzle|injector|alternator|starter|battery|belt|fan|radiator|shaft|roller|idler|sprocket|track|link|shoe|tooth|teeth|adapter|cutting\s*edge|undercarriage|bucket)\b/i;
@@ -48,7 +54,8 @@ export function extractSearchTerms(query: string): string[] {
     const unspaced = trimmed.replace(/^([A-Z]{1,3})\s*:\s*([0-9A-Fa-f]+)/i, '$1:$2');
     const numOnly  = trimmed.replace(/^[A-Z]{1,3}\s*:?\s*/i, '');
     const stripped = numOnly.replace(/-0+([0-9A-Fa-f]+)$/, '-$1');
-    return [...new Set([trimmed, spaced, unspaced, numOnly, stripped])].filter(Boolean).slice(0, 5);
+    const padded   = stripped.replace(/-([0-9A-Fa-f])$/, '-0$1');
+    return [...new Set([trimmed, spaced, unspaced, numOnly, stripped, padded])].filter(Boolean);
   }
 
   const words = trimmed.toLowerCase().split(/\s+/).filter(w => w.length > 2 && !STOP_WORDS.has(w));

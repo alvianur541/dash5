@@ -51,6 +51,17 @@ module.exports = async function () {
   }
 
   {
+    const pin = { content: 'Section: MAINTENANCE STANDARD - FRONT ATTACHMENT PIN & BUSHING\nPin and Bushing\nUnit: mm\nJ Pin 80 (3.15) 79.0 (3.11)\nBoss (Bucket)', metadata: { Model: 'ZX200-5G', Kategori: 'WORKSHOP MANUAL' } };
+    const calls = [];
+    const { d } = mockDeps([[]], { supabase: fakeSupabase([pin], calls) });
+    const look = (model, question) => runWithDeps(d, () => findPerformanceStandard(model, question, ''));
+    t(await look('ZX200-5G', 'Berapa diameter pin bucket') === pin.content
+      && calls.some(([f, , v]) => f === 'contains' && v.Kategori === 'WORKSHOP MANUAL'), 'diameter pin bucket mengambil tabel standar Workshop ZX200-5G');
+    t(await look('ZX138MF-5G', 'berapa diameter pin bucket') === null
+      && await look('ZX200-5G', 'berapa diameter pin swing') === null, 'tabel front attachment tidak dipakai untuk unit atau sistem lain');
+  }
+
+  {
     const { d } = mockDeps([[]]);
     const r = await runWithDeps(d, () => resolvePartsQuery('Bukanny 4651654', [], 'ZX200-5G'));
     t(r.type === 'rag_canned' && r.text.includes('**4651654**') && !r.text.includes('Bukanny'), 'balasan tidak-ketemu menyebut PN, bukan seluruh kalimat');

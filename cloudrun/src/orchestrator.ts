@@ -16,6 +16,7 @@ import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, 
 import { lookupFigures, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
+import { isFrontAttachmentPinSpec } from './rag/terms';
 import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, REDO_RE, type RagRouteResult } from './routes';
 
 const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya sebagian cocok dengan pertanyaan. Jawab dari bagian yang relevan saja; kalau inti pertanyaan (angka/nilai/prosedur yang ditanya) TIDAK ada di data, katakan terus terang di kalimat PERTAMA bahwa bagian itu belum ketemu di data ini (jangan simpulkan manualnya tidak memuat), jangan menjawab hal lain seolah itu jawabannya. Jangan ngarang detail.]`;
@@ -179,7 +180,11 @@ export async function generateResponseStream(
 
   const figCfg = deps().figures;
   const figPromise = figCfg?.enabled ? stage('figures', async () => {
-    const dibaca = (await analyzeFigureIntent(q, history)) ?? intentCadangan(q);
+    const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
+    const dibaca: FigureIntent | null = pinSpec
+      ? { show: wantsFigure(trimmed) ? 'explicit' : 'helpful', purpose: 'spesifikasi', component: 'pin and bushing',
+          system: '', partNumbers: [], optional: false, fullSheet: false }
+      : (await analyzeFigureIntent(q, history)) ?? intentCadangan(q);
     if (!dibaca) return null;
     const it: FigureIntent = dibaca.show === 'none' && figCfg.autoOnPn && dibaca.partNumbers.length ? { ...dibaca, show: 'helpful', purpose: 'urai' } : dibaca;
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !figCfg.autoOnPn)) return { intent: it, figures: [], more: [] };
@@ -248,20 +253,17 @@ export async function generateResponseStream(
   const [figAwal, petaCepat] = await Promise.all([tenggat(figPromise), tenggat(petaPromise)]);
   const konteksFig = konteksGambar(ragContent, history);
   let figRes = bolehGambar(figAwal) && figAwal ? sesuaikanKonteks(figAwal, konteksFig, model) : null;
-  let cadanganGambar: Promise<FigureResult> | null = null;
-  if (figRes?.intent.show === 'explicit' && !figRes.figures.length && !figRes.suggestions?.length && ragContent) {
-    const dariRag = intentDariRag(ragContent, figRes.intent);
-    if (dariRag) {
-      cadanganGambar = stage('figures', () => lookupFigures(model, dariRag));
-      const fb = await Promise.race([cadanganGambar, new Promise<null>(r => setTimeout(() => r(null), FIGURE_GRACE_MS))]);
-      if (fb) {
-        if (fb.figures.length) figRes = fb;
-        cadanganGambar = null;
-      }
-    }
-  }
+  const cariDariRag = (r: FigureResult | null): Promise<FigureResult> | null => {
+    if (!r || !bolehGambar(r) || r.intent.show !== 'explicit' || r.reason !== 'no_match' || !ragContent) return null;
+    const dariRag = intentDariRag(ragContent, r.intent);
+    return dariRag ? stage('figures', () => lookupFigures(model, dariRag)) : null;
+  };
+  const cadanganAwal = cariDariRag(figRes);
+  const cadanganGambar = figRes ? cadanganAwal : figPromise?.then(cariDariRag) ?? null;
+  const figCadanganCepat = await tenggat(cadanganAwal);
+  if (figCadanganCepat?.figures.length) figRes = figCadanganCepat;
   const notaKatalog = petaCepat ? catatanKatalog(petaCepat) : petaPromise ? CATATAN_KATALOG_MENYUSUL : '';
-  const notaGambar = cadanganGambar ? CATATAN_GAMBAR_MENYUSUL
+  const notaGambar = cadanganAwal && !figCadanganCepat ? CATATAN_GAMBAR_MENYUSUL
     : figRes ? (figRes.intent.show === 'explicit' ? figurePromptNote(figRes) : '')
     : figPromise && wantsFigure(trimmed) ? CATATAN_GAMBAR_MENYUSUL : '';
   const figNote = figCfg?.enabled
@@ -295,7 +297,7 @@ export async function generateResponseStream(
   const figTelat = figTelatMentah
     ? sesuaikanKonteks(figTelatMentah, `${konteksFig} ; ${konteksGambar('', [{ role: 'assistant', content: jawaban }])}`, model)
     : null;
-  const figCadangan = cadanganGambar ? await cadanganGambar : null;
+  const figCadangan = figCadanganCepat ?? await cadanganGambar;
   const figMentah = figCadangan?.figures.length ? figCadangan : figRes ?? (bolehGambar(figTelat) ? figTelat : null);
   const figSaring = figMentah && jawaban ? saringDenganJawaban(figMentah, jawaban) : figMentah;
   const petaKatalog = petaCepat ?? (petaPromise ? await petaPromise : []);

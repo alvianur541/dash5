@@ -23,6 +23,13 @@ module.exports = async function () {
   t(pilih(I('bongkar', 'cylinder head')).some(x => /^Mesin 6BG1: Cylinder head disassembly/.test(x)), 'bongkar cylinder head → langkah pembongkaran Engine Manual ikut terpilih (dulu kategori ini dihukum -3)', pilih(I('bongkar', 'cylinder head')).join(' | '));
   t(/reassembly/.test(pilih(I('rakit', 'cylinder head'))[0] ?? ''), 'pasang cylinder head → langkah perakitan');
   t(/Compression pressure measurement/.test(pilih(I('tes', 'compression pressure'))[0] ?? ''), 'ukur kompresi → gambar pengukuran (dulu -3)');
+  const liner = [
+    fig('Mesin 6BG1 special tool: Cylinder liner installer (5-8522-1018-0)', EM, ['cylinder liner']),
+    fig('Mesin 6BG1: Cylinder body and liner — langkah 1: Hold a straight edge along the top edge of the cylinder liner to be measured', EM, ['cylinder liner']),
+  ];
+  const ukur = selectFigures(I('tes', 'cylinder liner'), liner, 'ZX200-5G');
+  t(ukur.figures.length === 1 && /straight edge/.test(ukur.figures[0].title) && !ukur.suggestions?.length, 'pengukuran cylinder liner memakai langkah ukur tanpa gambar alat pemasang');
+  t(/installer/.test(selectFigures(I('tes', 'cylinder liner installer'), liner, 'ZX200-5G').figures[0]?.title ?? ''), 'gambar alat khusus masih bisa dipilih bila nama alat diminta');
   t(/Overheating/.test(pilih(I('troubleshooting', 'overheating'))[0] ?? ''), 'mesin overheat → troubleshooting mesin (dulu ditolak -4)');
   const pompa = pilih(I('cara_kerja', 'main pump', 'hidrolik'));
   t(pompa.length > 0 && !pompa.some(x => /^Mesin 6BG1/.test(x)), 'main pump hidrolik tidak pernah menarik gambar mesin', pompa.join(' | '));

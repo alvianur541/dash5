@@ -290,6 +290,8 @@ Examples:
 "kirim diagram hidrolik lengkap" -> {"show":"explicit","purpose":"wiring","component":"","system":"hidrolik","partNumbers":[],"optional":false,"fullSheet":true}
 "Gambar part 4179155" -> {"show":"explicit","purpose":"urai","component":"","system":"","partNumbers":["4179155"],"optional":false}
 "Coba kirim jangkauan unitnya" -> {"show":"explicit","purpose":"spesifikasi","component":"working range","system":"","partNumbers":[],"optional":false}
+"Berapa jangkauan armny" -> {"show":"helpful","purpose":"spesifikasi","component":"working range","system":"","partNumbers":[],"optional":false}
+"Coba kirim dimensi kaca kabin samping" -> {"show":"explicit","purpose":"spesifikasi","component":"cab glass","system":"","partNumbers":[],"optional":false}
 "Foto unitny" -> {"show":"explicit","purpose":"foto_unit","component":"","system":"","partNumbers":[],"optional":false}
 "harga seal kit swing motor" / "berapa berat travel device" / "parts ps 2000 jam" / "Hei gemini" -> {"show":"none","purpose":"umum","component":"","system":"","partNumbers":[],"optional":false}
 

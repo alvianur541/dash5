@@ -73,6 +73,9 @@ module.exports = async function () {
   t(foto.figures.length >= 4 && foto.figures.every(f => f.kind === 'photo'), 'foto unit → galeri foto brosur saja', foto.figures.length);
   const spek = pilih(I('explicit', 'spesifikasi', 'working range'));
   t(/working range/i.test(spek.figures[0]?.title ?? '') && ![...spek.figures, ...(spek.suggestions ?? [])].some(f => /ZX210K/.test(f.title)), 'jangkauan unit → working range, tanpa varian ZX210K', JSON.stringify(judul(spek)));
+  t([...spek.figures, ...(spek.suggestions ?? [])].every(f => /working range/i.test(f.title)), 'jangkauan arm hanya mengambil gambar jangkauan kerja');
+  const pin = pilih(I('explicit', 'spesifikasi', 'pin and bushing'));
+  t(pin.figures.some(f => f.figCode === 'W1V1-04-01-012') && [...pin.figures, ...(pin.suggestions ?? [])].every(f => !/greas/i.test(f.title)), 'diameter pin bucket memilih diagram standar dan membuang gambar titik grease');
   const urai = pilih(I('explicit', 'urai', '', '', ['4179155']));
   t(urai.figures.length > 0 && urai.figures.every(f => f.kind === 'exploded') && (urai.items ?? []).some(x => /4179155/.test(x)), 'PN → gambar urai + baris legenda item PN', JSON.stringify({ f: judul(urai), items: urai.items }));
   const pnSemua = selectFigures(I('explicit', 'urai', '', '', ['X1']), [1, 2, 3].map(k => ({ ...ROWS.find(r => r.kind === 'exploded'), title: `ASSY ${k} — gambar urai`, storage_path: `p${k}`, pn_hit: true, lex_rank: 0, trgm_sim: 0, cos_sim: null })), 'ZX200-5G');
@@ -90,6 +93,8 @@ module.exports = async function () {
       from: () => { const q = { _t: '', select: () => q, eq: () => q, ilike: (_c, v) => { q._t = v.replace(/%/g, ''); return q; }, limit: () => q, then: r => r({ data: sheets.filter(s => s.title.includes(q._t)), error: null }) }; return q; },
     };
     const cari = it => { const { d } = mockDeps([[]], { supabase: sb }); return runWithDeps(d, () => lookupFigures('ZX200-5G', it)); };
+    const hanyaPn = await cari(I('explicit', 'umum', '', '', ['4179155']));
+    t(hanyaPn.figures.length > 0 && hanyaPn.items?.some(x => /4179155/.test(x)), 'PN tanpa nama komponen atau tag tetap memanggil RPC');
     const biasa = await cari(I('explicit', 'cara_kerja', 'regenerative valve', 'hidrolik'));
     const semua = [...biasa.figures, ...(biasa.suggestions ?? [])];
     t(semua.length > 0 && !semua.some(f => f.kind === 'sheet' && /circuit/i.test(f.kategori)), 'lembar penuh diagram TIDAK ikut kalau tidak diminta', JSON.stringify(semua.map(f => f.title)));
@@ -107,6 +112,10 @@ module.exports = async function () {
   t(saringDenganJawaban(diminta, 'Teks lain.').figures.length === diminta.figures.length, 'gambar yang DIMINTA tidak dibuang oleh saringan jawaban');
   const dariRag = intentDariRag('Section: SWING DEVICE - Swing Motor\nModel: ZX200-5G', I('explicit', 'umum', 'swing'));
   t(dariRag?.component === 'Swing Motor', 'cadangan dari judul section RAG saat gambar tidak ketemu', JSON.stringify(dariRag));
+  const ragCampur = 'Section: Main Pump\n\n---\n\nSection: SWING DEVICE - Swing Motor\nModel: ZX200-5G';
+  t(intentDariRag(ragCampur, I('explicit', 'umum', 'swing'))?.component === 'Swing Motor', 'cadangan melewati judul RAG dari komponen lain');
+  t(intentDariRag('Section: Pilot Pump Device', I('explicit', 'umum', 'main pump')) === null, 'istilah generik yang sama tidak cukup untuk mengganti main pump dengan pilot pump');
+  t(intentDariRag(ragCampur, I('explicit', 'umum', '', '', ['4179155'])) === null, 'cadangan judul RAG tidak mengganti pencarian PN');
 
   t(/GAMBAR MANUAL TERLAMPIR/.test(figurePromptNote(diminta)) && /LEGENDA|Legenda/.test(figurePromptNote(pilih(I('explicit', 'urai', '', '', ['4179155'])))), 'catatan prompt: daftar gambar + legenda');
   t(/TIDAK TERSEDIA/.test(figurePromptNote({ intent: I('explicit', 'umum', 'x'), figures: [], more: [], reason: 'no_match' })), 'diminta tapi tidak ada → model diminta jujur');
@@ -158,6 +167,18 @@ module.exports = async function () {
   t(!g.d.meta.figures && g.ms - f.ms <= FIGURE_TIMEOUT_MS + 900, `RPC menggantung → timeout ${FIGURE_TIMEOUT_MS}ms, jawaban tetap jalan (+${g.ms - f.ms}ms)`);
   t(g.first > 0 && g.first - f.first <= FIGURE_GRACE_MS + 500, `teks pertama tidak tertahan lookup lambat (${g.first}ms vs ${f.first}ms)`);
   t(/JANGAN membahas status gambar/.test(g.sent) && !/akan ditempel/.test(g.sent), 'gambar diminta tapi belum siap → model dilarang menjanjikan "gambar menyusul" maupun bilang "tidak tersedia"');
+  const telat = await jalankan('tolong tampilkan gambar fuse box', FUSE.replace('fuse box', 'fuse'), { enabled: true, auto: true }, async (fn, args) => {
+    if (fn !== 'match_manual_figures') {
+      const r = await supabase.rpc(fn, args);
+      return { ...r, data: r.data.map(row => ({ ...row, content: row.content.replace('Fuse Box Layout, Rating & Circuit Protected', 'Fuse Box') })) };
+    }
+    if (args.p_terms.includes('fuse box')) {
+      return { data: recall(['fuse box']), error: null };
+    }
+    await new Promise(resolve => setTimeout(resolve, FIGURE_GRACE_MS + 50));
+    return { data: [], error: null };
+  });
+  t(telat.d.meta.figures?.some(f => /fuse box/i.test(f.title)) && /:late$/.test(telat.d.meta.figureTrigger ?? ''), 'hasil kosong yang datang setelah grace tetap mencoba judul RAG');
 
   return done();
 };

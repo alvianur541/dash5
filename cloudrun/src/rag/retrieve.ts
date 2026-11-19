@@ -56,11 +56,7 @@ export async function gatherCandidates(
   const primaryQuery = queries[0].trim();
   const looseFilter: Record<string, string> = { Model: model };
 
-  const normalizedQueries = queries.map(q =>
-    faultCode
-      ? q.trim().replace(/^([A-Z]{1,3})\s*:\s*([0-9A-Fa-f]+)/i, '$1: $2')
-      : q.trim(),
-  );
+  const normalizedQueries = [...new Set(queries.map(q => q.trim()).filter(Boolean))];
 
   const ilikeAny = (filter: Record<string, string>, limit: number): Promise<{ data: Array<{ content?: string }> | null }> =>
     sb().from('documents').select('id, content, metadata')
@@ -147,7 +143,11 @@ export async function gatherCandidates(
   }
 
   if (kwSettled.status === 'fulfilled') {
-    for (const d of kwSettled.value.data ?? []) if (d?.content) { registerEvidence([d]); kwDocs.push(d.content); }
+    for (const d of kwSettled.value.data ?? []) {
+      if (!d?.content || (faultCode && !matchesFaultCode(d.content, primaryQuery))) continue;
+      registerEvidence([d]);
+      kwDocs.push(d.content);
+    }
   }
 
   if (vectorSettled.status === 'fulfilled') {
@@ -165,10 +165,13 @@ export async function gatherCandidates(
   }
 
   let usedLooseFallback = false;
-  if (faultCode && allDocs.length === 0) {
+  if (faultCode && strictFilter.Kategori && allDocs.length === 0) {
     const fb = await ilikeAny(looseFilter, 5 * normalizedQueries.length).then(r => r.data ?? []).catch(() => []);
     for (const d of fb) {
-      if (d?.content && !seen.has(d.content)) { pushUnik(d.content); usedLooseFallback = true; }
+      if (!d?.content || !matchesFaultCode(d.content, primaryQuery)) continue;
+      registerEvidence([d]);
+      pushUnik(d.content);
+      usedLooseFallback = true;
     }
   }
 
@@ -177,17 +180,14 @@ export async function gatherCandidates(
   return { rankedDocs, allDocs, usedLooseFallback, embedFailed, embedError, msCari };
 }
 
-export function filterByFaultCode(docs: string[], primaryQuery: string): string[] {
-  const codeUpper = primaryQuery.toUpperCase();
-  const numOnly   = codeUpper.replace(/^[A-Z]{1,3}\s*:?\s*/i, '');
-  const stripped  = numOnly.replace(/-0+([0-9A-Fa-f]+)$/, '-$1');
-  return docs.filter(text => {
-    const upper = text.toUpperCase();
-    if (upper.includes(codeUpper)) return true;
-    if (numOnly.length >= 4 && upper.includes(numOnly)) return true;
-    if (stripped !== numOnly && stripped.length >= 4 && upper.includes(stripped)) return true;
-    return false;
-  });
+function matchesFaultCode(text: string, query: string): boolean {
+  const code = /^([A-Z]{1,3})?\s*:?\s*([0-9A-F]+)(?:-([0-9A-F]+))?$/i.exec(query);
+  if (!code) return false;
+  const [, prefix, number, suffix] = code;
+  const explicitPrefix = prefix ? `${prefix}\\s*:?\\s*` : '';
+  const prefixPattern = prefix && number.length + (suffix ? suffix.length + 1 : 0) >= 4 ? `(?:${explicitPrefix})?` : explicitPrefix;
+  const suffixPattern = suffix ? `-0*${suffix.replace(/^0+(?=.)/, '')}` : '';
+  return new RegExp(`(?:^|[^A-Z0-9_-])${prefixPattern}${number}${suffixPattern}(?![A-Z0-9_]|-[A-Z0-9])`, 'i').test(text);
 }
 
 export async function rankAndSelect(

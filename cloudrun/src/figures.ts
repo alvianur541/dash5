@@ -61,6 +61,7 @@ const PROSEDUR: Partial<Record<FigurePurpose, RegExp>> = {
 };
 
 const TAG_SALAH_MESIN = new Set(['main pump', 'pompa utama', 'pompa hidrolik', 'pompa pilot', 'jok', 'kursi']);
+const SPEC_FIGURE_RE = /\b(?:dimensions?|working ranges?|specifications?|maintenance standards?|pin and bushing|lifting capacit\w*|refill capacit\w*|component weights?|operating weight|tightening|torque)\b/i;
 
 function bobotMesin(p: FigurePurpose, t: string): number {
   switch (p) {
@@ -82,7 +83,7 @@ function bobotMesin(p: FigurePurpose, t: string): number {
 function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
   const op = /operational principle/i.test(c.kategori), cd = /circuit/i.test(c.kategori);
   const ws = c.kategori === 'WORKSHOP MANUAL', ts = c.kategori === 'TROUBLESHOOTING', pc = c.kategori === 'PARTS CATALOG';
-  const om = c.kategori === 'OPERATOR MANUAL', br = c.kategori === 'BROCHURE';
+  const om = c.kategori === 'OPERATOR MANUAL';
   const layout = c.keywords.includes('letak komponen');
   if (c.kind === 'photo') return p === 'foto_unit' ? 6 : p === 'perawatan' || p === 'spesifikasi' ? 0 : -6;
   if (c.kategori === 'ENGINE MANUAL') return bobotMesin(p, c.title);
@@ -97,7 +98,7 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
     case 'tes': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 3 : 5) : ws ? 0 : op ? 0 : -3;
     case 'troubleshooting': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 5 : 3) : op && !layout ? 2 : cd ? 1 : -4;
     case 'foto_unit': return -6;
-    case 'spesifikasi': return /\bdimensions?\b/i.test(c.title) ? 6 : br && c.kind === 'sheet' ? 6 : om ? 3 : op && /specification/i.test(c.title) ? 2 : -3;
+    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : -4;
     case 'perawatan': case 'pengoperasian': return om ? 5 : -2;
     default: return op ? 2 : cd ? 1 : ws || pc ? -2 : 0;
   }
@@ -109,6 +110,9 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (unitLain(c.title, model)) return null;
   if (c.kind === 'sheet' && /circuit/i.test(c.kategori) && !it.fullSheet) return null;
   if (c.kategori === 'ENGINE MANUAL' && it.system === 'hidrolik') return null;
+  if (c.kategori === 'ENGINE MANUAL' && it.purpose === 'tes' && /\bspecial tool:/i.test(c.title)
+    && !/\b(?:special tool|sst|tool number|installer|remover)\b/i.test(it.component)) return null;
+  if (it.purpose === 'spesifikasi' && /\bworking range\b/i.test(it.component) && !/\bworking ranges?\b/i.test(c.title)) return null;
   const w = bobotSumber(it.purpose, c);
   if (w <= -4 && !c.pn_hit) return null;
   const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : '';
@@ -137,7 +141,7 @@ function bonusKonteks(c: FigureCandidate, words: string[], hay: string): number 
 
 export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?: string, konteks = ''): FigureResult {
   const base: FigureResult = { intent: it, figures: [], more: [] };
-  const grupPn = new Set(cands.filter(c => c.pn_hit).map(grupAssy));
+  const grupPn = new Set(cands.filter(c => c.pn_hit && !unitLain(c.title, model)).map(grupAssy));
   const bagian = it.component.split('+').map(kata).filter(b => b.length);
   const words = [...new Set(bagian.flat())];
   if (it.partNumbers.length && !words.length && grupPn.size > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: grupPn.size };
@@ -198,6 +202,7 @@ const RPC_TAG: Partial<Record<FigurePurpose, string[]>> = {
 };
 
 export function rpcTerms(it: FigureIntent): string[] {
+  if (it.purpose === 'spesifikasi' && it.component.toLowerCase() === 'pin and bushing') return ['pin and bushing'];
   const bagian = it.component.split('+').map(kata);
   const words = bagian.flatMap(b => b.some(w => !GENERIK.has(w)) ? b.filter(w => !GENERIK.has(w)) : b);
   const frasa = bagian.map(b => b.join(' ')).filter(b => b.includes(' '));
@@ -250,6 +255,7 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   const tanpaTag = terms.filter(t => !tag.has(t));
   const frasa = tanpaTag.filter(t => t.includes(' '));
   const kueri = [terms, tanpaTag, frasa].filter((t, i, all) => t.length && all.findIndex(x => x.join('|') === t.join('|')) === i);
+  if (!kueri.length) kueri.push([]);
   let data = await Promise.all(kueri.map(t => cariKandidat(model, it, t, null))).then(hasil => {
     const ok = hasil.filter((h): h is FigureCandidate[] => Array.isArray(h));
     if (!ok.length) return hasil[0];
@@ -347,8 +353,10 @@ export async function petaGambarKatalog(model: string, rag: string): Promise<Pet
 export function pilihGambarKatalog(peta: PetaKatalog[], jawaban: string, maks = MAX_GAMBAR_KATALOG): ManualFigureRef[] {
   if (!peta.length || !jawaban) return [];
   const disebut = new Map<string, number>();
+  const reman = new Set<string>();
   for (const m of jawaban.matchAll(PN_JAWABAN_RE)) {
     const k = pnBersih(m[0]);
+    if (/\dPI$/.test(k)) reman.add(k.slice(0, -2));
     for (const v of [k, k.replace(/(\d)[A-Z]{1,4}$/, '$1')]) if (!disebut.has(v)) disebut.set(v, m.index ?? 0);
   }
   const dipakai = peta.map(p => {
@@ -361,11 +369,16 @@ export function pilihGambarKatalog(peta: PetaKatalog[], jawaban: string, maks = 
   const tercakup = new Set<string>();
   for (const { p, kutip } of dipakai) {
     if (kutip.every(x => tercakup.has(x))) continue;
-    kutip.forEach(x => tercakup.add(x));
     const k = new Set(kutip);
     const kena = p.figures.filter(f => (f.part_numbers ?? []).some(x => k.has(pnBersih(x))));
-    for (const f of (kena.length ? kena : p.figures.slice(0, 1)).slice(0, 2)) {
-      if (out.length < maks && !out.some(o => o.storage_path === f.storage_path || (o.doc_name !== f.doc_name && varian(o) === varian(f)))) out.push(f);
+    if (!kena.length && kutip.some(pn => reman.has(pn))) {
+      const assembly = p.figures.find(f => kunciJudul(f.title) === kunciJudul(p.section));
+      if (assembly) kena.push(assembly);
+    }
+    for (const f of kena.slice(0, 2)) {
+      if (out.length >= maks || out.some(o => o.storage_path === f.storage_path || (o.doc_name !== f.doc_name && varian(o) === varian(f)))) continue;
+      out.push(f);
+      for (const pn of f.part_numbers ?? []) tercakup.add(pnBersih(pn));
     }
   }
   return out.map(toRef);
@@ -413,10 +426,18 @@ export function intentCadangan(text: string): FigureIntent | null {
 }
 
 export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | null {
-  const judul = /^Section:\s*([^\n]+)/im.exec(rag)?.[1];
-  if (!judul) return null;
-  const komponen = judul.split(/\s+-\s+/).pop()!.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 5).join(' ');
-  return komponen && komponen.toLowerCase() !== it.component.toLowerCase() ? { ...it, component: komponen } : null;
+  if (it.fullSheet || it.partNumbers.length || it.component.includes('+')) return null;
+  const words = kata(it.component);
+  const inti = words.filter(w => !GENERIK.has(w));
+  const required = inti.length ? inti : words;
+  for (const [, judul] of rag.matchAll(/^Section:\s*([^\n]+)/gim)) {
+    const komponen = judul.split(/\s+-\s+/).pop()!.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 5).join(' ');
+    if (!komponen || komponen.toLowerCase() === it.component.toLowerCase()) continue;
+    const hay = norm(komponen);
+    if (!required.every(w => ada(w, hay))) continue;
+    return { ...it, component: komponen };
+  }
+  return null;
 }
 
 export function saringDenganJawaban(res: FigureResult, jawaban: string): FigureResult {

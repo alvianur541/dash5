@@ -1,7 +1,7 @@
 import { registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, rerankDocs } from './rerank';
-import { RAGResult, filterByFaultCode, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
-import { SYMPTOM_RE, escapeLike, isFaultCode, manualTerms } from './terms';
+import { RAGResult, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
+import { SYMPTOM_RE, escapeLike, isFaultCode, isFrontAttachmentPinSpec, manualTerms } from './terms';
 import type { UnitModel } from '../types';
 
 
@@ -39,10 +39,7 @@ export async function searchTechnicalManualMulti(
 
   if (allDocs.length === 0) return { content: '', hasResults: false, ...(embedFailed ? { ragError: embedError } : {}) };
 
-  const filteredDocs = faultCode ? filterByFaultCode(allDocs, primaryQuery) : allDocs;
-  if (filteredDocs.length === 0) return { content: '', hasResults: false };
-
-  return rankAndSelect(primaryQuery, filteredDocs, rankedDocs, wantsNumeric(primaryQuery), usedLooseFallback, topN, msCari);
+  return rankAndSelect(primaryQuery, allDocs, rankedDocs, wantsNumeric(primaryQuery), usedLooseFallback, topN, msCari);
 }
 
 const ENGINE_MANUAL_MODELS: ReadonlySet<string> = new Set<UnitModel>(['ZX48U-5A', 'ZX65USB-5A', 'ZX138MF-5G', 'ZX200-5G']);
@@ -103,20 +100,22 @@ const PERF_TOPICS: Array<{ re: RegExp; term: string }> = [
 ];
 
 const PERF_SECTION_RE = '^Section: (PERFORMANCE STANDARD|STANDARD - Operational Performance Standard)';
+const PIN_SPEC_SECTION_RE = '^Section: MAINTENANCE STANDARD - FRONT ATTACHMENT PIN & BUSHING';
 
 export async function findPerformanceStandard(model: string, topicText: string, have: string): Promise<string | null> {
-  const topic = PERF_TOPICS.find(t => t.re.test(topicText));
+  const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(topicText);
+  const topic = pinSpec ? 'Pin and Bushing' : PERF_TOPICS.find(t => t.re.test(topicText))?.term;
   if (!topic || !sb()) return null;
   try {
     const { data } = await sb().from('documents').select('id, content, metadata')
-      .contains('metadata', { Model: model })
-      .filter('content', 'imatch', PERF_SECTION_RE)
-      .ilike('content', `%${escapeLike(topic.term)}%`)
+      .contains('metadata', pinSpec ? { Model: model, Kategori: 'WORKSHOP MANUAL' } : { Model: model })
+      .filter('content', 'imatch', pinSpec ? PIN_SPEC_SECTION_RE : PERF_SECTION_RE)
+      .ilike('content', `%${escapeLike(topic)}%`)
       .limit(2);
     registerEvidence(data ?? []);
-    const fresh = (data ?? []).filter((d: { content?: string }) => d?.content && !have.includes(d.content.split('\n')[0]));
+    const fresh = (data ?? []).filter((d: { content?: string }) => d?.content && !have.includes(d.content));
     if (!fresh.length) return null;
-    console.info('[perf] %d tabel PERFORMANCE STANDARD (%s) ditambahkan', fresh.length, topic.term);
+    console.info('[perf] %d tabel standar (%s) ditambahkan', fresh.length, topic);
     return fresh.map((d: { content: string }) => d.content).join('\n\n---\n\n');
   } catch {
     return null;

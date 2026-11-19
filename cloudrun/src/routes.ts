@@ -474,28 +474,25 @@ export async function resolveNaturalLanguageQuery(
   let docNote = '';
   if (doc && (!ragResult || !ragResult.hasResults || ragResult.confidence === 'low')) {
     docNote = doc.available
-      ? `[CATATAN: Teknisi minta dicek di ${doc.kategori}. Dokumen itu ADA untuk ${model} tapi tidak memuat topik ini — katakan begitu apa adanya; JANGAN bilang dokumennya tidak ada atau tidak dimuat.]\n\n`
+      ? `[CATATAN: Teknisi minta dicek di ${doc.kategori}. Dokumen itu tersedia untuk ${model}, tetapi pencarian belum menemukan bagian yang cukup relevan. Jelaskan keterbatasan pencarian dan sebut sumber lain jika dipakai.]\n\n`
       : `[CATATAN: ${doc.kategori} memang tidak dimuat untuk ${model} — sampaikan itu singkat, lalu jawab dari data di bawah.]\n\n`;
     ragResult = null;
   }
   if (!ragResult) ragResult = await searchTechnicalManualMulti([query], model, REDO_RE.test(trimmed) ? 7 : 4);
   const [[perfRaw, beratRaw, nilai, caRaw], simtom] = await Promise.all([extrasPromise, symptomPromise]);
-  const have = ragResult.content;
-  const belumAda = (c: string | null): string | null => c
-    && (c.split('\n\n---\n\n').filter(p => !have.includes(p.split('\n')[0])).join('\n\n---\n\n') || null);
-  const perf = belumAda(perfRaw);
-  const berat = belumAda(beratRaw);
-  const ca = belumAda(caRaw);
-  const simtomFresh = simtom.filter(c => !have.includes(c.split('\n')[0]));
+  const separator = '\n\n---\n\n';
+  const have = new Set(ragResult.content.split(separator).map(c => c.trim()));
   const simtomNote = simtom.length
     ? `[SIMTOM MANUAL PALING MIRIP: ${simtom.map(c => `"${c.split('\n')[0].replace(/^Section:\s*/, '').replace(/\r/g, '').trim()}"`).join(', ')} — pakai prosedurnya HANYA kalau gejalanya cocok dengan keluhan teknisi. Kalau tidak persis sama, sebut sebagai "simtom terdekat di manual" dan jelaskan bedanya; jangan bilang prosedurnya belum ketemu.]\n\n`
     : '';
-  const extraParts = [perf, berat, nilai, ca, ...simtomFresh].filter((c): c is string => !!c && !have.includes(c));
-  const extra = extraParts.join('\n\n---\n\n');
+  const extraParts = [...new Set([perfRaw, beratRaw, nilai, caRaw, ...simtom]
+    .flatMap(c => c ? c.split(separator).map(part => part.trim()) : []))]
+    .filter(c => c && !have.has(c));
+  const extra = extraParts.join(separator);
   if (extra) {
     ragResult = {
       ...ragResult,
-      content: [extra, ragResult.content].filter(Boolean).join('\n\n---\n\n'),
+      content: [extra, ragResult.content].filter(Boolean).join(separator),
       hasResults: true,
       evidence: [...extraParts.flatMap(c => evidenceBlocks(c)), ...(ragResult.evidence ?? evidenceBlocks(ragResult.content))],
       confidence: ragResult.confidence,
@@ -547,12 +544,15 @@ export async function resolveMultiAspectQuery(
     const [tm, parts] = await Promise.all([
       wantTm ? (async () => {
         emit({ type: 'tool_call', tool: 'search_technical_manual' });
-        const [r, spec] = await Promise.all([
+        const [r, spec, standard] = await Promise.all([
           searchTechnicalManualMulti([clean], model, MULTI_ASPECT_TM_TOP).catch(() => empty),
           findSpecLines(model, clean, '').catch(() => null),
+          findPerformanceStandard(model, clean, ''),
         ]);
-        const literalSpec = spec && (spec.split('\n\n---\n\n').filter(p => !r.content.includes(p.split('\n')[0])).join('\n\n---\n\n') || null);
-        const merged = literalSpec && !r.content.includes(literalSpec)
+        const separator = '\n\n---\n\n';
+        const literalSpec = [...new Set([standard, spec].flatMap(c => c?.split(separator) ?? []))]
+          .filter(c => c && !r.content.includes(c)).join(separator);
+        const merged = literalSpec
           ? { ...r, content: [literalSpec, r.content].filter(Boolean).join('\n\n---\n\n'), hasResults: true,
               evidence: [...evidenceBlocks(literalSpec), ...(r.evidence ?? evidenceBlocks(r.content))], confidence: r.confidence ?? 'medium' as Confidence }
           : r;
