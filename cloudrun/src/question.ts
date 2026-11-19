@@ -1,6 +1,6 @@
 import type { Message } from './types';
 import { deps } from './deps';
-import { STOP_WORDS, SYMPTOM_RE, isPartsQuery } from './rag/terms';
+import { STOP_WORDS, SYMPTOM_RE, isPartsQuery, manualAssemblies, type ManualAssembly } from './rag/terms';
 
 const KATA_PENGISI = new Set(['berapa', 'brp', 'brapa', 'gimana', 'gmna', 'gmn', 'bgmn', 'kalau', 'kalo', 'klo', 'jam', 'sekali', 'kali', 'cek', 'check', 'coba', 'dong', 'sih', 'aja', 'saja', 'mana', 'kapan', 'harus', 'perlu', 'boleh', 'gitu', 'begitu', 'semua', 'cuma', 'hanya', 'mau', 'nggak', 'ngga', 'gak', 'kok', 'tau', 'tahu', 'jelaskan', 'jelasin', 'info', 'data', 'dong', 'tolong', 'bisa', 'kan', 'lah', 'deh']);
 const kataIsi = (s: string): string[] => (s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter(w => !STOP_WORDS.has(w) && !KATA_PENGISI.has(w));
@@ -10,6 +10,7 @@ export interface ResolvedQuestion {
   readonly text: string;
   readonly model: string;
   readonly component: string | null;
+  readonly assembly?: ManualAssembly;
   readonly attribute: string | null;
   readonly sourceHint: string | null;
   readonly userContext: readonly string[];
@@ -29,7 +30,7 @@ export function lengkapiRiwayatFoto(history: Message[]): Message[] {
   });
 }
 
-const COMPONENT_RE = /travel device|swing device|swing motor|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
+const COMPONENT_RE = /make[- ]up\s*valve|travel device|swing device|swing motor|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
 const ATTRIBUTE_RE = /berat|weight|pressure|tekanan|resistance|resistansi|kapasitas|capacity|length|panjang|diameter|torque|torsi|harga|price|part number|\bpn\b/i;
 const KATA_TINDAKAN = new Set(['kirim', 'kirimkan', 'cari', 'carikan', 'cariin', 'part', 'parts', 'number', 'nomor', 'gambar', 'gambarny', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'skema', 'diagram', 'foto', 'fotonya', 'harga', 'minta', 'bantu', 'tunjuk', 'tampilkan', 'lihat', 'liat', 'posisi', 'posisinya', 'posisiny', 'letak', 'letaknya', 'dalaman', 'daleman', 'pengecekan', 'pngecekan', 'pengecekannya', 'pengecekanny', 'ngecek', 'periksa', 'pemeriksaan']);
 export function resolveQuestion(raw: string, history: Message[], model: string, acceptedOffer: string | null = null): ResolvedQuestion {
@@ -56,10 +57,15 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const menjawabAi = terakhir?.role === 'assistant' && (terakhir.content ?? '').slice(-300).includes('?');
   const jawabSingkat = /^\s*(?:iya|ya|yes|betul|benar|bener|udah|sudah|sdh|belum|blm|tidak|tdk|nggak|ngga|gak|enggak|no)\b/i.test(raw);
   const topikBaru = !refers && !acceptedOffer && !menjawabAi && !jawabSingkat && !SYMPTOM_RE.test(raw) && isi.length > 0 && isi.every(w => !teksLalu.includes(w.slice(0, 5)));
-  const userContext = !newComponent && !topikBaru && (refers || short || acceptedOffer) ? prior : [];
+  const currentAssemblies = manualAssemblies(raw);
+  const priorAssemblies = manualAssemblies(prior.join(' '));
+  const changedAssembly = currentAssemblies.length === 1 && priorAssemblies.length > 0 && !priorAssemblies.includes(currentAssemblies[0]);
+  const userContext = !newComponent && !changedAssembly && !topikBaru && (refers || short || acceptedOffer) ? prior : [];
   const text = [...userContext, acceptedOffer ? `Permintaan diterima: ${acceptedOffer}` : '', raw].filter(Boolean).join('\nLanjutan teknisi: ');
+  const assemblies = currentAssemblies.length ? currentAssemblies : manualAssemblies([acceptedOffer, ...userContext].join(' '));
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);
   return Object.freeze({ raw, text, model, component: explicit ?? COMPONENT_RE.exec(userContext.join(' '))?.[0] ?? null,
+    ...(assemblies.length === 1 ? { assembly: assemblies[0] } : {}),
     attribute: ATTRIBUTE_RE.exec(raw)?.[0] ?? null, sourceHint: /(?:workshop|operator|engine|sales|technical)\s*(?:manual|news)|circuit diagram|brosur/i.exec(text)?.[0] ?? null,
     userContext: Object.freeze(userContext), measurements: Object.freeze(measurements), conditions: Object.freeze([raw]),
     aspects: Object.freeze(raw.split(/\s+(?:dan|sekalian|beserta)\s+|[;&]/i).filter(Boolean)), acceptedOffer });

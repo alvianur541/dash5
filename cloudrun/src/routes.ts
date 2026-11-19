@@ -10,6 +10,7 @@ import type { Lang } from './templates';
 import { deps, type RerankSource } from './deps';
 import { evidenceBlocks, assembleEvidence, type EvidenceDocument, type Confidence, weakestConfidence } from './evidence';
 import { questionFor } from './question';
+import { manualAssemblies } from './rag/terms';
 
 export type AgentEventEmit = (event: AgentEvent) => void;
 
@@ -454,8 +455,13 @@ export async function resolveNaturalLanguageQuery(
     return resolvePartsQuery(trimmed, history, model, emit, intent.optimizedQuery);
   }
 
-  const rawOpt = intent.optimizedQuery?.trim() ?? '';
-  const query  = stripModelFromQuery(rawOpt.split(/\s+/).length >= 2 ? rawOpt : trimmed);
+  const optimized = stripModelFromQuery(intent.optimizedQuery?.trim() ?? '');
+  const rewrittenAssemblies = manualAssemblies(optimized);
+  const wrongAssembly = resolved.assembly && rewrittenAssemblies.some(a => a !== resolved.assembly);
+  const original = manualAssemblies(resolved.raw).length ? resolved.raw : [...resolved.userContext, resolved.raw].join(' ');
+  const baseQuery = wrongAssembly || optimized.split(/\s+/).length < 2 ? stripModelFromQuery(original) : optimized;
+  const query = resolved.assembly && !manualAssemblies(baseQuery).includes(resolved.assembly)
+    ? `${resolved.assembly} ${baseQuery}` : baseQuery;
   emit({ type: 'tool_call', tool: 'search_technical_manual' });
   const prevUser = trimmed.split(/\s+/).length < 4 ? (resolved.userContext.at(-1) ?? '') : '';
   const complaint = resolved.text;

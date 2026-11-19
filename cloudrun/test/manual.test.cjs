@@ -1,4 +1,4 @@
-const { extractSearchTerms, searchTechnicalManualMulti, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
+const { extractSearchTerms, searchTechnicalManualMulti, generateResponseStream, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
 
 function emptySupabase() {
   const q = {
@@ -47,6 +47,42 @@ module.exports = async function () {
     const r = await runWithDeps(d, () => searchTechnicalManualMulti(extractSearchTerms('13006-2'), 'ZX200-5G'));
     t(calls.length === 2 && calls[1].filters.Model === 'ZX200-5G' && calls[0].variants.includes('13006-02'), 'false hits in the preferred category permit same-model fallback with zero-padded variant');
     t(r.content === valid && r.confidence === 'medium' && r.evidence?.[0]?.document_id === 1, 'only exact fault code evidence is used and the fallback retains its source ID');
+  }
+
+  {
+    const rows = [
+      { id: 8345, content: 'Section: CONTROL VALVE - OVERLOAD RELIEF VALVE & MAKE-UP VALVE\nControl valve make-up operation.' },
+      { id: 8362, content: 'Section: TRAVEL DEVICE - OVERLOAD RELIEF VALVE\nTravel make-up valve operation.' },
+      { id: 8334, content: 'Section: SWING DEVICE - VALVE UNIT\nMake-up valve opens during swing stopping.' },
+    ].map(r => ({ ...r, similarity: 0.8, metadata: { Model: 'ZX200-5G', Kategori: 'OPERATIONAL PRINCIPLE' } }));
+    const run = async (optimizedQuery, available = rows) => {
+      let terms, prompt;
+      const { d } = mockDeps([[]], {
+        supabase: { ...emptySupabase(), rpc: async (fn, args) => {
+          if (fn === 'match_documents_keyword_ranked') terms = args.p_terms;
+          return { data: available, error: null };
+        } },
+        embed: async () => [0.1],
+        rerank: async (_query, docs) => ({ source: 'google', results: docs.map((_, index) => ({ index, score: 0.9 - index * 0.1 })) }),
+        generate: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ shouldSearch: true, searchType: 'technical', optimizedQuery }) }] } }] }),
+        stream: async (body, _model, onChunk) => {
+          prompt = body.contents.at(-1).parts[0].text;
+          onChunk({ text: 'Make-up valve berfungsi saat swing berhenti.', finishReason: 'STOP' });
+        },
+      });
+      await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', [], 'Fungsi make up valve di swing', () => {}));
+      return { terms, prompt, confidence: d.meta.confidence };
+    };
+    const missing = await run('make up valve function');
+    t(missing.terms[0].startsWith('swing ') && missing.terms.includes('make-up valve') && missing.terms.includes('make up valve'),
+      'keyword search restores swing and matches spaced and hyphenated terms');
+    t(missing.prompt.includes('SWING DEVICE - VALVE UNIT') && !/TRAVEL DEVICE -|CONTROL VALVE -/.test(missing.prompt),
+      'matching swing section excludes other assembly chunks even when their reranker scores are higher');
+    const wrong = await run('travel make up valve function');
+    t(wrong.terms[0].includes('swing') && !wrong.terms.join(' ').includes('travel'), 'a conflicting rewrite falls back to the literal question');
+    const fallback = await run('make up valve function', rows.slice(0, 2));
+    t(fallback.prompt.includes('CONTROL VALVE -') && fallback.confidence === 'low',
+      'results from other assemblies can still provide context with low confidence');
   }
 
   return done();

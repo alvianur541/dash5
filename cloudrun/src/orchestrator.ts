@@ -16,7 +16,7 @@ import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, 
 import { lookupFigures, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
-import { isFrontAttachmentPinSpec } from './rag/terms';
+import { isFrontAttachmentPinSpec, stripOtherManualAssemblies } from './rag/terms';
 import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, REDO_RE, type RagRouteResult } from './routes';
 
 const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya sebagian cocok dengan pertanyaan. Jawab dari bagian yang relevan saja; kalau inti pertanyaan (angka/nilai/prosedur yang ditanya) TIDAK ada di data, katakan terus terang di kalimat PERTAMA bahwa bagian itu belum ketemu di data ini (jangan simpulkan manualnya tidak memuat), jangan menjawab hal lain seolah itu jawabannya. Jangan ngarang detail.]`;
@@ -193,7 +193,10 @@ export async function generateResponseStream(
       ? { ...dibaca, component: resolved.component } : dibaca;
     const cocok = pulih !== dibaca && /\b(?:jangkauan|working range|digging depth|digging reach)\b/i.test(topik ?? '')
       ? { ...pulih, purpose: 'spesifikasi' as const, component: 'working range' } : pulih;
-    const it: FigureIntent = cocok.show === 'none' && figCfg.autoOnPn && cocok.partNumbers.length ? { ...cocok, show: 'helpful', purpose: 'urai' } : cocok;
+    const scoped = resolved.assembly && !cocok.component.includes('+')
+      ? { ...cocok, assembly: resolved.assembly, component: stripOtherManualAssemblies(cocok.component, resolved.assembly) }
+      : cocok;
+    const it: FigureIntent = scoped.show === 'none' && figCfg.autoOnPn && scoped.partNumbers.length ? { ...scoped, show: 'helpful', purpose: 'urai' } : scoped;
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !figCfg.autoOnPn)) return { intent: it, figures: [], more: [] };
     const emb = it.component && !it.partNumbers.length ? () => getEmbedding(it.component) : null;
     return lookupFigures(model, it, emb);

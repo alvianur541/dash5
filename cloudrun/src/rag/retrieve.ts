@@ -3,7 +3,7 @@ import { stage } from '../telemetry';
 import { evidenceFor, registerEvidence, type EvidenceDocument } from '../evidence';
 import { getEmbedding } from './embed';
 import { RERANK_RETURN_N, capRerankPayload, computeConfidence, mmrSelect, rerankDocs } from './rerank';
-import { NUMERIC_INTENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, stripModelFromQuery } from './terms';
+import { NUMERIC_INTENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, manualAssemblies, singleManualAssembly, stripModelFromQuery } from './terms';
 
 export const sb = () => deps().supabase as any;
 
@@ -79,7 +79,9 @@ export async function gatherCandidates(
     const stems = words.map(batangKata);
     const bigrams = stems.slice(0, -1).map((w, i) => `${w} ${stems[i + 1]}`);
     const frasaPenuh = primaryQuery.toLowerCase().trim().split(/\s+/).map(batangKata).join(' ');
-    const terms = [...new Set([frasaPenuh, ...bigrams, ...stems])].slice(0, 7);
+    const phraseVariants = [...primaryQuery.toLowerCase().matchAll(/\b(make[- ]up|anti[- ]drift|shut[- ]off)(\s+valves?\b)?/g)]
+      .flatMap(([, phrase, suffix = '']) => [phrase.replace('-', ' ') + suffix, phrase.replace(' ', '-') + suffix]);
+    const terms = [...new Set([frasaPenuh, ...phraseVariants, ...bigrams, ...stems])].slice(0, 7);
 
     const { data, error } = await stage('db_search', async () => sb().rpc('match_documents_keyword_ranked', {
       p_terms: terms, p_filter: strictFilter, p_numeric: wantsNumericAnswer, p_match_count: 10,
@@ -204,14 +206,25 @@ export async function rankAndSelect(
   const tRerank = Date.now();
   const { docs: reranked, error: rerankErr, source: rerankSource } = await rerankDocs(primaryQuery, rerankInput, rerankPool);
   const msRerank = Date.now() - tRerank;
-  let top = await stage('selection', async () => mmrSelect(reranked, topN, 0.7), { document_count: reranked.length });
+  const assembly = singleManualAssembly(primaryQuery);
+  const sectionAssemblies = (content: string) => manualAssemblies(evidenceFor(content).section ?? '');
+  const scopeConfirmed = assembly && !rerankErr && reranked.some(r =>
+    sectionAssemblies(r.content).includes(assembly) && r.score >= (reranked[0]?.score ?? 0) * 0.6
+    && computeConfidence([r], rerankSource).confidence !== 'low');
+  const inScope = (content: string) => {
+    if (!scopeConfirmed) return true;
+    const assemblies = sectionAssemblies(content);
+    return !assemblies.length || assemblies.includes(assembly);
+  };
+  const pool = reranked.filter(r => inScope(r.content));
+  let top = await stage('selection', async () => mmrSelect(pool, topN, 0.7), { document_count: pool.length });
 
   const KW_DIJAMIN = 2;
   let hasUnscoredNumericPin = false;
   if (wantsNumericAnswer && top.length > 0) {
     const kandidat = rankedDocs
       .slice(0, KW_DIJAMIN)
-      .filter(c => c && !top.some(t => t.content === c));
+      .filter(c => c && inScope(c) && !top.some(t => t.content === c));
     if (kandidat.length > 0) {
       hasUnscoredNumericPin = kandidat.some(c => !reranked.some(r => r.content === c));
       top = [top[0], ...kandidat.map(c => ({ content: c, score: reranked.find(r => r.content === c)?.score ?? 0 })), ...top.slice(1)];
@@ -221,11 +234,17 @@ export async function rankAndSelect(
 
   const { confidence, topScore } = computeConfidence(top, rerankSource);
 
-  const effectiveConfidence = (usedLooseFallback || rerankErr || hasUnscoredNumericPin) && confidence === 'high'
+  const onlyOtherAssemblies = !!assembly && top.length > 0 && top.every(({ content }) => {
+    const assemblies = sectionAssemblies(content);
+    return assemblies.length > 0 && !assemblies.includes(assembly);
+  });
+  const effectiveConfidence = onlyOtherAssemblies ? 'low'
+    : (usedLooseFallback || rerankErr || hasUnscoredNumericPin) && confidence === 'high'
     ? 'medium'
     : confidence;
 
-  const alasanTurun = rerankErr ? ' (rerank GAGAL — skor semu)'
+  const alasanTurun = onlyOtherAssemblies ? ' (bagian manual berasal dari rakitan lain)'
+    : rerankErr ? ' (rerank GAGAL — skor semu)'
     : usedLooseFallback ? ' (loose filter)'
       : hasUnscoredNumericPin ? ' (keyword pin tanpa skor)'
         : '';

@@ -14,6 +14,29 @@ export function isFrontAttachmentPinSpec(query: string): boolean {
     && /\b(?:front\s+attachment|bucket|arm|boom)\b/i.test(query);
 }
 
+const ASSEMBLY_TERMS = [
+  ['swing', /\bswing\b/i],
+  ['travel', /\b(?:travel|final drive)\b/i],
+  ['steering', /\b(?:steering|kemudi)\b/i],
+  ['control valve', /\bcontrol[\s-]+valve\b/i],
+] as const;
+
+export type ManualAssembly = typeof ASSEMBLY_TERMS[number][0];
+
+export function manualAssemblies(text: string): ManualAssembly[] {
+  return ASSEMBLY_TERMS.filter(([, pattern]) => pattern.test(text)).map(([assembly]) => assembly);
+}
+
+export function singleManualAssembly(text: string): ManualAssembly | undefined {
+  const assemblies = manualAssemblies(text);
+  return assemblies.length === 1 ? assemblies[0] : undefined;
+}
+
+export function stripOtherManualAssemblies(text: string, assembly: ManualAssembly): string {
+  return ASSEMBLY_TERMS.reduce((component, [name, pattern]) =>
+    name === assembly ? component : component.replace(pattern, ' '), text).replace(/\s+/g, ' ').trim();
+}
+
 const PARTS_KEYWORDS_RE = /\b(part\s*number\w*|part\s*no\.?|p\/?n[\s:]+\w|spare\s*part|suku\s*cadang|nomor\s*part|kode\s*part|harga\s*part|katalog\s*part|parts?\s*catalog|cross[-\s]?ref(?:erence)?|kompatibel|compatibility|substitu(?:te|si)|pengganti\s*part|hexindo\s*parts?)\b/i;
 
 const HARGA_COMPONENT_RE = /\b(?:harga\w*|harg\w*|hrga\w*|hrg|hraga\w*|price)\s+(?:promo\s+)?(?:seal|kit|pump|valve|motor|cylinder|filter|gasket|bearing|o-?ring|element|hose|sensor|coupling|grease|oil|oli|coolant|breaker|controller|reman|rotor|piston|spring|nozzle|injector|alternator|starter|battery|belt|fan|radiator|shaft|roller|idler|sprocket|track|link|shoe|tooth|teeth|adapter|cutting\s*edge|undercarriage|bucket)\b/i;

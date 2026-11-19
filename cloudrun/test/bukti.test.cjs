@@ -221,6 +221,13 @@ const blok = [
       const weightHistory = [{ role:'user', content:'travel device' }, { role:'assistant', content:'Bagian mana yang ingin dicek?' }];
       const weight = b.resolveQuestion('berapa beratnya', weightHistory, 'ZX200-5G');
       t(/travel device/i.test(weight.text) && /travel device/i.test(weight.component ?? ''), 'suffix -nya follow-up inherits prior component');
+      const swing = b.resolveQuestion('Fungsi make up valve di swing', weightHistory, 'ZX200-5G');
+      t(swing.assembly === 'swing' && !swing.userContext.length && /make up valve/i.test(swing.component), 'explicit swing assembly wins over unrelated travel history');
+      const followup = b.resolveQuestion('mana gambarnya', [{ role: 'user', content: swing.raw }], 'ZX200-5G');
+      t(followup.assembly === 'swing', 'image follow-up inherits the assembly from the technician’s previous topic');
+      const switchAssembly = b.resolveQuestion('fungsi make up valve di swing yang tadi', [{ role:'user', content:'fungsi make up valve di travel' }], 'ZX200-5G');
+      t(switchAssembly.assembly === 'swing' && !switchAssembly.userContext.length, 'same component name in a different assembly starts fresh');
+      t(!b.resolveQuestion('bandingkan make up valve di swing dan travel', [], 'ZX200-5G').assembly, 'comparison keeps both assemblies in scope');
       return done();
     };
     return module.exports;

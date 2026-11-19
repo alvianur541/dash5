@@ -1,6 +1,7 @@
 import { deps } from './deps';
 import type { ManualFigureRef } from './types';
 import type { FigureIntent, FigurePurpose } from './intent';
+import { manualAssemblies, singleManualAssembly } from './rag/terms';
 
 export type { ManualFigureRef };
 
@@ -117,6 +118,12 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (w <= -4 && !c.pn_hit) return null;
   const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : '';
   const kw = c.kategori === 'ENGINE MANUAL' ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
+  const assembly = it.assembly ?? singleManualAssembly(it.component);
+  if (assembly && !c.pn_hit) {
+    const titleAssemblies = manualAssemblies(c.title);
+    if (titleAssemblies.length && !titleAssemblies.includes(assembly)) return null;
+    if (!titleAssemblies.length && it.purpose === 'cara_kerja' && !manualAssemblies(kw.join(' ')).includes(assembly)) return null;
+  }
   const hay = norm(`${c.title} ${kw.join(' ')} ${c.fig_code ?? ''}${legend}`);
   const judul = norm(judulRingkas(c.title));
   const hit = words.filter(x => ada(x, hay));
@@ -206,7 +213,7 @@ export function rpcTerms(it: FigureIntent): string[] {
   const bagian = it.component.split('+').map(kata);
   const words = bagian.flatMap(b => b.some(w => !GENERIK.has(w)) ? b.filter(w => !GENERIK.has(w)) : b);
   const frasa = bagian.map(b => b.join(' ')).filter(b => b.includes(' '));
-  return [...new Set([...words, ...frasa, ...words.flatMap(w => SINONIM[w] ?? []), ...(RPC_TAG[it.purpose] ?? [])])].slice(0, 20);
+  return [...new Set([...words, ...frasa, ...(it.assembly ? [it.assembly] : []), ...words.flatMap(w => SINONIM[w] ?? []), ...(RPC_TAG[it.purpose] ?? [])])].slice(0, 20);
 }
 
 async function denganBatas<T>(p: PromiseLike<T>): Promise<T | 'timeout'> {
@@ -431,6 +438,8 @@ export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | nul
   const inti = words.filter(w => !GENERIK.has(w));
   const required = inti.length ? inti : words;
   for (const [, judul] of rag.matchAll(/^Section:\s*([^\n]+)/gim)) {
+    const assemblies = manualAssemblies(judul);
+    if (it.assembly && assemblies.length && !assemblies.includes(it.assembly)) continue;
     const komponen = judul.split(/\s+-\s+/).pop()!.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 5).join(' ');
     if (!komponen || komponen.toLowerCase() === it.component.toLowerCase()) continue;
     const hay = norm(komponen);
@@ -445,8 +454,12 @@ export function saringDenganJawaban(res: FigureResult, jawaban: string): FigureR
   const teks = norm(jawaban);
   const nyambung = (f: ManualFigureRef) => kata(judulRingkas(f.title)).some(w => !GENERIK.has(w) && w.length >= 3 && ada(w, teks));
   const figures = res.figures.filter(nyambung);
-  const suggestions = (res.suggestions ?? []).filter(s => s.kind === 'sheet' || nyambung(s));
-  return { ...res, figures, ...(suggestions.length ? { suggestions } : { suggestions: undefined }) };
+  const assembly = res.intent.assembly ?? singleManualAssembly(jawaban);
+  const suggestions = (res.suggestions ?? []).filter(s => {
+    const listed = manualAssemblies(s.title);
+    return (!assembly || !listed.length || listed.includes(assembly)) && (s.kind === 'sheet' || nyambung(s));
+  });
+  return { ...res, figures, more: suggestions.map(s => s.title), suggestions: suggestions.length ? suggestions : undefined };
 }
 
 export function figurePromptNote(r: FigureResult | null): string {

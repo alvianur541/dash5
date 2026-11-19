@@ -62,6 +62,15 @@ module.exports = async function () {
   }
   const starting = pilih(I('explicit', 'cara_kerja', 'starting circuit', 'listrik'));
   t(![...starting.figures, ...(starting.suggestions ?? [])].some(f => f.kategori === 'OPERATOR MANUAL'), 'cara kerja: Operator Manual tidak ikut (gambar maupun tombol)');
+  const makeUp = recall(['make up valve']);
+  for (const show of ['explicit', 'helpful']) {
+    const scoped = selectFigures({ ...I(show, 'cara_kerja', 'make up valve', 'hidrolik'), assembly: 'swing' }, makeUp, 'ZX200-5G');
+    t(scoped.figures[0]?.title === 'Make-Up Valve (Swing Device)' && !scoped.suggestions?.length,
+      `make-up valve di swing (${show}) tidak membawa gambar dari travel atau control valve`);
+  }
+  const compared = pilih(I('explicit', 'cara_kerja', 'swing make up valve + travel make up valve', 'hidrolik'));
+  t(compared.figures.some(f => /Swing Device/.test(f.title)) && compared.figures.some(f => /Travel Device/.test(f.title)),
+    'dua assembly yang diminta sama-sama boleh ditampilkan');
   const helpful = pilih(I('helpful', 'bongkar', 'travel motor', 'hidrolik'));
   t(helpful.figures.length === 1, 'tidak diminta (helpful) → cukup 1 gambar');
   const kembar = pilih(I('explicit', 'bongkar', 'travel motor', 'hidrolik'));
@@ -158,6 +167,9 @@ module.exports = async function () {
   t(/FUSE BOX/.test(b.d.meta.figures?.[0]?.title ?? ''), 'intent LLM gagal → cadangan regex tetap menemukan gambar');
   const c = await jalankan('fuse box fungsinya apa', '{"show":"helpful","purpose":"cara_kerja","component":"fuse box","system":"listrik","partNumbers":[],"optional":false}');
   t(!/GAMBAR MANUAL TERLAMPIR/.test(c.sent) && /FUSE BOX/.test(c.d.meta.figures?.[0]?.title ?? ''), 'gambar tidak-diminta: tidak dikabarkan ke model, tetap tampil karena nyambung dengan jawaban', c.d.meta.figureTrigger);
+  const salahRakitan = await jalankan('tampilkan gambar make up valve di swing', JSON.stringify(I('explicit', 'cara_kerja', 'travel make up valve', 'hidrolik')));
+  t(salahRakitan.d.meta.figures?.[0]?.title === 'Make-Up Valve (Swing Device)' && !salahRakitan.d.meta.figureSuggestions?.length,
+    'orkestrator memakai rakitan dari pertanyaan teknisi saat intent gambar menyebut rakitan yang keliru');
   const sebelum = figCalls().length;
   const e = await jalankan('berapa harga seal kit', '{"show":"none","purpose":"umum","component":"","system":"","partNumbers":[],"optional":false}');
   t(figCalls().length === sebelum && !e.d.meta.figures, 'intent "none" (harga) → RPC gambar tidak dipanggil');

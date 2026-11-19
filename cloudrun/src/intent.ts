@@ -1,6 +1,7 @@
 import { Message } from './types';
 import { callProxy, getText, INTENT_MODEL } from './vertex';
 import { stage } from './telemetry';
+import type { ManualAssembly } from './rag/terms';
 
 interface IntentAnalysis {
   shouldSearch: boolean;
@@ -90,6 +91,8 @@ Rules (apply in order):
 3. STRIP: kenapa/berapa/bagaimana/apa/gimana/cara/coba/tolong/mohon/kok/sih/ya/dong + articles
 4. INFER pronouns (itu/ini/nya) → component name from conversation context. NEVER infer model names.
 5. NO PADDING: translate exactly what user said. "swing motor" ≠ "swing motor assembly"
+   KEEP the host assembly when the same component occurs in several systems. For example, "fungsi make up valve di swing"
+   → "swing make-up valve function". Do not replace swing with travel or drop it from the query.
 6. NO MODEL NAME: never add ZX48U-5A / ZX200-5G / KCM 60ZV etc.
 7. KEEP the measurement attribute word — itu kata PEMBEDA utama & memicu pencarian spec.
    weight/berat→weight, diameter→diameter, panjang→length, lebar→width, tinggi→height,
@@ -229,6 +232,7 @@ export interface FigureIntent {
   show: 'explicit' | 'helpful' | 'none';
   purpose: FigurePurpose;
   component: string;
+  assembly?: ManualAssembly;
   system: 'hidrolik' | 'listrik' | '';
   partNumbers: string[];
   optional: boolean;
@@ -264,6 +268,7 @@ picture is wanted ("inner parts", "cross section", "potongan", "detail", "diagra
 Translate: pompa utama -> main pump,
 motor swing -> swing motor, EC motor / motor gas -> stepping motor, lampu depan/kerja -> work light, aki -> battery,
 kunci kontak -> key switch, sensor tekanan pompa -> pump delivery pressure sensor, N sensor -> engine speed sensor.
+Keep the assembly if it distinguishes the part. "make up valve di swing" -> "swing make-up valve".
 Two components linked by a path ("dari X ke Y") -> "X + Y". Empty "" only for whole-machine photos or spec sheets.
 system: "hidrolik" for hydraulic parts/circuits, "listrik" for electrical, otherwise "".
 partNumbers: part numbers literally written in the message (e.g. "4179155", "YA00001400"), otherwise [].
