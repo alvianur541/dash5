@@ -59,12 +59,32 @@ const PROSEDUR: Partial<Record<FigurePurpose, RegExp>> = {
   bongkar: /^Disassembly\b/, rakit: /^(?:Assembly|Installation)\b|— Installation\b/, lepas_pasang: /^(?:Removal|Installation)\b|— (?:Removal|Installation)\b/,
 };
 
+const TAG_SALAH_MESIN = new Set(['main pump', 'pompa utama', 'pompa hidrolik', 'pompa pilot', 'jok', 'kursi']);
+
+function bobotMesin(p: FigurePurpose, t: string): number {
+  switch (p) {
+    case 'bongkar': return /disassembl|remov/i.test(t) ? 6 : 3;
+    case 'rakit': return /reassembl|install/i.test(t) ? 6 : 3;
+    case 'lepas_pasang': return /remov|install/i.test(t) ? 5 : 3;
+    case 'tes': return /measur|adjust|inspect|timing|clearance|test|compression/i.test(t) ? 5 : 1;
+    case 'troubleshooting': return /troubleshooting/i.test(t) ? 6 : 1;
+    case 'spesifikasi': return /standard|specification|torque|fixing nuts and bolts/i.test(t) ? 5 : 0;
+    case 'perawatan': return /clearance|timing|fuel system|strainer|filter/i.test(t) ? 3 : 0;
+    case 'letak': return /external view|major components/i.test(t) ? 3 : -2;
+    case 'cara_kerja': return /fuel system|lubricat|cooling/i.test(t) ? 2 : -1;
+    case 'urai': return /major components|repair kit/i.test(t) ? 1 : -3;
+    case 'wiring': case 'konektor': case 'foto_unit': return -6;
+    default: return 1;
+  }
+}
+
 function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
   const op = /operational principle/i.test(c.kategori), cd = /circuit/i.test(c.kategori);
   const ws = c.kategori === 'WORKSHOP MANUAL', ts = c.kategori === 'TROUBLESHOOTING', pc = c.kategori === 'PARTS CATALOG';
   const om = c.kategori === 'OPERATOR MANUAL', br = c.kategori === 'BROCHURE';
   const layout = c.keywords.includes('letak komponen');
   if (c.kind === 'photo') return p === 'foto_unit' ? 6 : p === 'perawatan' || p === 'spesifikasi' ? 0 : -6;
+  if (c.kategori === 'ENGINE MANUAL') return bobotMesin(p, c.title);
   if (layout && p !== 'letak') return -3;
   switch (p) {
     case 'letak': return layout ? 5 : cd && c.kind === 'component' ? 1 : om ? 1 : ws || pc ? -2 : 0;
@@ -87,10 +107,12 @@ interface Nilai { c: FigureCandidate; skor: number }
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
   if (unitLain(c.title, model)) return null;
   if (c.kind === 'sheet' && /circuit/i.test(c.kategori) && !it.fullSheet) return null;
+  if (c.kategori === 'ENGINE MANUAL' && it.system === 'hidrolik') return null;
   const w = bobotSumber(it.purpose, c);
   if (w <= -4 && !c.pn_hit) return null;
   const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : '';
-  const hay = norm(`${c.title} ${c.keywords.join(' ')} ${c.fig_code ?? ''}${legend}`);
+  const kw = c.kategori === 'ENGINE MANUAL' ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
+  const hay = norm(`${c.title} ${kw.join(' ')} ${c.fig_code ?? ''}${legend}`);
   const judul = norm(judulRingkas(c.title));
   const hit = words.filter(x => ada(x, hay));
   const inti = words.filter(x => !GENERIK.has(x));
@@ -404,4 +426,4 @@ export function figurePromptNote(r: FigureResult | null): string {
   return '\n\n[GAMBAR TIDAK TERSEDIA DI INDEKS GAMBAR untuk permintaan ini. Jawab dengan teks saja dan katakan terus terang gambarnya belum tersedia di arsip gambar unit ini. JANGAN mendeskripsikan gambar seolah-olah terlampir.]';
 }
 
-export const CATATAN_GAMBAR_MENYUSUL = '\n\n[Gambar manual sedang dicari dan akan ditempel otomatis di bawah jawaban bila ketemu. JANGAN bilang gambar tidak tersedia dan JANGAN menulis link/URL.]';
+export const CATATAN_GAMBAR_MENYUSUL = '\n\n[Gambar manual dicari terpisah oleh aplikasi dan, bila ada, tampil sendiri di dalam jawaban. JANGAN membahas status gambar sama sekali: jangan bilang gambar sedang diproses, menyusul, akan dilampirkan, terlampir, atau tidak tersedia. Langsung jawab isi teknisnya, dan JANGAN menulis link/URL.]';

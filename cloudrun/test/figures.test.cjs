@@ -157,7 +157,7 @@ module.exports = async function () {
   const g = await jalankan('tolong tampilkan gambar fuse box', FUSE, { enabled: true }, (fn, args) => fn === 'match_manual_figures' ? new Promise(() => {}) : supabase.rpc(fn, args));
   t(!g.d.meta.figures && g.ms - f.ms <= FIGURE_TIMEOUT_MS + 900, `RPC menggantung → timeout ${FIGURE_TIMEOUT_MS}ms, jawaban tetap jalan (+${g.ms - f.ms}ms)`);
   t(g.first > 0 && g.first - f.first <= FIGURE_GRACE_MS + 500, `teks pertama tidak tertahan lookup lambat (${g.first}ms vs ${f.first}ms)`);
-  t(/akan ditempel otomatis/.test(g.sent), 'gambar diminta tapi belum siap → model diberi tahu gambar menyusul, bukan "tidak tersedia"');
+  t(/JANGAN membahas status gambar/.test(g.sent) && !/akan ditempel/.test(g.sent), 'gambar diminta tapi belum siap → model dilarang menjanjikan "gambar menyusul" maupun bilang "tidak tersedia"');
 
   return done();
 };

@@ -179,7 +179,7 @@ export async function generateResponseStream(
 
   const figCfg = deps().figures;
   const figPromise = figCfg?.enabled ? stage('figures', async () => {
-    const dibaca = (await analyzeFigureIntent(trimmed, history)) ?? intentCadangan(trimmed);
+    const dibaca = (await analyzeFigureIntent(q, history)) ?? intentCadangan(q);
     if (!dibaca) return null;
     const it: FigureIntent = dibaca.show === 'none' && figCfg.autoOnPn && dibaca.partNumbers.length ? { ...dibaca, show: 'helpful', purpose: 'urai' } : dibaca;
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !figCfg.autoOnPn)) return { intent: it, figures: [], more: [] };
