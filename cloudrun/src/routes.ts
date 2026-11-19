@@ -1,6 +1,6 @@
 import { UnitModel, Message, AgentEvent, UNIT_MODELS } from './types';
 import type { RAGResult } from './rag/retrieve';
-import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
+import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findManualTopic, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
 import type { HasilWeb } from './rag';
 import { modelHasSource } from './constants';
 import { Part, VContent, InlineDataPart, callProxy, getText, INTENT_MODEL } from './vertex';
@@ -440,7 +440,7 @@ export function docKategoriFor(text: string, model: UnitModel): { kategori: stri
   return { kategori, available: modelHasSource(model, kategori) };
 }
 
-const UNIT_FEATURE_RE = /\b(?:kelebihan\w*|keunggulan\w*|unggulan|advantages?|strengths?|selling\s+points?|foto\s*(?:unit\w*|excavator\w*)?|penampakan\s*(?:unit\w*)?|desain\s*(?:unit\w*)?|bentuk\s*(?:unit\w*)?)\b/i;
+const UNIT_FEATURE_RE = /\b(?:kelebihan\w*|keunggulan\w*|unggulan|advantages?|strengths?|selling\s+points?|(?:foto|penampakan|desain|bentuk)\s+(?:unit\w*|excavator\w*|alat\s+berat|zx\d[\w-]*))\b/i;
 export function unitFeatureIntent<T extends { searchType: string; shouldSearch: boolean; optimizedQuery: string }>(text: string, intent: T): T {
   if (intent.shouldSearch || !UNIT_FEATURE_RE.test(text)) return intent;
   return { ...intent, searchType: 'technical', shouldSearch: true, optimizedQuery: 'ZAXIS-5G excavator features advantages design brochure' };
@@ -464,7 +464,9 @@ export async function resolveNaturalLanguageQuery(
     && !isPartsQuery(resolved.text)
     && (keluhanBaru || /\b(?:fungsi\w*|cara\s+kerja\w*|prinsip|mekanisme|alur|bagaimana|kenapa|mengapa|letak|posisi|lokasi|berat|diameter|panjang|lebar|tinggi|tekanan|pressure|torque|torsi|clearance|kapasitas|capacity|displacement|wiring|skema|schematic|circuit|diagram|rangkaian|prosedur|bongkar|pasang|adjust|stel|ukur|pengecekan|pngecekan|pemeriksaan|periksa)\b/i.test(resolved.text));
   const intentHistory = topikTeknisBaru ? (resolved.userContext.length ? history.slice(-2) : []) : history;
-  const rawIntent = resolved.functionComponent
+  const topic = resolved.manualTopic;
+  const rawIntent = topic ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: topic.query }
+    : resolved.functionComponent
     ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: `${resolved.functionComponent} function` }
     : await analyzeIntent(resolved.text, intentHistory);
   const coercedIntent = topikTeknisBaru && rawIntent.searchType === 'parts'
@@ -495,16 +497,17 @@ export async function resolveNaturalLanguageQuery(
     findSpecLines(model, `${trimmed} ${query}`, ''),
     findCheckAdjustment(model, `${trimmed} ${query} ${prevUser}`, ''),
   ]);
-  const featureQuery = UNIT_FEATURE_RE.test(trimmed);
-  const doc = featureQuery
-    ? { kategori: 'BROSUR MANUAL', available: modelHasSource(model, 'BROSUR MANUAL') }
-    : docKategoriFor(trimmed, model);
-  let ragResult = doc?.available ? await searchTechnicalManualMulti([query], model, 4, doc.kategori) : null;
+  const requestedDoc = docKategoriFor(trimmed, model);
+  const preferred = topic?.kategori ?? (UNIT_FEATURE_RE.test(trimmed) ? 'BROSUR MANUAL' : null);
+  const doc = requestedDoc ?? (preferred ? { kategori: preferred, available: modelHasSource(model, preferred) } : null);
+  let ragResult = topic && doc?.kategori === topic.kategori ? await findManualTopic(topic, model) : null;
+  if (!ragResult && doc?.available) ragResult = await searchTechnicalManualMulti([query], model, 4, doc.kategori);
   let docNote = '';
   if (doc && (!ragResult || !ragResult.hasResults || ragResult.confidence === 'low')) {
     docNote = doc.available
       ? `[CATATAN: Teknisi minta dicek di ${doc.kategori}. Dokumen itu tersedia untuk ${model}, tetapi pencarian belum menemukan bagian yang cukup relevan. Jelaskan keterbatasan pencarian dan sebut sumber lain jika dipakai.]\n\n`
       : `[CATATAN: ${doc.kategori} memang tidak dimuat untuk ${model} — sampaikan itu singkat, lalu jawab dari data di bawah.]\n\n`;
+    if (topic && !requestedDoc) docNote = '';
     ragResult = null;
   }
   if (!ragResult) ragResult = await searchTechnicalManualMulti([query], model, REDO_RE.test(trimmed) ? 7 : 4);

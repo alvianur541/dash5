@@ -31,8 +31,12 @@ module.exports = async function () {
 
   {
     const { d } = mockDeps([[]], { generate: async () => jawabLLM('{"show":"explicit","purpose":"cara_kerja","component":"arm regenerative valve ZX200-5G","system":"hidrolik","partNumbers":["ya-0000-1400"],"optional":false}') });
-    const it = await runWithDeps(d, () => analyzeFigureIntent('Kitimkn sy gambat inner parts arm regenerative dan fungsiny', []));
+    const it = await runWithDeps(d, () => analyzeFigureIntent('Kitimkn sy gambat inner parts YA00001400 arm regenerative dan fungsiny', []));
     t(it?.show === 'explicit' && it.purpose === 'cara_kerja' && it.component === 'arm regenerative valve' && it.partNumbers[0] === 'YA00001400', 'intent LLM dibaca & dirapikan (nama model dibuang, PN dinormalkan)', JSON.stringify(it));
+    const invented = await runWithDeps(d, () => analyzeFigureIntent('kirim gambar arm regenerative', []));
+    t(!invented.partNumbers.length, 'PN yang hanya muncul pada hasil klasifikasi tidak mempengaruhi gambar');
+    const corrected = await runWithDeps(d, () => analyzeFigureIntent('PN YA00001400\nLanjutan teknisi: kirim gambar PN ZD00002209', []));
+    t(corrected.partNumbers.join() === 'ZD00002209', 'nomor part terbaru bertahan saat classifier menyalin nomor lama');
     const { d: d2 } = mockDeps([[]], { generate: async () => jawabLLM('{"show":"maybe","purpose":"xyz","component":"","system":"air","partNumbers":"x"}') });
     const it2 = await runWithDeps(d2, () => analyzeFigureIntent('halo', []));
     t(it2?.show === 'none' && it2.purpose === 'umum' && it2.system === '' && it2.partNumbers.length === 0, 'nilai ngawur dari LLM → nilai aman');
@@ -68,6 +72,8 @@ module.exports = async function () {
     t(scoped.figures[0]?.title === 'Make-Up Valve (Swing Device)' && !scoped.suggestions?.length,
       `make-up valve di swing (${show}) tidak membawa gambar dari travel atau control valve`);
   }
+  const flow = selectFigures(I('helpful', 'cara_kerja', 'flow combiner valve'), recall(['flow combiner']), 'ZX200-5G', 'CONTROL VALVE - FLOW COMBINER VALVE (Combined Front Operation)');
+  t(/^Flow Combiner Valve/i.test(flow.figures[0]?.title) && !flow.suggestions?.some(f => /auxiliary/i.test(f.title)), 'judul section combined operation tidak mengalihkan ke auxiliary flow combiner');
   const compared = pilih(I('explicit', 'cara_kerja', 'swing make up valve + travel make up valve', 'hidrolik'));
   t(compared.figures.some(f => /Swing Device/.test(f.title)) && compared.figures.some(f => /Travel Device/.test(f.title)),
     'dua assembly yang diminta sama-sama boleh ditampilkan');
@@ -117,6 +123,10 @@ module.exports = async function () {
     t(semua.length > 0 && !semua.some(f => f.kind === 'sheet' && /circuit/i.test(f.kategori)), 'lembar penuh diagram TIDAK ikut kalau tidak diminta', JSON.stringify(semua.map(f => f.title)));
     const kosong = await cari(I('explicit', 'cara_kerja', 'flux capacitor', 'hidrolik'));
     t(!kosong.figures.length, 'komponen tak ada gambarnya → tidak diganti lembar penuh');
+    const harness = await cari({ ...I('explicit', 'wiring', 'monitor harness', 'listrik'), fullSheet: true });
+    t(harness.figures.length === 1 && /Monitor Harness/.test(harness.figures[0].title), 'lembar penuh harness monitor tidak digantikan skema kelistrikan umum');
+    const absent = await cari({ ...I('explicit', 'wiring', 'nonexistent harness', 'listrik'), fullSheet: true });
+    t(!absent.figures.length, 'harness yang tidak ditemukan tidak menampilkan lembar lain');
     const penuh = await cari({ ...I('explicit', 'wiring', '', 'hidrolik'), fullSheet: true });
     t(penuh.figures.length === 1 && /Hydraulic Circuit Diagram/.test(penuh.figures[0].title), 'diminta "diagram hidrolik lengkap" → lembar penuh tampil', JSON.stringify(penuh.figures.map(f => f.title)));
     t(intentCadangan('kirim diagram hidrolik lengkap')?.fullSheet === true && intentCadangan('gambar wiring wiper motor')?.fullSheet === false, 'cadangan regex mengenali permintaan diagram lengkap');
@@ -174,6 +184,10 @@ module.exports = async function () {
   const auto = await jalankan('Fungsi make up valve di swing', FUSE, undefined, undefined, [], 'Make-up valve bekerja saat swing berhenti.');
   t(!auto.d.meta.stages.some(s => s.stage === 'figure_intent' || s.stage === 'intent') && auto.d.meta.figures?.some(f => /Make-Up Valve \(Swing Device\)/.test(f.title)),
     'pertanyaan fungsi eksplisit melewati dua klasifikasi dan memilih gambar rakitan swing');
+  for (const request of ['cara kerja swing make up valve', 'cara krja make-up valve di swing']) {
+    const r = await jalankan(request, FUSE, undefined, undefined, [], 'Make-up valve pada swing motor.');
+    t(r.d.meta.figures?.[0]?.title === 'Make-Up Valve (Swing Device)', `susunan kata dan singkatan teknisi: ${request}`);
+  }
   const beforeFuse = figCalls().length;
   const a = await jalankan('tolong tampilkan gambar fuse box', FUSE);
   t(figCalls().length - beforeFuse >= 1 && figCalls().length - beforeFuse <= 3 && figCalls().slice(beforeFuse).every(c => c.args.p_model === 'ZX200-5G' && c.args.p_query_embedding === null) && figCalls().some(c => c.args.p_terms.includes('fuse')), 'orkestrator: intent → RPC gambar (dengan/tanpa tag/frasa, paralel, tanpa embedding), terfilter model', String(figCalls().length));

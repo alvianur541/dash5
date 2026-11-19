@@ -1,6 +1,7 @@
-import { registerEvidence } from '../evidence';
+import type { ManualTopic } from '../question';
+import { evidenceDocument, registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, rerankDocs } from './rerank';
-import { RAGResult, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
+import { RAGResult, type SearchResult, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
 import { SYMPTOM_RE, escapeLike, isFaultCode, isFrontAttachmentPinSpec, manualTerms } from './terms';
 import type { UnitModel } from '../types';
 
@@ -15,6 +16,26 @@ const DEFAULT_TROUBLESHOOTING_KATEGORI = 'TECHNICAL MANUAL';
 
 export function getTroubleshootingKategori(model: string): string {
   return TROUBLESHOOTING_KATEGORI_BY_MODEL[model] ?? DEFAULT_TROUBLESHOOTING_KATEGORI;
+}
+
+export async function findManualTopic(topic: ManualTopic, model: string): Promise<RAGResult | null> {
+  if (!topic.heading || !sb()) return null;
+  const prefix = `Section: ${topic.heading}`;
+  try {
+    const { data, error } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model, Kategori: topic.kategori })
+      .ilike('content', `${prefix}%`).limit(4);
+    if (error) return null;
+    const rows = (data ?? []).filter((d: SearchResult) => d.metadata?.Model === model && d.metadata?.Kategori === topic.kategori
+      && d.content.toLowerCase().startsWith(prefix.toLowerCase())
+      && (topic.component !== 'make-up valve' || /make[- ]up valve/i.test(d.content)));
+    if (!rows.length) return null;
+    registerEvidence(rows);
+    return { hasResults: true, content: rows.map((d: SearchResult) => d.content).join('\n\n---\n\n'), confidence: 'high',
+      evidence: rows.map((d: SearchResult) => evidenceDocument(d)) };
+  } catch {
+    return null;
+  }
 }
 
 export async function searchTechnicalManualMulti(

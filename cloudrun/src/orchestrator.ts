@@ -184,7 +184,11 @@ export async function generateResponseStream(
   const figCfg = deps().figures;
   const figPromise = figCfg?.enabled && !casualExact ? stage('figures', async () => {
     const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
-    const dibaca: FigureIntent | null = pinSpec
+    const topic = resolved.manualTopic;
+    const dibaca: FigureIntent | null = topic
+      ? { show: wantsFigure(trimmed) ? 'explicit' : 'helpful', purpose: topic.purpose, component: topic.component,
+          system: topic.purpose === 'cara_kerja' ? 'hidrolik' : '', partNumbers: [], optional: false, fullSheet: false }
+      : pinSpec
       ? { show: wantsFigure(trimmed) ? 'explicit' : 'helpful', purpose: 'spesifikasi', component: 'pin and bushing',
           system: '', partNumbers: [], optional: false, fullSheet: false }
       : resolved.functionComponent
@@ -203,7 +207,7 @@ export async function generateResponseStream(
       ? { ...cocok, assembly: resolved.assembly, component: stripOtherManualAssemblies(cocok.component, resolved.assembly) }
       : cocok;
     const it: FigureIntent = scoped.show === 'none' && figCfg.autoOnPn && scoped.partNumbers.length ? { ...scoped, show: 'helpful', purpose: 'urai' } : scoped;
-    if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !figCfg.autoOnPn)) return { intent: it, figures: [], more: [] };
+    if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !(figCfg.autoOnPn && it.partNumbers.length))) return { intent: it, figures: [], more: [] };
     const emb = it.component && !it.partNumbers.length ? () => getEmbedding(it.component) : null;
     return lookupFigures(model, it, emb);
   }) : null;
@@ -212,7 +216,7 @@ export async function generateResponseStream(
 
   const routeResult = isFaultCode
     ? await resolveFaultCodeQuery(faultQuery, model, emit, lang)
-    : isMultiAspectQuery(q)
+    : !resolved.manualTopic && isMultiAspectQuery(q)
       ? await resolveMultiAspectQuery(q, history, model, emit)
       : (isPartsQuery(q) || hasServiceInterval)
         ? await resolvePartsQuery(q, history, model, emit)
@@ -279,7 +283,7 @@ export async function generateResponseStream(
     }
   };
   const [figAwal, petaCepat] = await Promise.all([tenggat(figPromise), tenggat(petaPromise)]);
-  const konteksFig = konteksGambar(ragContent, history);
+  const konteksFig = konteksGambar(ragContent, resolved.userContext.length || offer ? history : []);
   let figRes = bolehGambar(figAwal) && figAwal ? sesuaikanKonteks(figAwal, konteksFig, model) : null;
   const cariDariRag = (r: FigureResult | null): Promise<FigureResult> | null => {
     if (!r || !bolehGambar(r) || r.intent.show !== 'explicit' || r.reason !== 'no_match' || !ragContent) return null;

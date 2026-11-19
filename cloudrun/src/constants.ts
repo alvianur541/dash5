@@ -24,6 +24,7 @@ const DOC_DESC: Record<string, string> = {
   'Circuit Diagram':           'wiring & electrical circuit diagram — nomor kabel, kode warna (JASO D607), ukuran sq, tipe kabel (AVSS/AVS/CAVS/AVSSCS), connector, harness, plus hydraulic circuit diagram',
   'PARTS CATALOG':             'PN body, per section',
   'ENGINE PARTS CATALOG':      'PN internal engine',
+  'OH PACKAGE':                'daftar komponen paket overhaul per assembly',
   'CPM':                       'PN wajib ganti per interval jam',
   'PROMO':                     'harga promo periodik',
   'BROSUR MANUAL':             'dimensi, berat, engine power',
@@ -50,7 +51,7 @@ const SOURCE_INVENTORY: Record<UnitModel, string[]> = {
   'ZX48U-5A':   ['OPERATOR MANUAL', 'PARTS CATALOG', 'TECHNICAL MANUAL', 'WORKSHOP MANUAL', 'ENGINE MANUAL', 'Circuit Diagram', 'ENGINE PARTS CATALOG', 'BROSUR MANUAL', 'TECHNICAL NEWS', 'FUEL CONSUMPTION', 'PROMO', 'CPM'],
   'ZX65USB-5A': ['TECHNICAL MANUAL', 'WORKSHOP MANUAL', 'ENGINE MANUAL', 'BROSUR MANUAL', 'TECHNICAL NEWS', 'FUEL CONSUMPTION', 'PROMO', 'CPM'],
   'ZX138MF-5G': ['PARTS CATALOG', 'TECHNICAL MANUAL', 'WORKSHOP MANUAL', 'OPERATIONAL PRINCIPLE', 'ENGINE MANUAL', 'ENGINE PARTS CATALOG', 'Circuit Diagram', 'BROSUR MANUAL', 'SALES MANUAL', 'FUEL CONSUMPTION', 'PROMO', 'CPM'],
-  'ZX200-5G':   ['PARTS CATALOG', 'OPERATOR MANUAL', 'TROUBLESHOOTING', 'WORKSHOP MANUAL', 'OPERATIONAL PRINCIPLE', 'ENGINE MANUAL', 'ENGINE PARTS CATALOG', 'Circuit Diagram', 'BROSUR MANUAL', 'TECHNICAL NEWS', 'FUEL CONSUMPTION', 'PROMO', 'CPM'],
+  'ZX200-5G':   ['PARTS CATALOG', 'OH PACKAGE', 'OPERATOR MANUAL', 'TROUBLESHOOTING', 'WORKSHOP MANUAL', 'OPERATIONAL PRINCIPLE', 'ENGINE MANUAL', 'ENGINE PARTS CATALOG', 'Circuit Diagram', 'BROSUR MANUAL', 'TECHNICAL NEWS', 'FUEL CONSUMPTION', 'PROMO', 'CPM'],
   'KCM 60ZV':   ['WORKSHOP MANUAL', 'PARTS CATALOG', 'OPERATOR MANUAL', 'ENGINE PARTS CATALOG', 'BROSUR MANUAL', 'PROMO'],
   'ZW140':      ['PARTS CATALOG', 'TECHNICAL MANUAL', 'TROUBLESHOOTING', 'WORKSHOP MANUAL', 'Circuit Diagram', 'BROSUR MANUAL', 'SALES MANUAL', 'PROMO'],
 };
@@ -172,7 +173,9 @@ export const SYSTEM_PROMPT = (model: UnitModel, promoOn: boolean = promoAktif(),
       ? `\n**Wiring diagram tersedia** (Circuit Diagram): wire list per harness, pinout controller/ECU, fuse & relay${model === 'ZX48U-5A' ? ', plus hydraulic circuit (control valve, pilot, travel, swing)' : ''}. Wire list sering berbeda per nomor seri — kalau data menyebut rentang s/n, sebut rentangnya dan tanyakan s/n unit bila beda versi memberi jawaban berbeda. Jangan mengarang nomor/warna kabel atau nomor pin yang tidak tertulis.`
       : '';
 
-  const variantNote = model === 'ZX138MF-5G'
+  const variantNote = model === 'ZX200-5G'
+    ? '\nSaat manual atau Technical News memuat beberapa varian, cocokkan baris model, posisi komponen dan rentang S/N sebelum menyebut PN atau standar. Untuk identifikasi silinder KYB/HENGLI, hubungkan ciri yang ditanya dengan teks buletin dan keterangan foto yang tersedia. Jika nomor seri menentukan pilihan dan belum diberikan, tampilkan syarat di sumber atau minta nomor seri.'
+    : model === 'ZX138MF-5G'
     ? `\n**Manual ${model} adalah manual gabungan ZX110MF-5G / ZX130-5G / ZX138MF-5G.** Section yang judulnya menyebut varian dalam kurung — mis. "Travel Device (ZX130-5G)" vs "Travel Device (ZX110MF-5G/138MF-5G)" — berlaku HANYA untuk varian itu. Nilai (berat, torque, tekanan, PN) dari section bertanda "(ZX130-5G)" JANGAN disajikan sebagai nilai ${model}; pakai section yang menyebut 138MF. Kalau hanya versi varian lain yang ada di data, katakan jelas bahwa nilai itu untuk varian lain.`
     : '';
 

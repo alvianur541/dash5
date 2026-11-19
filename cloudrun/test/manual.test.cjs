@@ -75,6 +75,8 @@ module.exports = async function () {
     };
     const direct = await run('', rows, 'Fungsi make up valve di swing');
     t(!direct.classified && direct.terms[0].startsWith('swing ') && direct.prompt.includes('SWING DEVICE - VALVE UNIT'), 'pertanyaan fungsi satu komponen langsung mencari manual sesuai rakitan');
+    const directAlt = await run('', rows, 'cara krja swing make up valve');
+    t(directAlt.terms[0].startsWith('swing ') && !directAlt.classified && directAlt.prompt.includes('SWING DEVICE - VALVE UNIT'), 'singkatan dan urutan rakitan tetap mencari bukti swing');
     const missing = await run('make up valve function');
     t(missing.classified, 'pertanyaan di luar pola persis tetap menjalankan analisis intent');
     t(missing.terms[0].startsWith('swing ') && missing.terms.includes('make-up valve') && missing.terms.includes('make up valve'),
@@ -88,5 +90,21 @@ module.exports = async function () {
       'results from other assemblies can still provide context with low confidence');
   }
 
+  {
+    const topic = 'Section: ENGINE REASSEMBLY - CYLINDER HEAD, ROCKER ARM & VALVE CLEARANCE';
+    const row = { id: 7, content: topic + '\nModel: ZX200-5G\nRocker arm valve clearance adjustment.', metadata: { Model: 'ZX200-5G', Kategori: 'ENGINE MANUAL' } };
+    const { d } = mockDeps([[]], {
+      supabase: { from: () => {
+        const builder = { select: () => builder, contains: () => builder, ilike: (_, like) => { builder.like = like; return builder; },
+          filter: () => builder, limit: async () => ({ data: builder.like === topic + '%' ? [row] : [] }) };
+        return builder;
+      }, rpc: async () => ({ data: [] }) },
+      stream: async (body, _m, chunk) => { const prompt = body.contents.at(-1).parts[0].text; t(prompt.includes(row.content), 'permintaan gambar lanjutan mempertahankan section mesin lengkap termasuk koma');
+        chunk({ text: 'Cek celah klep.', finishReason: 'STOP' }); },
+    });
+    const history = [{ role: 'user', content: 'cara setel klep' }, { role: 'assistant', content: 'Periksa celah klep.' }];
+    await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', history, 'nga ad gambarnya', () => {}));
+    t(d.meta.route === 'rag_found' && d.meta.confidence === 'high', 'judul literal menyertakan bukti dari model dan kategori yang sesuai');
+  }
   return done();
 };

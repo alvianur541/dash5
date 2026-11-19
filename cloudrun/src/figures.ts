@@ -40,6 +40,7 @@ const KECIL = new Set(['the', 'of', 'and', 'a', 'an', 'for', 'to', 'in', 'on', '
 const GENERIK = new Set(['valve', 'motor', 'sensor', 'switch', 'relay', 'pump', 'cylinder', 'solenoid', 'controller', 'filter', 'oil', 'pressure',
   'light', 'control', 'pilot', 'main', 'engine', 'circuit', 'system', 'device', 'unit', 'harness', 'connector', 'assembly', 'kit', 'seal']);
 const SINONIM: Record<string, string[]> = {
+  clearance: ['celah', 'kerenggangan'], fuse: ['sekring', 'sekering'], adjustment: ['setel', 'stel', 'penyetelan'],
   pump: ['pompa'], cylinder: ['silinder'], pressure: ['tekanan', 'press'], battery: ['aki', 'baterai'], light: ['lampu'],
   switch: ['saklar', 'sw'], ecf: ['ecu', 'ecm'], ecu: ['ecf', 'ecm'], ecm: ['ecf', 'ecu'], ground: ['gnd', 'earth'], hour: ['hm'],
 };
@@ -109,6 +110,12 @@ interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
   if (unitLain(c.title, model)) return null;
+  if (it.purpose === 'cara_kerja' && /\bflow combiner\b/i.test(it.component) && /\bauxiliary flow combiner\b/i.test(c.title)
+      && !/\baux(?:iliary)?\b/i.test(it.component) && !it.optional) return null;
+  if (it.partNumbers.length && it.purpose === 'urai' && !c.pn_hit) return null;
+  if (it.purpose === 'foto_unit' && words.some(w => w === 'kyb' || w === 'hengli')
+      && !words.filter(w => w === 'kyb' || w === 'hengli').some(w => ada(w, norm(c.title)))) return null;
+  if (it.purpose === 'tes' && /\bvalve clearance\b/i.test(it.component) && /adjust the belt tension/i.test(c.title)) return null;
   if (it.purpose === 'foto_unit' && !words.length && c.kategori === 'TECHNICAL NEWS') return null;
   const serialBreak = /\b(?:serial number|s\/n|sn)\s+break\b/i;
   const tabelSeri = it.purpose === 'spesifikasi' && serialBreak.test(it.component);
@@ -232,13 +239,22 @@ async function denganBatas<T>(p: PromiseLike<T>): Promise<T | 'timeout'> {
   }
 }
 
-async function ambilLembar(model: string, it: FigureIntent): Promise<FigureCandidate | null> {
-  if (!it.system) return null;
+async function ambilLembar(model: string, it: FigureIntent): Promise<FigureCandidate | 'timeout' | 'error' | null> {
+  const namedSheet = /\b(?:harness|connector chart)\b/i.test(it.component);
+  if (!it.system && !namedSheet) return null;
+  const title = namedSheet ? (/\bharness\b/i.test(it.component) ? 'Harness' : 'Connector Chart')
+    : it.system === 'hidrolik' ? 'Hydraulic Circuit Diagram' : 'Electrical Circuit Diagram';
   const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).eq('kind', 'sheet').eq('enabled', true)
-    .ilike('title', it.system === 'hidrolik' ? '%Hydraulic Circuit Diagram%' : '%Electrical Circuit Diagram%').limit(4)).catch(() => null);
-  if (!res || res === 'timeout' || (res as { error: unknown }).error) return null;
+    .ilike('title', `%${title}%`).limit(32)).catch(() => null);
+  if (res === 'timeout') return res;
+  if (!res || (res as { error: unknown }).error) return 'error';
   const rows = ((res as { data: FigureCandidate[] | null }).data ?? []);
-  return rows.find(r => /optional/i.test(r.title) === it.optional) ?? rows[0] ?? null;
+  if (namedSheet) {
+    const terms = kata(it.component);
+    const matches = rows.filter(r => terms.every(w => ada(w, norm(r.title))));
+    return matches.length === 1 ? matches[0] : null;
+  }
+  return rows.find(r => it.system !== 'hidrolik' || /optional/i.test(r.title) === it.optional) ?? null;
 }
 
 async function cariKandidat(model: string, it: FigureIntent, terms: string[], embedding: number[] | null): Promise<FigureCandidate[] | 'timeout' | 'error'> {
@@ -260,7 +276,8 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   if (it.show === 'none' && !it.partNumbers.length) return base;
   if (it.fullSheet) {
     const lembar = await ambilLembar(model, it);
-    if (lembar) return { ...base, figures: [toRef(lembar)] };
+    if (lembar === 'timeout' || lembar === 'error') return { ...base, reason: lembar };
+    return lembar ? { ...base, figures: [toRef(lembar)] } : { ...base, reason: 'no_match' };
   }
   const terms = rpcTerms(it);
   if (!terms.length && !it.partNumbers.length) return { ...base, reason: 'no_match' };
@@ -435,7 +452,7 @@ export function intentCadangan(text: string): FigureIntent | null {
       : /\b(?:listrik|electrical|relay|sensor|fuse|sekring|kabel|wiring|lampu|motor)\b/i.test(text) ? 'listrik' : '',
     partNumbers: [...text.toUpperCase().matchAll(/\b([A-Z]{1,3}\d{5,12}|\d{7,10})\b/g)].map(m => m[1]).slice(0, 4),
     optional: /\b(?:optional|breaker|attachment)\b/i.test(text),
-    fullSheet: /\b(?:lengkap|keseluruhan|full|seluruh\w*|semua|lembar\s+penuh)\b/i.test(text),
+    fullSheet: /\b(?:diagram|skema|circuit|rangkaian)\b/i.test(text) && /\b(?:lengkap|keseluruhan|full|seluruh\w*|semua|lembar\s+penuh)\b/i.test(text),
   };
 }
 
@@ -491,7 +508,7 @@ export function figurePromptNote(r: FigureResult | null): string {
   }
   if (!asked || r.reason === 'timeout' || r.reason === 'error') return '';
   if (r.reason === 'pn_ambiguous') return `\n\n[GAMBAR TIDAK DITAMPILKAN: part number ini muncul di ${r.pnAmbiguousCount} gambar berbeda. Minta teknisi menyebut nama komponen/assembly-nya supaya gambar yang tepat bisa ditampilkan.]`;
-  return '\n\n[GAMBAR TIDAK TERSEDIA DI INDEKS GAMBAR untuk permintaan ini. Jawab dengan teks saja dan katakan terus terang gambarnya belum tersedia di arsip gambar unit ini. JANGAN mendeskripsikan gambar seolah-olah terlampir.]';
+  return '\n\n[GAMBAR TIDAK TERSEDIA DI INDEKS GAMBAR untuk permintaan ini. Jawab dengan teks saja dan katakan terus terang pencarian ini belum menemukan gambar yang cocok. JANGAN mendeskripsikan gambar seolah-olah terlampir.]';
 }
 
 export const CATATAN_GAMBAR_MENYUSUL = '\n\n[Gambar manual dicari terpisah oleh aplikasi dan, bila ada, tampil sendiri di dalam jawaban. JANGAN membahas status gambar sama sekali: jangan bilang gambar sedang diproses, menyusul, akan dilampirkan, terlampir, atau tidak tersedia. Langsung jawab isi teknisnya, dan JANGAN menulis link/URL.]';

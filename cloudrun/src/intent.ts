@@ -1,7 +1,7 @@
 import { Message } from './types';
 import { callProxy, getText, INTENT_MODEL } from './vertex';
 import { stage } from './telemetry';
-import type { ManualAssembly } from './rag/terms';
+import { extractCatalogCode, type ManualAssembly } from './rag/terms';
 
 interface IntentAnalysis {
   shouldSearch: boolean;
@@ -247,7 +247,7 @@ For cylinder identification by manufacturer, use foto_unit with the manufacturer
 partNumbers: part numbers literally written in the message (e.g. "4179155", "YA00001400"), otherwise [].
 optional: true only when attachment/breaker/optional is mentioned.
 fullSheet: true ONLY when the technician explicitly asks for the WHOLE/complete diagram sheet ("diagram hidrolik lengkap",
-"full circuit", "skema keseluruhan", "lembar penuh", "semua rangkaian listrik"). Otherwise false.
+"full circuit", "skema keseluruhan", "lembar penuh", "semua rangkaian listrik"). Otherwise false. For a complete named harness sheet retain the harness name, e.g. "monitor harness".
 
 Examples:
 "Kitimkn sy gambat inner parts arm regenerative dan fungsiny" -> {"show":"explicit","purpose":"cara_kerja","component":"arm regenerative valve","system":"hidrolik","partNumbers":[],"optional":false}
@@ -288,12 +288,20 @@ export async function analyzeFigureIntent(userInput: string, history: Message[])
     const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
     if (!json) return null;
     const p = JSON.parse(json) as Partial<FigureIntent>;
+    const turns = userInput.toUpperCase().split('\nLANJUTAN TEKNISI: ');
+    const codes = (s: string) => (s.match(/[A-Z0-9]+(?:-[A-Z0-9]+)*/g) ?? [])
+      .map(t => extractCatalogCode(t)).filter((t): t is string => !!t).map(t => t.replace(/-/g, ''));
+    const latest = codes(turns.at(-1) ?? '');
+    const allowed = new Set(latest.length ? latest : codes(userInput.toUpperCase()));
+    const claimed = Array.isArray(p.partNumbers) ? p.partNumbers.map(x => String(x).replace(/[^0-9A-Za-z]/g, '').toUpperCase()) : [];
+    const explicitParts = /\b(?:part\s*(?:number|no)|pn|p\/n|gambar\s+part)\b/i.test(turns.at(-1) ?? '');
+    const partNumbers = [...new Set([...(explicitParts ? latest : []), ...claimed.filter(n => allowed.has(n))])].slice(0, 4);
     return {
       show: p.show === 'explicit' || p.show === 'helpful' ? p.show : 'none',
       purpose: FIGURE_PURPOSES.includes(p.purpose as FigurePurpose) ? p.purpose as FigurePurpose : 'umum',
       component: String(p.component ?? '').replace(/\b(?:zx|zw)\d+\S*/gi, '').trim().slice(0, 80),
       system: p.system === 'hidrolik' || p.system === 'listrik' ? p.system : '',
-      partNumbers: Array.isArray(p.partNumbers) ? p.partNumbers.map(x => String(x).replace(/[^0-9A-Za-z]/g, '').toUpperCase()).filter(x => x.length >= 6).slice(0, 4) : [],
+      partNumbers,
       optional: p.optional === true,
       fullSheet: p.fullSheet === true,
     };

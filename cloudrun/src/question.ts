@@ -5,12 +5,21 @@ import { STOP_WORDS, SYMPTOM_RE, isPartsQuery, manualAssemblies, type ManualAsse
 const KATA_PENGISI = new Set(['berapa', 'brp', 'brapa', 'gimana', 'gmna', 'gmn', 'bgmn', 'kalau', 'kalo', 'klo', 'jam', 'sekali', 'kali', 'cek', 'check', 'coba', 'dong', 'sih', 'aja', 'saja', 'mana', 'kapan', 'harus', 'perlu', 'boleh', 'gitu', 'begitu', 'semua', 'cuma', 'hanya', 'mau', 'nggak', 'ngga', 'gak', 'kok', 'tau', 'tahu', 'jelaskan', 'jelasin', 'info', 'data', 'dong', 'tolong', 'bisa', 'kan', 'lah', 'deh']);
 const kataIsi = (s: string): string[] => (s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter(w => !STOP_WORDS.has(w) && !KATA_PENGISI.has(w));
 
+export interface ManualTopic {
+  component: string;
+  query: string;
+  purpose: 'cara_kerja' | 'tes' | 'foto_unit';
+  kategori: string;
+  heading?: string;
+}
+
 export interface ResolvedQuestion {
   readonly raw: string;
   readonly text: string;
   readonly model: string;
   readonly component: string | null;
   readonly functionComponent?: string;
+  readonly manualTopic?: ManualTopic;
   readonly assembly?: ManualAssembly;
   readonly attribute: string | null;
   readonly sourceHint: string | null;
@@ -38,6 +47,36 @@ function functionComponent(raw: string, component: string | null): string | unde
   if (subject !== component.toLowerCase()) return;
   const english: Record<string, string> = { mesin: 'engine', baterai: 'battery', accu: 'battery', aki: 'battery', silinder: 'cylinder', transmisi: 'transmission', kompresor: 'compressor', 'kit seal': 'seal kit' };
   return english[subject] ?? subject;
+}
+
+function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQuestion['manualTopic'] {
+  const normalize = (s: string) => s.toLowerCase().replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const visualOnly = (s: string) => /\b(?:gamb[ar]+\w*|gmbr\w*|gbr\w*|foto\w*)\b/.test(s)
+    && !s.replace(/\b(?:gamb[ar]+\w*|gmbr\w*|gbr\w*|foto\w*|nga?k?|nggak|belum|blm|ada?|mana|mna|kirim\w*|tolong|dong|kok|yg|yang|tadi|nya|nih)\b/g, '').trim();
+  const current = normalize(raw);
+  const topic = visualOnly(current) ? [...context].reverse().map(normalize).find(t => !visualOnly(t)) ?? '' : current;
+  if (/^(?:cara\s+)?(?:setel|stel|seting|setting|adjust)\s+(?:celah\s+)?(?:klep|katup)(?:\s+(?:mesin|engine|6bg1))?$/.test(topic)) {
+    return { component: 'valve clearance', query: 'valve clearance adjustment', purpose: 'tes', kategori: 'ENGINE MANUAL', heading: 'ENGINE REASSEMBLY - CYLINDER HEAD, ROCKER ARM & VALVE CLEARANCE' };
+  }
+  const brands = [...new Set(topic.match(/\b(?:kyb|hengli)\b/g) ?? [])];
+  const identification = /\b(?:foto\w*|gambar\w*|gbr|gmbr|ciri\w*|beda\w*|perbedaan|identifikasi|membedakan)\b/.test(topic);
+  if (brands.length && identification && /\b(?:cylinder|silinder)\b/.test(topic)
+      && !topic.replace(/\b(?:foto\w*|gambar\w*|gbr|gmbr|ciri\w*|beda\w*|perbedaan|identifikasi|membedakan|kyb|hengli|dan|dengan|vs|silinder|cylinder|cara|apa|yang|yg|tolong|kirim\w*|tampil\w*|lihat|tipe|merk|merek)\b|[&/\s]/g, '')) {
+    return { component: brands.join(' + '), query: `identifikasi hydraulic cylinder ${brands.join(' ')} stamping`, purpose: 'foto_unit', kategori: 'TECHNICAL NEWS', heading: 'Identifikasi Hydraulic Cylinder HENGLI vs KYB' };
+  }
+  const operation = /^(?:apa\s+)?(?:fungsi(?:nya)?|cara\s+(?:kerja|krja)|prinsip\s+kerja)\s+(.+)$/.exec(topic);
+  if (!operation) return;
+  const name = operation[1].replace(/-/g, ' ');
+  if (manualAssemblies(name).length > 1) return;
+  const valve = /^(?:(?:swing|travel|control valve)\s+)?make\s?up valve(?:\s+(?:di|pada)\s+(?:swing|travel|control valve))?$/.test(name)
+    ? 'make-up valve' : /^(?:arm regenerative|digging regenerative|flow combiner|anti drift)(?: valve)?$/.test(name)
+      ? name.replace(/(?: valve)?$/, ' valve') : '';
+  if (!valve) return;
+  const assembly = manualAssemblies(name)[0];
+  const heading = valve === 'make-up valve'
+    ? assembly === 'swing' ? 'SWING DEVICE - VALVE UNIT' : assembly === 'control valve' ? 'CONTROL VALVE - OVERLOAD RELIEF VALVE & MAKE-UP VALVE' : undefined
+    : `CONTROL VALVE - ${valve.replace('anti drift', 'anti-drift')}`;
+  return { component: valve, query: `${valve} operation`, purpose: 'cara_kerja', kategori: 'OPERATIONAL PRINCIPLE', heading };
 }
 
 const ATTRIBUTE_RE = /berat|weight|pressure|tekanan|resistance|resistansi|kapasitas|capacity|length|panjang|diameter|torque|torsi|harga|price|part number|\bpn\b/i;
@@ -74,6 +113,7 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const assemblies = currentAssemblies.length ? currentAssemblies : manualAssemblies([acceptedOffer, ...userContext].join(' '));
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);
   return Object.freeze({ raw, text, model, component: explicit ?? COMPONENT_RE.exec(userContext.join(' '))?.[0] ?? null,
+    manualTopic: model === 'ZX200-5G' && !acceptedOffer ? zx200ManualTopic(raw, userContext) : undefined,
     functionComponent: text === raw ? functionComponent(raw, explicit) : undefined,
     ...(assemblies.length === 1 ? { assembly: assemblies[0] } : {}),
     attribute: ATTRIBUTE_RE.exec(raw)?.[0] ?? null, sourceHint: /(?:workshop|operator|engine|sales|technical)\s*(?:manual|news)|circuit diagram|brosur/i.exec(text)?.[0] ?? null,
