@@ -186,7 +186,14 @@ export async function generateResponseStream(
           system: '', partNumbers: [], optional: false, fullSheet: false }
       : (await analyzeFigureIntent(q, history)) ?? intentCadangan(q);
     if (!dibaca) return null;
-    const it: FigureIntent = dibaca.show === 'none' && figCfg.autoOnPn && dibaca.partNumbers.length ? { ...dibaca, show: 'helpful', purpose: 'urai' } : dibaca;
+    const judulGenerik = /^(?:daftar\s+(?:parts?|suku cadang)|data\s+parts?|parts?\s+catalog|katalog(?:\s+parts?)?|manual)(?:\s+khusus)?$/i;
+    const topik = resolved.userContext.at(-1);
+    const pulih = dibaca.show === 'explicit' && !dibaca.fullSheet && !dibaca.partNumbers.length
+      && wantsFigure(trimmed) && topik && resolved.component && judulGenerik.test(dibaca.component)
+      ? { ...dibaca, component: resolved.component } : dibaca;
+    const cocok = pulih !== dibaca && /\b(?:jangkauan|working range|digging depth|digging reach)\b/i.test(topik ?? '')
+      ? { ...pulih, purpose: 'spesifikasi' as const, component: 'working range' } : pulih;
+    const it: FigureIntent = cocok.show === 'none' && figCfg.autoOnPn && cocok.partNumbers.length ? { ...cocok, show: 'helpful', purpose: 'urai' } : cocok;
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !figCfg.autoOnPn)) return { intent: it, figures: [], more: [] };
     const emb = it.component && !it.partNumbers.length ? () => getEmbedding(it.component) : null;
     return lookupFigures(model, it, emb);

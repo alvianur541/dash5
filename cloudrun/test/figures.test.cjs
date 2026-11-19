@@ -136,7 +136,7 @@ module.exports = async function () {
     if (/OFFICIAL MANUAL FIGURE/.test(sys)) { if (gambar instanceof Error) throw gambar; return jawabLLM(gambar); }
     return jawabLLM('{"shouldSearch":true,"searchType":"technical","optimizedQuery":"fuse box"}');
   };
-  const jalankan = async (teks, gambar, figures = { enabled: true, auto: true }, rpcOverride) => {
+  const jalankan = async (teks, gambar, figures = { enabled: true, auto: true }, rpcOverride, history = []) => {
     let sent = '', first = 0;
     const { d } = mockDeps([[{ text: 'Fuse box ada di belakang kursi operator.', usageMetadata: USAGE }]], {
       supabase: rpcOverride ? { ...supabase, rpc: rpcOverride } : supabase, embed: async () => [0.1],
@@ -145,7 +145,7 @@ module.exports = async function () {
     const orig = d.stream;
     d.stream = async (body, model, onChunk, opts) => { sent = JSON.stringify(body.contents.at(-1)); return orig(body, model, onChunk, opts); };
     const t0 = Date.now();
-    await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', [], teks, () => { first ||= Date.now(); }));
+    await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', history, teks, () => { first ||= Date.now(); }));
     return { d, sent, ms: Date.now() - t0, first: first - t0 };
   };
   const FUSE = '{"show":"explicit","purpose":"letak","component":"fuse box","system":"listrik","partNumbers":[],"optional":false}';
@@ -179,6 +179,18 @@ module.exports = async function () {
     return { data: [], error: null };
   });
   t(telat.d.meta.figures?.some(f => /fuse box/i.test(f.title)) && /:late$/.test(telat.d.meta.figureTrigger ?? ''), 'hasil kosong yang datang setelah grace tetap mencoba judul RAG');
+
+  const generic = JSON.stringify(I('explicit', 'umum', 'Daftar Part Khusus'));
+  const range = await jalankan('Koq gambarny itu', generic, undefined, undefined, [
+    { role: 'user', content: 'Berapa jangkauan armny' },
+    { role: 'assistant', content: 'Cek tabel jangkauan kerja.' },
+  ]);
+  t(/working ranges?/i.test(range.d.meta.figures?.[0]?.title ?? '') && /^explicit:spesifikasi:/.test(range.d.meta.figureTrigger ?? ''), 'follow-up jangkauan arm dengan label generik → Working Ranges', range.d.meta.figureTrigger);
+  const pump = await jalankan('Kirim detail gambarnya', JSON.stringify(I('explicit', 'urai', 'Daftar Part Khusus')), undefined, undefined, [
+    { role: 'user', content: 'Kirim part number main pump' },
+    { role: 'assistant', content: 'Cek daftar part khusus.' },
+  ]);
+  t(/pump/i.test(pump.d.meta.figures?.[0]?.title ?? ''), 'follow-up gambar daftar part generik → main pump dari pertanyaan teknisi', pump.d.meta.figureTrigger);
 
   return done();
 };
