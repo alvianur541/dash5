@@ -457,6 +457,7 @@ Aturan tambahan:
 - Sertakan SEMUA pin komponen yang tercantum di data untuk rangkaian itu — termasuk pin ground/earth (mis. pin relay ke CAB_EARTH). Pin yang tidak tercantum tidak digambar.
 - JANGAN memberi label fungsi pin (mis. "low speed", "park", "B+"), arah arus, atau peran koil/kontak relay yang tidak tertulis di data. Penjelasan cara kerja hanya boleh kalau section Operational Principle / System di data menyebutnya, dan ditulis terpisah di bawah gambar dengan sumbernya.
 - Rangkaian yang datanya terpotong → gambar bagian yang ada, lalu sebut bagian mana yang tidak tercantum.
+- Selain rangkaian, JANGAN menggambar ulang gambar manual (urutan pengencangan baut, posisi komponen, tata letak, penampang) dengan teks/ASCII/blok kode: posisi di gambar tidak tercantum di data teks, jadi susunan buatanmu pasti menyesatkan. Tulis urutan/nomornya sebagai daftar persis dari data, lalu rujuk gambar manualnya.
 
 **Schedule maintenance (\`service 1000 jam\`):**
 → Lihat section ${promoOn ? 'PARTS & PROMO untuk format lengkap (CPM → cross-ref promo aktif' : 'PARTS & HARGA untuk format lengkap (CPM → harga hexindoparts.com'} → total cost${promoOn ? ' → note PPN' : ''}).

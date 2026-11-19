@@ -246,7 +246,9 @@ show:
   where a component is (letak/posisi/lokasi/dimana), inner parts/gambar urai.
 - "helpful": not asked, but one official figure clearly helps: how a specific component works, a procedure on a specific component
   (bongkar/pasang/rakit/setel/ukur), a wiring/connector/pin check, a symptom tied to one component or system.
-- "none": price/stock/promo, part-number list only, a single value (berat, kapasitas, torsi, tekanan standar), service-interval
+  Bolt tightening torque / tightening order (torsi baut, urutan pengencangan) is "helpful" with purpose "spesifikasi" — the manual
+  figure shows the bolt numbering.
+- "none": price/stock/promo, part-number list only, a single value (berat, kapasitas, tekanan standar), service-interval
   part lists, greetings, chat about the assistant, off-topic.
 
 purpose (what the figure must show):
@@ -254,7 +256,7 @@ letak = physical location/layout | cara_kerja = how it works, cross-section, fun
 konektor = connector, pin, housing | bongkar = disassembly/overhaul | rakit = assembly / installing inner parts (pemasangan)
 lepas_pasang = removal & installation of a whole unit | urai = exploded view, inner parts, part-number positions
 tes = test/measurement/adjustment procedure | troubleshooting = symptom diagnosis | foto_unit = photos/appearance/design of the machine
-spesifikasi = dimensions, working range, spec sheet | perawatan = maintenance, greasing, oil/filter service
+spesifikasi = dimensions, working range, spec sheet, bolt tightening torque/order | perawatan = maintenance, greasing, oil/filter service
 pengoperasian = operating controls, switches, monitor screens | umum = anything else
 
 component: ONLY the component's own name as used in Hitachi manuals, 1-4 words, no model names. NEVER add what kind of
@@ -275,7 +277,9 @@ Examples:
 "pinnya di kabelnya" [context: "cek pin di ec motor"] -> {"show":"helpful","purpose":"konektor","component":"stepping motor","system":"listrik","partNumbers":[],"optional":false}
 "lokasi relay dimana" [context: starting circuit] -> {"show":"explicit","purpose":"letak","component":"starter relay","system":"listrik","partNumbers":[],"optional":false}
 "jalur dari ec motor ke ecu,,kirim detail gambarnya" -> {"show":"explicit","purpose":"wiring","component":"stepping motor + ECF","system":"listrik","partNumbers":[],"optional":false}
-"cara kerja starting circuit" -> {"show":"helpful","purpose":"cara_kerja","component":"starting circuit","system":"listrik","partNumbers":[],"optional":false}
+"berapa torsi baut cylinder head" -> {"show":"helpful","purpose":"spesifikasi","component":"cylinder head bolt","system":"","partNumbers":[],"optional":false}
+"mna gambarnya" [context: "berapa torsi baut cylinder head", AI cites "Major Part Fixing Nuts and Bolts"] -> {"show":"explicit","purpose":"spesifikasi","component":"cylinder head bolt","system":"","partNumbers":[],"optional":false}
+"cara kerja starting circuit" ->{"show":"helpful","purpose":"cara_kerja","component":"starting circuit","system":"listrik","partNumbers":[],"optional":false}
 "Cek cara bongkar travel motor" -> {"show":"helpful","purpose":"bongkar","component":"travel motor","system":"hidrolik","partNumbers":[],"optional":false}
 "Ynit tidak mau swing" -> {"show":"helpful","purpose":"troubleshooting","component":"swing","system":"hidrolik","partNumbers":[],"optional":false}
 "Ada gambar cara pngecekanny" [context: unit tidak mau swing] -> {"show":"explicit","purpose":"tes","component":"swing","system":"hidrolik","partNumbers":[],"optional":false}

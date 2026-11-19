@@ -13,7 +13,7 @@ import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, nam
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate } from './templates';
-import { lookupFigures, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
+import { lookupFigures, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
 import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, REDO_RE, type RagRouteResult } from './routes';
@@ -246,7 +246,8 @@ export async function generateResponseStream(
   const petaPromise = figCfg?.enabled && ragContent && potonganKatalog(ragContent).length ? stage('figures', () => petaGambarKatalog(model, ragContent)) : null;
   const tenggat = <T,>(p: Promise<T> | null) => p ? Promise.race([p, new Promise<null>(r => setTimeout(() => r(null), FIGURE_GRACE_MS))]) : Promise.resolve(null);
   const [figAwal, petaCepat] = await Promise.all([tenggat(figPromise), tenggat(petaPromise)]);
-  let figRes = bolehGambar(figAwal) ? figAwal : null;
+  const konteksFig = konteksGambar(ragContent, history);
+  let figRes = bolehGambar(figAwal) && figAwal ? sesuaikanKonteks(figAwal, konteksFig, model) : null;
   let cadanganGambar: Promise<FigureResult> | null = null;
   if (figRes?.intent.show === 'explicit' && !figRes.figures.length && !figRes.suggestions?.length && ragContent) {
     const dariRag = intentDariRag(ragContent, figRes.intent);
@@ -290,7 +291,10 @@ export async function generateResponseStream(
     }),
     generationConfig:  { maxOutputTokens, temperature: 0.3, thinkingConfig: { thinkingLevel } },
   }, onChunk, pakaiWeb))), ragContent, history);
-  const figTelat = figRes ? null : figPromise ? await figPromise : null;
+  const figTelatMentah = figRes ? null : figPromise ? await figPromise : null;
+  const figTelat = figTelatMentah
+    ? sesuaikanKonteks(figTelatMentah, `${konteksFig} ; ${konteksGambar('', [{ role: 'assistant', content: jawaban }])}`, model)
+    : null;
   const figCadangan = cadanganGambar ? await cadanganGambar : null;
   const figMentah = figCadangan?.figures.length ? figCadangan : figRes ?? (bolehGambar(figTelat) ? figTelat : null);
   const figSaring = figMentah && jawaban ? saringDenganJawaban(figMentah, jawaban) : figMentah;

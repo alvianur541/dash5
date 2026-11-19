@@ -19,6 +19,7 @@ export interface FigureResult {
   items?: string[];
   reason?: 'no_match' | 'pn_ambiguous' | 'timeout' | 'error';
   pnAmbiguousCount?: number;
+  kandidat?: FigureCandidate[];
 }
 
 export const MAX_FIGURES = 2;
@@ -128,13 +129,21 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   return { c, skor };
 }
 
-export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?: string): FigureResult {
+function bonusKonteks(c: FigureCandidate, words: string[], hay: string): number {
+  const ekstra = [...new Set(kata(judulRingkas(c.title).replace(/^Mesin\s+[^:]{1,30}:\s*/i, '')))]
+    .filter(w => w.length >= 3 && !/^\d+$/.test(w) && !words.some(x => x === w || (SINONIM[x] ?? []).includes(w)));
+  return Math.min(ekstra.filter(w => ada(w, hay)).length * 1.2, 6);
+}
+
+export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?: string, konteks = ''): FigureResult {
   const base: FigureResult = { intent: it, figures: [], more: [] };
   const grupPn = new Set(cands.filter(c => c.pn_hit).map(grupAssy));
   const bagian = it.component.split('+').map(kata).filter(b => b.length);
   const words = [...new Set(bagian.flat())];
   if (it.partNumbers.length && !words.length && grupPn.size > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: grupPn.size };
-  const nilai = (ws: string[]) => cands.map(c => nilaiKandidat(it, ws, c, model)).filter((n): n is Nilai => !!n).sort((a, b) => b.skor - a.skor);
+  const hay = konteks.trim() ? norm(konteks) : '';
+  const nilai = (ws: string[]) => cands.map(c => nilaiKandidat(it, ws, c, model)).filter((n): n is Nilai => !!n)
+    .map(n => hay ? { ...n, skor: n.skor + bonusKonteks(n.c, ws, hay) } : n).sort((a, b) => b.skor - a.skor);
   let urut = nilai(words);
   if (bagian.length >= 2) {
     const perBagian = bagian.map(b => nilai(b)[0]).filter((n): n is Nilai => !!n);
@@ -261,7 +270,25 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   }
   console.info('[figures] %s/%s komponen=%s pn=%s kandidat=%d tampil=%d usul=%d%s %dms', it.show, it.purpose, JSON.stringify(it.component),
     it.partNumbers.join(',') || '-', Array.isArray(data) ? data.length : 0, out.figures.length, out.suggestions?.length ?? 0, out.reason ? ` reason=${out.reason}` : '', Date.now() - t0);
-  return out;
+  return Array.isArray(data) && data.length ? { ...out, kandidat: data } : out;
+}
+
+const SITASI_RE = /\(([^()\n]{0,80}\b(?:Manual|Catalog|Diagram|Principle|News)\b[^()\n]{0,120})\)/g;
+
+export function konteksGambar(rag: string, history: Array<{ role: string; content: string }>): string {
+  const section = [...rag.matchAll(/^Section:\s*([^\n]+)/gim)].map(m => m[1]).slice(0, 8);
+  const lalu = [...history].reverse().find(m => m.role === 'assistant' && m.content?.trim())?.content ?? '';
+  const sitasi = [...lalu.matchAll(SITASI_RE)].map(m => m[1]).slice(0, 6);
+  return [...section, ...sitasi].join(' ; ');
+}
+
+export function sesuaikanKonteks(res: FigureResult, konteks: string, model?: string): FigureResult {
+  if (!res.kandidat?.length || !konteks.trim() || res.intent.fullSheet || res.intent.purpose === 'foto_unit') return res;
+  const baru = selectFigures(res.intent, res.kandidat, model, konteks);
+  if (!baru.figures.length) return res;
+  const lama = res.figures.map(f => f.storagePath).join('|'), kini = baru.figures.map(f => f.storagePath).join('|');
+  if (lama !== kini) console.info('[figures] konteks: %s → %s', res.figures.map(f => f.title.slice(0, 50)).join(' + ') || '-', baru.figures.map(f => f.title.slice(0, 50)).join(' + '));
+  return { ...baru, kandidat: res.kandidat };
 }
 
 export const MAX_GAMBAR_KATALOG = 4;

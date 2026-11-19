@@ -30,5 +30,5 @@ export { stage } from '../src/telemetry';
 export { symptomSnippet } from '../src/rag/symptom';
 export { registerEvidence, evidenceFor, evidenceBlocks } from '../src/evidence';
 export { tighteningTorqueRows } from '../src/tightening';
-export { selectFigures, figurePromptNote, lookupFigures, rpcTerms, intentCadangan, intentDariRag, saringDenganJawaban, FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, potonganKatalog, cocokKatalog, petakanKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog } from '../src/figures';
+export { selectFigures, sesuaikanKonteks, konteksGambar, figurePromptNote, lookupFigures, rpcTerms, intentCadangan, intentDariRag, saringDenganJawaban, FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, potonganKatalog, cocokKatalog, petakanKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog } from '../src/figures';
 export { analyzeFigureIntent } from '../src/intent';
