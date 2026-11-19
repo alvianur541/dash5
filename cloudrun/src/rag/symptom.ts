@@ -99,9 +99,11 @@ export async function findSymptomSections(model: string, rankQueries: string[], 
       const snippet = symptomSnippet(entry.content, queries);
       return { ...entry, snippet, summary: snippet.replace(/^Section:\s*/, '') };
     });
-    const runs = await Promise.all(queries.map(q => deps().rerank(q, entries.map(e => e.snippet), PER_QUERY)));
-    const failed = runs.find(r => r.error);
-    if (failed) throw new Error(failed.error);
+    const snippets = entries.map(e => e.snippet);
+    const settled = await Promise.allSettled(queries.map(q => deps().rerank(q, snippets, PER_QUERY)));
+    const runs = settled.flatMap(r => r.status === 'fulfilled' && !r.value.error ? [r.value] : []);
+    if (runs.length < queries.length) console.warn('[simtom] rerank berhasil %d/%d', runs.length, queries.length);
+    if (!runs.length) return [];
     const best = new Map<number, { rank: number; high: boolean; score: number; source: string | undefined }>();
     for (const r of runs) r.results.forEach(({ index, score }, rank) => {
       if (!Number.isInteger(index) || !entries[index] || !Number.isFinite(score)) return;

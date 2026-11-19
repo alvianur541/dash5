@@ -58,6 +58,8 @@ function kodeKatalogSaja(query: string): boolean {
   return tok.length === 1 && tok[0].length >= 6 && /\d/.test(tok[0]) && /[A-Z]/i.test(tok[0]) && !/^(?:ZX|ZW)\d/i.test(tok[0]) && !!extractCatalogCode(tok[0]);
 }
 
+export const isPartBulletin = (code: string): boolean => /^HPB\d{8}$/i.test(code);
+
 export function extractPartNumber(query: string): string | null {
   const match = query.toUpperCase().match(PART_NUMBER_RE);
   return match ? match[1].trim() : null;

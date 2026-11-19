@@ -160,43 +160,15 @@ Parts — service interval (ALWAYS "parts", ALWAYS ≥3 words with "hour mainten
 "part number 2000 hm"             → parts, "2000 hour service maintenance parts"
 "service 500 jam dengan promo"    → parts, "500 hour maintenance parts promo"
 
-General:
-"halo mas"          → general, ""
-"oke siap"          → general, ""
-"thanks"            → general, ""
-"kamu itu apa"      → general, ""
-"kau itu apa sih"   → general, ""
-"kamu bisa apa aja" → general, ""
-"siapa saya"        → general, ""
-"cara pakai app ini"→ general, ""
-"sekarang jam berapa"      → general, ""
-"hari ini tanggal berapa"  → general, ""
-"translate to english"     → general, ""
-"pakai bahasa indo lagi"   → general, ""
-
-Off-topic (redirect, do NOT answer) — culinary, sports, politics, news, weather, entertainment, general trivia:
-"cara bikin sate padang"  → off_topic, ""
-"resep nasi goreng"       → off_topic, ""
-"cara masak rendang"      → off_topic, ""
-"siapa presiden sekarang" → off_topic, ""
-"siapa presiden direktur hexindo" → off_topic, ""
-"katanya hitachi mau ganti nama"  → off_topic, ""
-"hasil bola tadi malam"   → off_topic, ""
-"cuaca besok gimana"      → off_topic, ""
-"rekomendasi film bagus"  → off_topic, ""
+General examples: "kamu siapa", "siapa saya", "sekarang jam berapa", "translate to english".
+Off-topic examples: "siapa presiden direktur Hexindo", "katanya Hitachi mau ganti nama", "hasil bola tadi malam".
 
 ═══ OUTPUT FORMAT (STRICT) ═══
 Single-line JSON only. Exactly 3 fields. No extra fields, no arrays, no nested objects.
 {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}
 shouldSearch=false → searchType="general" or "off_topic", optimizedQuery=""`;
 
-  const prompt = `${ctx ? `Conversation context (AI turns describe conversation only, never evidence for numbers, wiring or applicability):\n${ctx}\n\n` : ''}Technician query: "${userInput}"
-
-Output ONLY this JSON shape (single line, no other text):
-{"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 word English phrase>"}
-
-shouldSearch=true: technical/parts queries → optimizedQuery filled.
-shouldSearch=false: "general" (greetings/acknowledgment kerja) atau "off_topic" (di luar alat berat) → optimizedQuery="".`;
+  const prompt = `${ctx ? `Conversation context (AI turns describe conversation only, never evidence for numbers, wiring or applicability):\n${ctx}\n\n` : ''}Technician query: "${userInput}"`;
 
   try {
     const res = await stage('intent', () => callProxy({
@@ -271,6 +243,7 @@ kunci kontak -> key switch, sensor tekanan pompa -> pump delivery pressure senso
 Keep the assembly if it distinguishes the part. "make up valve di swing" -> "swing make-up valve".
 Two components linked by a path ("dari X ke Y") -> "X + Y". Empty "" only for whole-machine photos or spec sheets.
 system: "hidrolik" for hydraulic parts/circuits, "listrik" for electrical, otherwise "".
+For cylinder identification by manufacturer, use foto_unit with the manufacturers named (e.g. "HENGLI + KYB"). For a serial-number changeover table, use spesifikasi with component "serial number break". Keep HPB bulletin references verbatim in partNumbers.
 partNumbers: part numbers literally written in the message (e.g. "4179155", "YA00001400"), otherwise [].
 optional: true only when attachment/breaker/optional is mentioned.
 fullSheet: true ONLY when the technician explicitly asks for the WHOLE/complete diagram sheet ("diagram hidrolik lengkap",

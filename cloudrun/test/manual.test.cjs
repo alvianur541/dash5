@@ -55,7 +55,7 @@ module.exports = async function () {
       { id: 8362, content: 'Section: TRAVEL DEVICE - OVERLOAD RELIEF VALVE\nTravel make-up valve operation.' },
       { id: 8334, content: 'Section: SWING DEVICE - VALVE UNIT\nMake-up valve opens during swing stopping.' },
     ].map(r => ({ ...r, similarity: 0.8, metadata: { Model: 'ZX200-5G', Kategori: 'OPERATIONAL PRINCIPLE' } }));
-    const run = async (optimizedQuery, available = rows) => {
+    const run = async (optimizedQuery, available = rows, question = 'Tolong jelaskan fungsi make up valve di swing') => {
       let terms, prompt;
       const { d } = mockDeps([[]], {
         supabase: { ...emptySupabase(), rpc: async (fn, args) => {
@@ -70,10 +70,13 @@ module.exports = async function () {
           onChunk({ text: 'Make-up valve berfungsi saat swing berhenti.', finishReason: 'STOP' });
         },
       });
-      await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', [], 'Fungsi make up valve di swing', () => {}));
-      return { terms, prompt, confidence: d.meta.confidence };
+      await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', [], question, () => {}));
+      return { terms, prompt, confidence: d.meta.confidence, classified: d.meta.stages.some(s => s.stage === 'intent') };
     };
+    const direct = await run('', rows, 'Fungsi make up valve di swing');
+    t(!direct.classified && direct.terms[0].startsWith('swing ') && direct.prompt.includes('SWING DEVICE - VALVE UNIT'), 'pertanyaan fungsi satu komponen langsung mencari manual sesuai rakitan');
     const missing = await run('make up valve function');
+    t(missing.classified, 'pertanyaan di luar pola persis tetap menjalankan analisis intent');
     t(missing.terms[0].startsWith('swing ') && missing.terms.includes('make-up valve') && missing.terms.includes('make up valve'),
       'keyword search restores swing and matches spaced and hyphenated terms');
     t(missing.prompt.includes('SWING DEVICE - VALVE UNIT') && !/TRAVEL DEVICE -|CONTROL VALVE -/.test(missing.prompt),

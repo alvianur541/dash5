@@ -1,4 +1,5 @@
 import { deps } from '../deps';
+import { isPartBulletin } from './terms';
 
 interface WebPart { pn: string; nama: string; harga: string }
 
@@ -73,7 +74,7 @@ export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilW
   const cari = request.webPrice;
   let cache = caches.get(request);
   if (!cache) { cache = new Map(); caches.set(request, cache); }
-  const daftar = [...new Set(pns.map(p => p.toUpperCase().trim()).filter(p => p.length >= 4))].slice(0, maks);
+  const daftar = [...new Set(pns.map(p => p.toUpperCase().trim()).filter(p => p.length >= 4 && !isPartBulletin(p)))].slice(0, maks);
   if (!cari || !daftar.length) return hasil;
   const t0 = Date.now();
   let gagal = 0;

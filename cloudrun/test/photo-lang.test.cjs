@@ -15,7 +15,7 @@ async function photo(caption, history, ocr) {
   d.stream = (b, m, cb, o) => { body = body ?? b; return orig(b, m, cb, o); };
   const out = await runWithDeps(d, () => generateResponse('ZX200-5G', 'Alvianur', history, caption, IMG, () => {}));
   const texts = (body?.contents?.at(-1)?.parts ?? []).filter(p => 'text' in p).map(p => p.text);
-  return { out, texts };
+  return { out, texts, prompt: body?.systemInstruction?.parts[0].text };
 }
 const reads = codes => async () => ({ candidates: [{ content: { parts: [{ text: codes }] } }] });
 const ocrFails = async () => { throw new Error('ocr down'); };
@@ -24,9 +24,21 @@ module.exports = async function () {
   const { t, done } = suite('photo: answer follows the caption language');
   const EN = langDirective('en');
 
-  { const { texts } = await photo('Explain please', [], reads('NONE'));
+  { const { texts, prompt } = await photo('Explain please', [], reads('NONE'));
+    t(prompt.includes('# GAMBAR') && !['# PARTS & ', '# FAULT CODE', '# SUMBER EKSTERNAL'].some(h => prompt.includes(h)), 'foto umum hanya memuat instruksi gambar dan aturan inti');
     t(texts.at(-1) === EN, 'EN caption, no codes: English directive is the last part'); }
 
+  {
+    let query = '';
+    await photo('bagaimana kondisinya', [], async body => {
+      const system = body.systemInstruction.parts[0].text;
+      if (system.includes('query classifier')) query = body.contents[0].parts[0].text;
+      const answer = system.includes('TEPAT 2 baris') ? 'PN: NONE\nCOMPONENT: swing motor'
+        : system.includes('query classifier') ? '{"shouldSearch":true,"searchType":"technical","optimizedQuery":"swing motor condition"}' : 'NONE';
+      return { candidates: [{ content: { parts: [{ text: answer }] } }] };
+    });
+    t(query.includes('bagaimana kondisinya swing motor'), 'komponen yang terbaca dari foto masuk kueri pencarian manual');
+  }
   { const { texts } = await photo('', HIST_EN, reads('NONE'));
     t(texts.at(-1) === EN, 'no caption in an English session: English directive'); }
 

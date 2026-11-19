@@ -10,6 +10,7 @@ export interface ResolvedQuestion {
   readonly text: string;
   readonly model: string;
   readonly component: string | null;
+  readonly functionComponent?: string;
   readonly assembly?: ManualAssembly;
   readonly attribute: string | null;
   readonly sourceHint: string | null;
@@ -31,6 +32,14 @@ export function lengkapiRiwayatFoto(history: Message[]): Message[] {
 }
 
 const COMPONENT_RE = /make[- ]up\s*valve|travel device|swing device|swing motor|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
+function functionComponent(raw: string, component: string | null): string | undefined {
+  if (!component) return;
+  const subject = /^(?:apa\s+)?(?:fungsi|cara\s+kerja)\s+(.+?)(?:\s+(?:di|pada)\s+(?:swing|travel|steering|control valve))?[?!.]*$/i.exec(raw.trim())?.[1].toLowerCase();
+  if (subject !== component.toLowerCase()) return;
+  const english: Record<string, string> = { mesin: 'engine', baterai: 'battery', accu: 'battery', aki: 'battery', silinder: 'cylinder', transmisi: 'transmission', kompresor: 'compressor', 'kit seal': 'seal kit' };
+  return english[subject] ?? subject;
+}
+
 const ATTRIBUTE_RE = /berat|weight|pressure|tekanan|resistance|resistansi|kapasitas|capacity|length|panjang|diameter|torque|torsi|harga|price|part number|\bpn\b/i;
 const KATA_TINDAKAN = new Set(['kirim', 'kirimkan', 'cari', 'carikan', 'cariin', 'part', 'parts', 'number', 'nomor', 'gambar', 'gambarny', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'skema', 'diagram', 'foto', 'fotonya', 'harga', 'minta', 'bantu', 'tunjuk', 'tampilkan', 'lihat', 'liat', 'posisi', 'posisinya', 'posisiny', 'letak', 'letaknya', 'dalaman', 'daleman', 'pengecekan', 'pngecekan', 'pengecekannya', 'pengecekanny', 'ngecek', 'periksa', 'pemeriksaan']);
 export function resolveQuestion(raw: string, history: Message[], model: string, acceptedOffer: string | null = null): ResolvedQuestion {
@@ -65,6 +74,7 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const assemblies = currentAssemblies.length ? currentAssemblies : manualAssemblies([acceptedOffer, ...userContext].join(' '));
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);
   return Object.freeze({ raw, text, model, component: explicit ?? COMPONENT_RE.exec(userContext.join(' '))?.[0] ?? null,
+    functionComponent: text === raw ? functionComponent(raw, explicit) : undefined,
     ...(assemblies.length === 1 ? { assembly: assemblies[0] } : {}),
     attribute: ATTRIBUTE_RE.exec(raw)?.[0] ?? null, sourceHint: /(?:workshop|operator|engine|sales|technical)\s*(?:manual|news)|circuit diagram|brosur/i.exec(text)?.[0] ?? null,
     userContext: Object.freeze(userContext), measurements: Object.freeze(measurements), conditions: Object.freeze([raw]),

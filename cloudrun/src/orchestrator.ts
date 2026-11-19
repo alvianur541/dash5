@@ -156,7 +156,6 @@ export async function generateResponseStream(
 ): Promise<string> {
   resetUsage();
   history = lengkapiRiwayatFoto(history);
-  hangatkanDb(model);
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
 
   const trimmed = sanitize(userInput);
@@ -175,16 +174,23 @@ export async function generateResponseStream(
   const foreignModel = detectForeignModel(q, model);
   if (foreignModel) {
     console.info('[scope] model asing terdeteksi: %s (aktif: %s)', foreignModel, model);
+    deps().meta.route = 'foreign_model';
     return streamCanned(foreignModelTemplate(foreignModel, model, lang), onChunk);
   }
 
+  const casualExact = isCasualExact(q);
+  const { isFaultCode, faultQuery } = detectFaultCodeInQuery(q);
+  if (!casualExact && !isFaultCode && !extractPartNumber(q)) hangatkanDb(model);
   const figCfg = deps().figures;
-  const figPromise = figCfg?.enabled ? stage('figures', async () => {
+  const figPromise = figCfg?.enabled && !casualExact ? stage('figures', async () => {
     const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
     const dibaca: FigureIntent | null = pinSpec
       ? { show: wantsFigure(trimmed) ? 'explicit' : 'helpful', purpose: 'spesifikasi', component: 'pin and bushing',
           system: '', partNumbers: [], optional: false, fullSheet: false }
-      : (await analyzeFigureIntent(q, history)) ?? intentCadangan(q);
+      : resolved.functionComponent
+        ? { show: 'helpful', purpose: 'cara_kerja', component: resolved.functionComponent,
+            system: '', partNumbers: [], optional: false, fullSheet: false }
+        : (await analyzeFigureIntent(q, history)) ?? intentCadangan(q);
     if (!dibaca) return null;
     const judulGenerik = /^(?:daftar\s+(?:parts?|suku cadang)|data\s+parts?|parts?\s+catalog|katalog(?:\s+parts?)?|manual)(?:\s+khusus)?$/i;
     const topik = resolved.userContext.at(-1);
@@ -202,8 +208,6 @@ export async function generateResponseStream(
     return lookupFigures(model, it, emb);
   }) : null;
 
-  const { isFaultCode, faultQuery } = detectFaultCodeInQuery(q);
-
   const hasServiceInterval = !isFaultCode && SERVICE_INTERVAL_RE.test(q);
 
   const routeResult = isFaultCode
@@ -214,7 +218,10 @@ export async function generateResponseStream(
         ? await resolvePartsQuery(q, history, model, emit)
         : await resolveNaturalLanguageQuery(q, history, model, emit);
 
-  if (routeResult.type === 'rag_canned') return streamCanned(routeResult.text, onChunk);
+  if (routeResult.type === 'rag_canned') {
+    deps().meta.route = routeResult.type;
+    return streamCanned(routeResult.text, onChunk);
+  }
 
   const gsTechnical      = routeResult.type === 'google_search' && routeResult.mode === 'technical';
   const promoOn          = promoAktif();
@@ -259,7 +266,18 @@ export async function generateResponseStream(
   const kasus = dataLabel === RAG_LABEL.manual && (diagnostic || adalahLaporan(trimmed)) ? blokKasus(history, trimmed) : '';
   const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit');
   const petaPromise = figCfg?.enabled && ragContent && potonganKatalog(ragContent).length ? stage('figures', () => petaGambarKatalog(model, ragContent)) : null;
-  const tenggat = <T,>(p: Promise<T> | null) => p ? Promise.race([p, new Promise<null>(r => setTimeout(() => r(null), FIGURE_GRACE_MS))]) : Promise.resolve(null);
+  const batasGambar = Date.now() + FIGURE_GRACE_MS;
+  const tenggat = async <T,>(p: Promise<T> | null) => {
+    if (!p) return null;
+    const sisa = batasGambar - Date.now();
+    if (sisa <= 0) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([p, new Promise<null>(r => { timer = setTimeout(() => r(null), sisa); })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const [figAwal, petaCepat] = await Promise.all([tenggat(figPromise), tenggat(petaPromise)]);
   const konteksFig = konteksGambar(ragContent, history);
   let figRes = bolehGambar(figAwal) && figAwal ? sesuaikanKonteks(figAwal, konteksFig, model) : null;
@@ -355,7 +373,8 @@ export async function generateResponse(
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
   const userInput = sanitize(rawInput);
   deps().resolvedQuestion = resolveQuestion(userInput, history, model);
-  const system = systemFor(model, false);
+  let fotoParts = isPartsQuery(userInput);
+  let fotoFault = detectFaultCodeInQuery(userInput).isFaultCode;
   const contents: VContent[] = historyToContents(history);
   const currentParts: Part[] = [];
   const lang = sessionLang(userInput, history, deps().langHint);
@@ -376,6 +395,7 @@ export async function generateResponse(
     const faultCodes = await stage('ocr', () => extractFaultCodes(imageParts), { lane: 'fault_codes' });
 
     if (faultCodes.length > 0) {
+      fotoFault = true;
       emit({
         type: 'thinking',
         message: faultCodes.length === 1
@@ -450,7 +470,8 @@ export async function generateResponse(
       const imagePN = listMode ? null : codes[0] ?? null;
       const hargaFoto = KATA_HARGA_RE.test(q);
       console.info('[foto] komponen=%s pn=%s harga=%s', scan.component || '-', codes.join(',') || '-', hargaFoto ? 1 : 0);
-      const partsAsk = isPartsQuery(q) || !!imagePN || listMode || hargaFoto;
+      const partsAsk = fotoParts || !!imagePN || listMode || hargaFoto;
+      fotoParts = partsAsk;
       let route: RagRouteResult | null = listMode ? await searchPhotoCodes(codes, model, emit) : null;
       if (imagePN) {
         emit({ type: 'thinking', message: `Terbaca part number ${imagePN} — mencari di katalog…` });
@@ -461,8 +482,9 @@ export async function generateResponse(
         const byComponent = hargaFoto ? `harga ${q.replace(MINTA_HARGA_RE, ' ').replace(/\s+/g, ' ').trim()} ${scan.component}`.replace(/\s+/g, ' ') : `${scan.component} part number`;
         route = await resolvePartsQuery(byComponent, [], model, emit, byComponent);
       }
-      if (!route && (scan.component || (q.split(/\s+/).length >= 3 && !isCasualExact(q)))) {
+      if (!route && (extractPartNumber(q) || scan.component || (q.split(/\s+/).length >= 3 && !isCasualExact(q)))) {
         const searchQ = scan.component ? `${q} ${scan.component}`.trim() : q;
+        deps().resolvedQuestion = resolveQuestion(searchQ, history, model);
         route = isPartsQuery(q) || hargaFoto
           ? await resolvePartsQuery(searchQ, history, model, emit)
           : await resolveNaturalLanguageQuery(searchQ, history, model, emit);
@@ -481,6 +503,7 @@ export async function generateResponse(
         : `${ask}\n[Tidak ada data manual yang cocok untuk pertanyaan ini. Jelaskan HANYA apa yang tampak di foto. JANGAN mengutip prosedur, angka, atau nama section manual dari ingatan, dan JANGAN menulis label/format dokumen apa pun. Kalau teknisi minta part number/harga: katakan pencarian katalog dari foto ini belum menemukan section yang cocok (JANGAN bilang katalognya tidak memuat part itu), sebutkan komponen yang tampak, lalu minta dia ketik nama komponennya (mis. "part number piston engine") supaya dicarikan.]` });
     }
   } catch (err) {
+    fotoFault = true;
     console.error('Image fault code extraction failed:', err);
     emit({ type: 'thinking', message: 'Pembacaan kode gagal — menganalisa gambar langsung…' });
     currentParts.push({ text: userInput || 'Analisa gambar ini, identifikasi fault code, dan berikan diagnosis.' });
@@ -496,7 +519,7 @@ export async function generateResponse(
 
   const body: VRequest = {
     contents,
-    ...system,
+    ...systemFor(model, false, { parts: fotoParts || PARTS_DATA_RE.test(dataFoto), fault: fotoFault || FAULT_DATA_RE.test(dataFoto), web: false, image: true }),
     generationConfig: {
       maxOutputTokens: (sendImageToModel ? 8192 : 4096) + 4096,
       temperature: 0.3,

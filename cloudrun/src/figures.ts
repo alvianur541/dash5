@@ -95,7 +95,7 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
     case 'wiring': return cd ? (c.kind === 'connector' ? 2 : 4) : op || ts ? 1 : -4;
     case 'konektor': return cd ? (c.kind === 'connector' ? 6 : 2) : ts ? 1 : op ? 0 : -4;
     case 'bongkar': case 'rakit': case 'lepas_pasang': return ws ? (PROSEDUR[p]!.test(c.title) ? 6 : 3) : pc ? 0 : -3;
-    case 'urai': return pc && c.kind === 'exploded' ? 6 : -3;
+    case 'urai': return (pc || c.kategori === 'TECHNICAL NEWS') && c.kind === 'exploded' ? 6 : -3;
     case 'tes': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 3 : 5) : ws ? 0 : op ? 0 : -3;
     case 'troubleshooting': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 5 : 3) : op && !layout ? 2 : cd ? 1 : -4;
     case 'foto_unit': return -6;
@@ -109,12 +109,16 @@ interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
   if (unitLain(c.title, model)) return null;
+  if (it.purpose === 'foto_unit' && !words.length && c.kategori === 'TECHNICAL NEWS') return null;
+  const serialBreak = /\b(?:serial number|s\/n|sn)\s+break\b/i;
+  const tabelSeri = it.purpose === 'spesifikasi' && serialBreak.test(it.component);
+  if (tabelSeri && !serialBreak.test(c.title)) return null;
   if (c.kind === 'sheet' && /circuit/i.test(c.kategori) && !it.fullSheet) return null;
   if (c.kategori === 'ENGINE MANUAL' && it.system === 'hidrolik') return null;
   if (c.kategori === 'ENGINE MANUAL' && it.purpose === 'tes' && /\bspecial tool:/i.test(c.title)
     && !/\b(?:special tool|sst|tool number|installer|remover)\b/i.test(it.component)) return null;
   if (it.purpose === 'spesifikasi' && /\bworking range\b/i.test(it.component) && !/\bworking ranges?\b/i.test(c.title)) return null;
-  const w = bobotSumber(it.purpose, c);
+  const w = tabelSeri ? 6 : bobotSumber(it.purpose, c);
   if (w <= -4 && !c.pn_hit) return null;
   const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : '';
   const kw = c.kategori === 'ENGINE MANUAL' ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
@@ -158,7 +162,10 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
   let urut = nilai(words);
   if (bagian.length >= 2) {
     const perBagian = bagian.map(b => nilai(b)[0]).filter((n): n is Nilai => !!n);
-    if (perBagian.length >= 2) urut = [...perBagian, ...urut.filter(n => !perBagian.includes(n))];
+    if (perBagian.length >= 2) {
+      const seen = new Set<string>();
+      urut = [...perBagian, ...urut].filter(n => !seen.has(n.c.storage_path) && !!seen.add(n.c.storage_path));
+    }
   }
   if (!urut.length) return { ...base, reason: 'no_match' };
 
@@ -472,11 +479,11 @@ export function figurePromptNote(r: FigureResult | null): string {
     const legends = semua.filter(f => f.legend?.trim()).map(f => {
       const potong = f.legend!.slice(0, Math.min(f.kind === 'exploded' ? 1400 : 750, sisa));
       sisa -= potong.length;
-      return potong.length > 100 ? `\nLegenda resmi ${f.kind === 'exploded' ? 'Parts Catalog' : 'gambar'} (${f.title}): ${potong}` : '';
+      return potong.length > 100 ? `\nLegenda resmi ${f.kind === 'exploded' ? f.kategori : 'gambar'} (${f.title}): ${potong}` : '';
     }).join('');
-    const foto = semua.every(f => f.kind === 'photo');
+    const foto = semua.every(f => f.kind === 'photo' && f.kategori === 'BROCHURE');
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI DALAM JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
-      + (r.items?.length ? `\nBaris Parts Catalog yang cocok (kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
+      + (r.items?.length ? `\nBaris legenda yang cocok (kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
       + legends
       + '\nAplikasi meletakkan tiap gambar tepat sesudah paragraf/langkah yang menyebut nama komponennya — jadi sebut nama komponen pada gambar (istilah Inggris manual) di kalimat yang membahasnya, dan pisahkan paragraf/langkah dengan baris kosong. Boleh merujuk "lihat gambar" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.'
       + (foto ? ' Semua foto sudah tampil dalam galeri — cukup 1–2 kalimat pengantar, tanpa mengulang keterangan tiap foto.' : '')

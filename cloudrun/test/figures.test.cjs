@@ -80,6 +80,14 @@ module.exports = async function () {
   t(dua.figures.length === 2 && dua.figures.some(f => /STEPPING/.test(f.title)) && dua.figures.some(f => /ECF/.test(f.title)), 'jalur dua komponen → satu gambar per komponen', JSON.stringify(judul(dua)));
   const foto = pilih(I('explicit', 'foto_unit', ''));
   t(foto.figures.length >= 4 && foto.figures.every(f => f.kind === 'photo'), 'foto unit → galeri foto brosur saja', foto.figures.length);
+  const news = { ...ROWS.find(r => r.kind === 'photo'), kategori: 'TECHNICAL NEWS', lex_rank: 1, pn_hit: false };
+  const bulletin = { ...news, title: 'Tabel S/N break cylinder KYB - HENGLI', kind: 'sheet', keywords: ['serial number break'] };
+  const pictures = ['KYB', 'HENGLI'].map(brand => ({ ...news, title: `Foto identifikasi cylinder ${brand}`, storage_path: brand, keywords: ['KYB', 'HENGLI', 'serial number break'] }));
+  const visual = it => selectFigures(it, [bulletin, ...pictures], 'ZX200-5G');
+  t(visual(I('explicit', 'spesifikasi', 'serial number break')).figures.map(f => f.title).join() === bulletin.title, 'tabel S/N break mendahului foto dengan tag sama');
+  const brands = visual(I('explicit', 'foto_unit', 'HENGLI + KYB'));
+  t(brands.figures.length === 2 && new Set(brands.figures.map(f => f.storagePath)).size === 2, 'foto identifikasi kedua pabrikan masing-masing tampil sekali');
+  t(!visual(I('explicit', 'foto_unit', '')).figures.length, 'foto silinder tidak masuk galeri tampilan unit');
   const spek = pilih(I('explicit', 'spesifikasi', 'working range'));
   t(/working range/i.test(spek.figures[0]?.title ?? '') && ![...spek.figures, ...(spek.suggestions ?? [])].some(f => /ZX210K/.test(f.title)), 'jangkauan unit → working range, tanpa varian ZX210K', JSON.stringify(judul(spek)));
   t([...spek.figures, ...(spek.suggestions ?? [])].every(f => /working range/i.test(f.title)), 'jangkauan arm hanya mengambil gambar jangkauan kerja');
@@ -145,9 +153,9 @@ module.exports = async function () {
     if (/OFFICIAL MANUAL FIGURE/.test(sys)) { if (gambar instanceof Error) throw gambar; return jawabLLM(gambar); }
     return jawabLLM('{"shouldSearch":true,"searchType":"technical","optimizedQuery":"fuse box"}');
   };
-  const jalankan = async (teks, gambar, figures = { enabled: true, auto: true }, rpcOverride, history = []) => {
+  const jalankan = async (teks, gambar, figures = { enabled: true, auto: true }, rpcOverride, history = [], answer = 'Fuse box ada di belakang kursi operator.') => {
     let sent = '', first = 0;
-    const { d } = mockDeps([[{ text: 'Fuse box ada di belakang kursi operator.', usageMetadata: USAGE }]], {
+    const { d } = mockDeps([[{ text: answer, usageMetadata: USAGE, finishReason: 'STOP' }]], {
       supabase: rpcOverride ? { ...supabase, rpc: rpcOverride } : supabase, embed: async () => [0.1],
       rerank: async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.8 })), source: 'google' }), figures, generate: generateDgn(gambar),
     });
@@ -159,8 +167,16 @@ module.exports = async function () {
   };
   const FUSE = '{"show":"explicit","purpose":"letak","component":"fuse box","system":"listrik","partNumbers":[],"optional":false}';
   const figCalls = () => rpcCalls.filter(c => c.fn === 'match_manual_figures');
+  const beforeGreeting = rpcCalls.length;
+  const greeting = await jalankan('halo', FUSE);
+  t(!greeting.d.meta.stages.some(s => s.stage === 'figure_intent' || s.op === 'warm') && rpcCalls.length === beforeGreeting,
+    'sapaan deterministik melewati analisis gambar dan pemanasan database');
+  const auto = await jalankan('Fungsi make up valve di swing', FUSE, undefined, undefined, [], 'Make-up valve bekerja saat swing berhenti.');
+  t(!auto.d.meta.stages.some(s => s.stage === 'figure_intent' || s.stage === 'intent') && auto.d.meta.figures?.some(f => /Make-Up Valve \(Swing Device\)/.test(f.title)),
+    'pertanyaan fungsi eksplisit melewati dua klasifikasi dan memilih gambar rakitan swing');
+  const beforeFuse = figCalls().length;
   const a = await jalankan('tolong tampilkan gambar fuse box', FUSE);
-  t(figCalls().length >= 1 && figCalls().length <= 3 && figCalls().every(c => c.args.p_model === 'ZX200-5G' && c.args.p_query_embedding === null) && figCalls().some(c => c.args.p_terms.includes('fuse')), 'orkestrator: intent → RPC gambar (dengan/tanpa tag/frasa, paralel, tanpa embedding), terfilter model', String(figCalls().length));
+  t(figCalls().length - beforeFuse >= 1 && figCalls().length - beforeFuse <= 3 && figCalls().slice(beforeFuse).every(c => c.args.p_model === 'ZX200-5G' && c.args.p_query_embedding === null) && figCalls().some(c => c.args.p_terms.includes('fuse')), 'orkestrator: intent → RPC gambar (dengan/tanpa tag/frasa, paralel, tanpa embedding), terfilter model', String(figCalls().length));
   t(/Rear Tray|FUSE BOX/.test(a.d.meta.figures?.[0]?.title ?? '') && /^explicit:letak:/.test(a.d.meta.figureTrigger ?? ''), 'meta.figures terisi untuk SSE', a.d.meta.figureTrigger);
   t(/GAMBAR MANUAL TERLAMPIR/.test(a.sent), 'gambar yang diminta dikabarkan ke model');
   const b = await jalankan('tolong tampilkan gambar fuse box', new Error('down'));

@@ -1,7 +1,10 @@
-const { exactPartRows, searchPartsCatalog, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
+const { exactPartRows, searchPartsCatalog, resolvePartsQuery, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
 
 const row = (Kategori, content) => ({ content, metadata: { Model: 'ZX200-5G', Kategori } });
 const ROWS = [
+  row('TECHNICAL NEWS', 'Section: Serial Number Break KYB/HENGLI & Part Bulletin\nHPB00000032'),
+  row('TECHNICAL NEWS', 'Section: Bulletin berbeda\nHPB00000032A'),
+  row('PARTS CATALOG', 'Section: OTHER\nHPB00000032'),
   row('TECHNICAL NEWS', 'Section: TECHNICAL NEWS - Kit repair valve\nPart utama: YA00092237 / KIT;REPAIR\n  MAIN/H : YA00029688'),
   row('OH PACKAGE', 'Section: OH PACKAGE - Main Pump\n    1  YB00001703    BRG;Roll               2\n    7  4451039       KIT;SEAL               1'),
   row('CPM', 'Section: CPM - Periodic Maintenance\n  1    Engine Oil Filter                          YA00058283                   1       1'),
@@ -13,13 +16,16 @@ const ROWS = [
 ];
 
 function fakeSupabase(rows, log) {
-  let kata = '';
-  const q = {
-    select: () => q, contains: () => q, limit: () => q,
-    ilike: (_c, v) => { kata = v.replace(/%/g, '').toUpperCase(); return q; },
-    then: r => Promise.resolve({ data: rows.filter(x => x.content.toUpperCase().includes(kata)), error: null }).then(r),
-  };
-  return { from: () => q, rpc: (n) => { log.push(n); return Promise.resolve({ data: [], error: null }); } };
+  function from() {
+    let kata = '';
+    const q = {
+      select: () => q, contains: () => q, limit: () => q,
+      ilike: (_c, v) => { kata = v.replace(/%/g, '').toUpperCase(); return q; },
+      then: r => Promise.resolve({ data: rows.filter(x => x.content.toUpperCase().includes(kata)), error: null }).then(r),
+    };
+    return q;
+  }
+  return { from, rpc: (n) => { log.push(n); return Promise.resolve({ data: [], error: null }); } };
 }
 
 module.exports = async () => {
@@ -34,6 +40,17 @@ module.exports = async () => {
   t(kat(kit).join() === 'PARTS CATALOG,OH PACKAGE', 'kit seal main pump: katalog dulu, lalu OH package; Workshop & 44510390 tidak ikut', JSON.stringify(kat(kit)));
   t(kat(await cari('YA00058283')).join() === 'CPM', 'PN di tabel CPM berspasi (tanpa |) ketemu');
   t(kat(await cari('YA00092237')).length === 0, 'Technical News bukan sumber PN');
+  const prices = [];
+  d.webPrice = async code => { prices.push(code); return []; };
+  const bulletin = await runWithDeps(d, () => resolvePartsQuery('cek hpb00000032', [], 'ZX200-5G'));
+  t(bulletin.type === 'rag_found' && bulletin.evidence?.length === 1 && bulletin.evidence[0].evidence_role === 'serial_bulletin'
+    && prices.length === 0 && /Serial Number Break/.test(bulletin.content), 'nomor HPB mengambil buletin persis, tanpa cek harga atau suffix');
+  const missing = await runWithDeps(d, () => resolvePartsQuery('HPB00000033', [], 'ZX200-5G'));
+  t(missing.type === 'rag_canned' && missing.text.includes('Technical News') && prices.length === 0, 'nomor buletin yang kosong dilaporkan sesuai sumber');
+  const partial = await runWithDeps(d, () => resolvePartsQuery('HPB00000032 dan HPB00000033', [], 'ZX200-5G'));
+  t(partial.type === 'rag_found' && partial.evidence.length === 1 && partial.confidence === 'medium' && partial.content.includes('HPB00000033') && prices.length === 0, 'dua nomor bulletin berbagi data unik dan mencatat nomor yang belum ditemukan');
+  const changed = await runWithDeps(d, () => resolvePartsQuery('harga 4451039\nLanjutan teknisi: pn YA00058283', [], 'ZX200-5G'));
+  t(changed.type === 'rag_found' && changed.evidence.some(e => e.source === 'CPM') && !changed.evidence.some(e => e.source === 'OH PACKAGE'), 'susulan dengan PN baru mencari nomor terbaru');
   const reman = await cari('YB60001225');
   t(kat(reman).join() === 'PROMO Q3 FY2026' && /Rp 132\.640\.480/.test(reman[0].content), 'PN tanpa sufiks menemukan YB60001225PI di promo Q3 aktif (harga promo ikut); Q2 diabaikan');
 

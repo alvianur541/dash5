@@ -1,6 +1,6 @@
 import { UnitModel, Message, AgentEvent, UNIT_MODELS } from './types';
 import type { RAGResult } from './rag/retrieve';
-import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
+import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
 import type { HasilWeb } from './rag';
 import { modelHasSource } from './constants';
 import { Part, VContent, InlineDataPart, callProxy, getText, INTENT_MODEL } from './vertex';
@@ -268,9 +268,34 @@ export async function resolvePartsQuery(
   precomputedOpt?: string,
 ): Promise<RagRouteResult> {
   const latestTurn = trimmed.split('\nLanjutan teknisi: ').at(-1)?.trim() || trimmed;
-  const hasLiteralPN = !!extractPartNumber(latestTurn);
+  const pnLiteral = extractPartNumber(latestTurn);
+  const hasLiteralPN = !!pnLiteral;
+  const kodeQuery = [...new Set(latestTurn.split(/[\s,;/()]+/).map(tok => extractCatalogCode(tok))
+    .filter((c): c is string => !!c && /\d/.test(c) && !/^(?:ZX|ZW)\d/.test(c)))];
+  if (pnLiteral && !kodeQuery.includes(pnLiteral)) kodeQuery.unshift(pnLiteral);
+  if (kodeQuery.length && kodeQuery.every(isPartBulletin)) {
+    emit({ type: 'tool_call', tool: 'search_technical_manual' });
+    const evidence = new Map<string, EvidenceDocument>();
+    const missing: string[] = [];
+    for (let i = 0; i < kodeQuery.length; i += 6) {
+      const batch = kodeQuery.slice(i, i + 6);
+      const hits = await Promise.all(batch.map(code => searchPartsCatalog(code, model)));
+      hits.forEach((hit, index) => {
+        if (!hit.hasResults) missing.push(batch[index]);
+        for (const doc of hit.evidence ?? []) evidence.set(doc.content, doc);
+      });
+    }
+    emit({ type: 'tool_result', tool: 'search_technical_manual', found: evidence.size > 0 });
+    const lang = sessionLang(trimmed, history, deps().langHint);
+    const absent = !missing.length ? '' : lang === 'en' ? `Part Bulletin ${missing.join(', ')} was not found in the Technical News for ${model}.`
+      : `Part Bulletin ${missing.join(', ')} belum ketemu di Technical News untuk ${model}.`;
+    if (!evidence.size) return { type: 'rag_canned', text: absent };
+    const docs = [...evidence.values()];
+    return { type: 'rag_found', content: [absent, assembleEvidence(docs)].filter(Boolean).join('\n\n'),
+      evidence: docs, dataLabel: RAG_LABEL.manual, confidence: missing.length ? 'medium' : 'high' };
+  }
   const isLongQuery  = trimmed.split(/\s+/).length >= 4;
-  let searchQuery    = trimmed;
+  let searchQuery    = hasLiteralPN ? latestTurn : trimmed;
   let usedOptimized  = false;
 
   const intervalOf = (s?: string) => { const m = s?.match(SERVICE_INTERVAL_RE); return m ? (m[1] ?? m[2]) : null; };
@@ -293,10 +318,6 @@ export async function resolvePartsQuery(
         .split('\n').filter(l => !l.trim().startsWith('|')).join('\n').slice(0, 800)
     : '';
   emit({ type: 'tool_call', tool: 'search_parts_catalog' });
-  const kodeQuery = [...new Set(latestTurn.split(/[\s,;/()]+/).map(tok => extractCatalogCode(tok))
-    .filter((c): c is string => !!c && /\d/.test(c) && !/^(?:ZX|ZW)\d/.test(c)))];
-  const pnLiteral = extractPartNumber(latestTurn);
-  if (pnLiteral && !kodeQuery.includes(pnLiteral)) kodeQuery.unshift(pnLiteral);
   const literalPN = kodeQuery[0] ?? null;
   const webPromise = kodeQuery.length ? hargaWeb(kodeQuery) : null;
   const ragResult = intervalHours
@@ -431,7 +452,7 @@ export async function resolveNaturalLanguageQuery(
   model: UnitModel,
   emit: AgentEventEmit = () => {},
 ): Promise<RagRouteResult> {
-  if (CASUAL_EXACT.has(normalizeCasual(trimmed))) {
+  if (isCasualExact(trimmed)) {
     console.info('[intent] sapaan terdeteksi deterministik — analyzeIntent dilewati');
     return { type: 'google_search', mode: 'casual' };
   }
@@ -443,7 +464,9 @@ export async function resolveNaturalLanguageQuery(
     && !isPartsQuery(resolved.text)
     && (keluhanBaru || /\b(?:fungsi\w*|cara\s+kerja\w*|prinsip|mekanisme|alur|bagaimana|kenapa|mengapa|letak|posisi|lokasi|berat|diameter|panjang|lebar|tinggi|tekanan|pressure|torque|torsi|clearance|kapasitas|capacity|displacement|wiring|skema|schematic|circuit|diagram|rangkaian|prosedur|bongkar|pasang|adjust|stel|ukur|pengecekan|pngecekan|pemeriksaan|periksa)\b/i.test(resolved.text));
   const intentHistory = topikTeknisBaru ? (resolved.userContext.length ? history.slice(-2) : []) : history;
-  const rawIntent = await analyzeIntent(resolved.text, intentHistory);
+  const rawIntent = resolved.functionComponent
+    ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: `${resolved.functionComponent} function` }
+    : await analyzeIntent(resolved.text, intentHistory);
   const coercedIntent = topikTeknisBaru && rawIntent.searchType === 'parts'
     ? { ...rawIntent, searchType: 'technical' as const, shouldSearch: true }
     : rawIntent;

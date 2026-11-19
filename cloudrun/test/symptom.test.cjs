@@ -51,6 +51,12 @@ module.exports = async function () {
   t(!isSymptomQuery('berat swing motor') && !isSymptomQuery('harga oli hidrolik drum') && !isSymptomQuery('coba jelaskan fungsi dari regenerative valve'),
     'cek berat / harga / fungsi bukan keluhan');
 
+  {
+    const { d } = mockDeps([[]], { supabase: fakeSupabase([E10]), generate: judge('[1]'),
+      rerank: async q => { if (q === 'engine hunts') throw new Error('timeout'); return { source: 'google', results: [{ index: 0, score: 0.9 }] }; } });
+    const found = await run(d, 'ZX200-5G', ['engine hunts', 'mesin ngedrop'], 'mesin ngedrop', 'mesin ngedrop');
+    t(found[0] === E10, 'satu kueri simtom gagal, kandidat dari kueri lain tetap diverifikasi');
+  }
   t(!wantsNumeric('engine speed drops when traveling'), '"engine speed drops" tidak memesan slot tabel angka');
   t(wantsNumeric('swing motor weight') && wantsNumeric('engine speed standard'), 'pertanyaan berat / standar tetap memesan slot angka');
 

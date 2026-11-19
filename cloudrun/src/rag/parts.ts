@@ -2,7 +2,7 @@ import { getEmbedding } from './embed';
 import { evidenceDocument, registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, mmrSelect, rerankDocs } from './rerank';
 import { HybridResult, RAGResult, SearchResult, hybrid, sb } from './retrieve';
-import { escapeLike, expandQuery, extractPartNumber, stripModelFromQuery } from './terms';
+import { escapeLike, expandQuery, extractPartNumber, isPartBulletin, stripModelFromQuery } from './terms';
 import type { UnitModel } from '../types';
 import { PROMO_KATEGORI } from '../promo';
 import type { RerankSource } from '../deps';
@@ -47,11 +47,14 @@ const SUMBER_PN = ['PARTS CATALOG', PROMO_KATEGORI, 'OH PACKAGE', 'CPM', 'ENGINE
 
 export async function exactPartRows(pn: string, model: string): Promise<HybridResult[]> {
   if (!sb()) return [];
-  const pas = new RegExp(`(?:^|[^0-9A-Z])#?${pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:-?[A-Z]{1,4})?(?![0-9A-Z])`, 'i');
-  const urutan = (d: { metadata?: any }) => SUMBER_PN.indexOf(d.metadata?.Kategori);
+  const bulletin = isPartBulletin(pn);
+  const suffix = bulletin ? '' : '(?:-?[A-Z]{1,4})?';
+  const pas = new RegExp(`(?:^|[^0-9A-Z])#?${pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${suffix}(?![0-9A-Z])`, 'i');
+  const sumber = bulletin ? ['TECHNICAL NEWS'] : SUMBER_PN;
+  const urutan = (d: { metadata?: any }) => sumber.indexOf(d.metadata?.Kategori);
   try {
     const { data } = await sb().from('documents').select('id, content, metadata')
-      .contains('metadata', { Model: model })
+      .contains('metadata', bulletin ? { Model: model, Kategori: 'TECHNICAL NEWS' } : { Model: model })
       .ilike('content', `%${escapeLike(pn)}%`)
       .limit(40);
     const cocok = ((data ?? []) as Array<{ content: string; metadata?: any }>)
@@ -62,7 +65,7 @@ export async function exactPartRows(pn: string, model: string): Promise<HybridRe
       const k = d.metadata?.Kategori as string;
       const n = perSumber.get(k) ?? 0;
       perSumber.set(k, n + 1);
-      return n < 2;
+      return n < (bulletin ? 6 : 2);
     }).slice(0, 6);
     registerEvidence(pilih);
     if (pilih.length) console.info('[parts] PN %s ditemukan di: %s', pn, [...new Set(pilih.map(d => d.metadata?.Kategori))].join(', '));
@@ -151,7 +154,7 @@ export async function searchPartsCatalog(
       content: exact.map(d => d.content).join('\n\n---\n\n'),
       hasResults: true,
       confidence: 'high',
-      evidence: exact.map(d => evidenceDocument(d, d.metadata?.Kategori === 'OH PACKAGE' ? 'oh_package' : 'literal_pn')),
+      evidence: exact.map(d => evidenceDocument(d, isPartBulletin(partNum) ? 'serial_bulletin' : d.metadata?.Kategori === 'OH PACKAGE' ? 'oh_package' : 'literal_pn')),
     };
   }
 
