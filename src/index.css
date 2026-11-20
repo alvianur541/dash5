@@ -196,6 +196,9 @@ img {
 }
 .markdown-body li::marker { color: var(--text-muted); }
 .markdown-body ol > li::marker { color: var(--accent-main); font-weight: 650; font-variant-numeric: tabular-nums; }
+.markdown-body ol > li + li { margin-top: 0.55em; }
+.markdown-body ol > li > :is(ul, ol) { margin-block: 0.25em 0; }
+.markdown-body li li { margin-bottom: 0.16em; }
 
 .markdown-body code {
   font-family: var(--font-mono);
@@ -549,7 +552,7 @@ img {
 .action-btn:active { transform: scale(0.88); background: rgba(255,255,255,0.10); color: var(--text-primary); }
 .action-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 @media (hover: hover) {
-  .ai-msg-wrap:hover .ai-actions { opacity: 1; }
+  .ai-msg-wrap:is(:hover, :focus-within) .ai-actions { opacity: 1; }
 }
 
 .markdown-body.answer-status { color: var(--text-secondary); }

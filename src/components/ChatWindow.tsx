@@ -314,7 +314,7 @@ const MessageItem = memo(function MessageItem({
               <TableSaveCtx.Provider value={onSaveTable ? saveTable : undefined}>
                 {segments.map((seg, i) => seg.kind === 'md'
                   ? <div key={i} className="markdown-body"><Markdown components={MD_COMPONENTS}>{seg.text}</Markdown></div>
-                  : <FigureStrip key={i} figures={seg.figures} onOpen={openFig} />)}
+                  : <Suspense key={i} fallback={null}><FigureStrip figures={seg.figures} onOpen={openFig} /></Suspense>)}
               </TableSaveCtx.Provider>
             </Suspense>
           ) : (
@@ -336,7 +336,7 @@ const MessageItem = memo(function MessageItem({
             </button>
           )}
 
-          <div className="ai-actions">
+          {!isStreaming && <div className="ai-actions">
             <button className="action-btn" title="Respons bagus" aria-label="Respons bagus" aria-pressed={feedback === 'up'}
               onClick={() => onFeedback(message.id, 'up')}>
               <ThumbsUp size={14}
@@ -347,7 +347,7 @@ const MessageItem = memo(function MessageItem({
               <ThumbsDown size={14}
                 style={feedback === 'down' ? { fill: 'currentColor', color: 'var(--status-danger)' } : {}} />
             </button>
-            {onTogglePocket && !isStreaming && (
+            {onTogglePocket && (
               <button className="action-btn" title={inPocket ? 'Hapus dari Bookmark' : 'Simpan ke Bookmark (bisa dibaca offline)'}
                 aria-label={inPocket ? 'Hapus dari Bookmark' : 'Simpan ke Bookmark'} aria-pressed={inPocket}
                 onClick={() => onTogglePocket(message.id)}>
@@ -356,7 +356,7 @@ const MessageItem = memo(function MessageItem({
                   : <Bookmark size={14} />}
               </button>
             )}
-          </div>
+          </div>}
         </div>
       </div>
     </m.div>

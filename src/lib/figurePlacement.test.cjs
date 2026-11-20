@@ -45,6 +45,14 @@ test('blok kode tidak dipotong walau berisi baris kosong', () => {
   assert.ok(seg.filter(s => s.kind === 'md').every(s => (s.text.match(/```/g) ?? []).length % 2 === 0));
 });
 
+test('gambar langkah tetap sesudah kondisi dan hasil yang menjorok ke langkah itu', () => {
+  const md = '1. **Periksa swing motor**\n\n   - Kondisi dari manual.\n\n   - Hasil dari manual.\n\n2. Lanjutkan pemeriksaan.';
+  const segments = placeFigures(md, [fig('Swing Motor')]);
+  assert.equal(segments[1].kind, 'fig');
+  assert.match(segments[0].text, /Hasil dari manual\.$/);
+  assert.match(segments[2].text, /^2\./);
+});
+
 test('gambar kembar (utama + tambahan) hanya tampil sekali; token judul bersih', () => {
   const a = fig('Swing Motor (Swing Device)');
   assert.equal(uniqueFigures([a], [a, fig('X')]).length, 2);

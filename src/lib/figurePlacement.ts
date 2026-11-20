@@ -61,6 +61,7 @@ export function placeFigures(md: string, figures: ManualFigureRef[]): FigureSegm
     });
     if (best < 0 || nilai < 1.5) { akhir.push(f); continue; }
     if (/^#{1,6}\s/.test(bs[best]) && !bs[best].includes('\n') && best + 1 < bs.length) best += 1;
+    while (best + 1 < bs.length && /^(?: {2,}|\t)\S/.test(bs[best + 1])) best++;
     if (best === bs.length - 1) { akhir.push(f); continue; }
     slot.set(best, [...(slot.get(best) ?? []), f]);
   }

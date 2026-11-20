@@ -9,6 +9,17 @@ const TABLE_ROW_RE = /^\s*\|/;
 export function tidyStreamingTail(text: string): string {
   const lines = text.split('\n');
   let tail = lines.pop() ?? '';
+  if (text.includes('```') || text.includes('~~~')) {
+    let fence = '';
+    for (const line of lines) {
+      const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (!match) continue;
+      if (!fence) fence = match[1];
+      else if (match[1].startsWith(fence) && !match[2].trim()) fence = '';
+    }
+    if (fence || /^ {0,3}(?:`{3,}|~{3,})/.test(tail)) return text;
+  }
+  if (/^\s*(?:#{1,6}|[-+*]|\d{1,9}[.)])(?:\s+\*{0,2})?$/.test(tail)) tail = '';
   if (TABLE_ROW_RE.test(tail)) tail = '';
   if (!tail) {
     let run = 0;
