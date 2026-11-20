@@ -1,4 +1,4 @@
-const { GEMINI_API_KEY, GOOGLE_RANK_MODEL, LOCATION, PROJECT_ID, UPSTREAM_429_BACKOFF_MS, UPSTREAM_429_RETRIES, VERTEX_API_KEY } = require('./config');
+const { GOOGLE_RANK_MODEL, LOCATION, PROJECT_ID, UPSTREAM_429_BACKOFF_MS, UPSTREAM_429_RETRIES, VERTEX_API_KEY } = require('./config');
 
 const { GoogleAuth } = require('google-auth-library');
 
@@ -144,45 +144,7 @@ async function vertexFetch(model, body, { stream, signal, label }) {
   return upstream;
 }
 
-async function geminiEmbed(query, taskType = 'RETRIEVAL_QUERY') {
-  const tEmb = Date.now();
-  const upstream = await fetchAntiMacet(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
-      body: JSON.stringify({
-        model: 'models/gemini-embedding-001',
-        content: { parts: [{ text: query }] },
-        taskType,
-        outputDimensionality: 3072,
-      }),
-    }, undefined, '/v1/embed-gemini');
-  const msEmb = Date.now() - tEmb;
-  if (msEmb > 3000) console.warn('[upstream] LAMBAT /v1/embed-gemini fetch=%dms', msEmb);
-  const data = await upstream.json();
-  if (!upstream.ok) {
-    const e = new Error('Gemini embed gagal');
-    e.status = upstream.status; e.data = data;
-    throw e;
-  }
-  const values = data?.embedding?.values;
-  if (!Array.isArray(values) || values.length !== 3072) throw new Error('Gemini embed: values invalid');
-  return values;
-}
-
 async function embedQuery(query, taskType = 'RETRIEVAL_QUERY') {
-  if (GEMINI_API_KEY) {
-    try {
-      return await geminiEmbed(query, taskType);
-    } catch (err) {
-      console.warn('[embed] AI Studio gagal (%s) — fallback Vertex', err?.status ?? err?.message);
-    }
-  }
-  return vertexEmbed(query, taskType);
-}
-
-async function vertexEmbed(query, taskType = 'RETRIEVAL_QUERY') {
   if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
   const url =
     `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}` +
@@ -206,8 +168,9 @@ async function vertexEmbed(query, taskType = 'RETRIEVAL_QUERY') {
     e.status = upstream.status; e.data = data;
     throw e;
   }
-  return (data && data.predictions && data.predictions[0] &&
-          data.predictions[0].embeddings && data.predictions[0].embeddings.values) || [];
+  const values = data?.predictions?.[0]?.embeddings?.values;
+  if (!Array.isArray(values) || values.length !== 3072) throw new Error('Embedding: values invalid');
+  return values;
 }
 
 const GOOGLE_RANK_TIMEOUT_MS = 4_000;

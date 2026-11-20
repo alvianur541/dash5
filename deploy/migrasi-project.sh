@@ -97,12 +97,7 @@ deploy() {
   trap 'rm -f "$F" "$G" "$F.flags"' EXIT
   gcloud run services describe "$SVC" --region "$REGION" --project "$LAMA" --format=json > "$G"
 
-  echo "  GEMINI_API_KEY (embedding utama) sebaiknya dibuat BARU di AI Studio untuk project $BARU."
-  echo "  Tempel kunci baru lalu Enter (tidak tampil di layar). Kosongkan untuk tetap memakai kunci lama."
-  local KUNCI=""; read -rs KUNCI; echo
-  [ -n "$KUNCI" ] && echo "  kunci baru diterima (${#KUNCI} huruf)" || echo "  memakai kunci lama — kunci itu ikut mati kalau project lama dihapus"
-
-  KUNCI="$KUNCI" BARU="$BARU" python3 - "$G" "$F" <<'PY'
+  BARU="$BARU" python3 - "$G" "$F" <<'PY'
 import json, os, sys
 svc = json.load(open(sys.argv[1]))
 tpl = svc["spec"]["template"]
@@ -110,11 +105,7 @@ c = tpl["spec"]["containers"][0]
 env = {e["name"]: e.get("value", "") for e in c.get("env", []) if "value" in e}
 lewat = [e["name"] for e in c.get("env", []) if "value" not in e]
 env["GOOGLE_CLOUD_PROJECT"] = os.environ["BARU"]
-if os.environ.get("KUNCI"):
-    env["GEMINI_API_KEY"] = os.environ["KUNCI"]
-dibuang = []
-if "VERTEX_API_KEY" in env:
-    env.pop("VERTEX_API_KEY"); dibuang.append("VERTEX_API_KEY (terikat project lama; backend memakai service account)")
+dibuang = [k for k in ("VERTEX_API_KEY", "GEMINI_API_KEY", "COHERE_API_KEY") if env.pop(k, None) is not None]
 with open(sys.argv[2], "w") as f:
     for k, v in sorted(env.items()):
         f.write(f"{k}: {json.dumps(v)}\n")
