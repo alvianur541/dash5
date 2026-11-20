@@ -553,26 +553,19 @@ img {
 }
 
 .markdown-body.answer-status { color: var(--text-secondary); }
+@supports (background-clip: text) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .activity-label {
+      background-image: linear-gradient(104deg, var(--text-secondary) 35%, var(--text-primary) 50%, var(--text-secondary) 65%);
+      background-size: 240% 100%; background-clip: text; color: transparent;
+    }
+  }
+}
 .activity-mark {
-  display: inline-grid; place-items: center; width: 1em; height: 1em;
-  margin-inline-start: 0.42em; vertical-align: -0.12em;
-  color: var(--accent-main);
+  display: inline-block; width: 1.7em; height: 1.34em;
+  margin-inline-start: 0.36em; vertical-align: -0.27em; color: var(--accent-main);
 }
-.activity-mark svg { display: block; width: 100%; height: 100%; stroke-width: 1.6; }
-.activity-read i {
-  width: 3px; height: 3px; border-radius: 50%; background: currentColor;
-  box-shadow: -4px 0 currentColor, 4px 0 currentColor;
-  animation: activity-ellipsis 1.9s ease-in-out infinite;
-}
-.activity-lookup svg path:last-child { transform-origin: center; animation: activity-page 2.1s ease-in-out infinite; }
-.activity-scan svg path:last-child { animation: activity-scan 1.6s ease-in-out infinite alternate; }
-.activity-write i {
-  width: 1.5px; height: 0.85em; background: currentColor; justify-self: start;
-  animation: activity-caret 1.3s ease-in-out infinite;
-}
-@keyframes activity-ellipsis { 50% { box-shadow: -3px 0 currentColor, 3px 0 currentColor; opacity: 0.55; } }
-@keyframes activity-page { 40%, 60% { transform: scaleX(0.65); } }
-@keyframes activity-scan { from { transform: translateY(-3px); } to { transform: translateY(3px); } }
+.activity-mark svg { display: block; width: 100%; height: 100%; }
 @keyframes activity-caret { 50% { opacity: 0.18; } }
 
 .answer-stream { --cursor-animation: activity-caret 1.3s ease-in-out infinite; }
@@ -791,8 +784,7 @@ img {
 
 @media (prefers-reduced-motion: reduce) {
   .answer-stream { --cursor-animation: none; }
-  .status-pulse,
-  .activity-mark * {
+  .status-pulse {
     animation: none !important;
   }
   * {
