@@ -69,7 +69,7 @@ for guess in ("gemini-3.8-flash", "gemini-3.8-flash-preview"):
     cands.append(guess)
 cands = list(dict.fromkeys(c for c in cands if c))[:6]
 
-print("\n[2] Ketersediaan (generateContent @ global, thinking low) ...")
+print(f"\n[2] Ketersediaan (generateContent @ global; gemini-4 @ {G4}, thinking low) ...")
 avail = []
 for m in cands:
     body = {"contents": [{"role": "user", "parts": [{"text": "Balas satu kata: OK"}]}],
