@@ -70,7 +70,7 @@ function bobotMesin(p: FigurePurpose, t: string): number {
   switch (p) {
     case 'bongkar': return /disassembl|remov/i.test(t) ? 6 : 3;
     case 'rakit': return /reassembl|install/i.test(t) ? 6 : 3;
-    case 'lepas_pasang': return /remov|install/i.test(t) ? 5 : 3;
+    case 'lepas_pasang': return /troubleshooting/i.test(t) ? -4 : /remov|install|disassembl|reassembl/i.test(t) ? 6 : 0;
     case 'tes': return /measur|adjust|inspect|timing|clearance|test|compression/i.test(t) ? 5 : 1;
     case 'troubleshooting': return /troubleshooting/i.test(t) ? 6 : 1;
     case 'spesifikasi': return /standard|specification|torque|fixing nuts and bolts/i.test(t) ? 5 : 0;
@@ -111,6 +111,7 @@ interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
   if (unitLain(c.title, model)) return null;
+  if (it.purpose === 'cara_kerja' && !c.pn_hit && /\b(?:adjustment|inspection|test) procedure\b/i.test(c.title)) return null;
   if (it.purpose === 'cara_kerja' && /\bflow combiner\b/i.test(it.component) && /\bauxiliary flow combiner\b/i.test(c.title)
       && !/\baux(?:iliary)?\b/i.test(it.component) && !it.optional) return null;
   if (it.partNumbers.length && it.purpose === 'urai' && !c.pn_hit) return null;

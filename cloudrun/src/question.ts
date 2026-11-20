@@ -8,9 +8,10 @@ const kataIsi = (s: string): string[] => (s.toLowerCase().match(/[a-z0-9]{3,}/g)
 export interface ManualTopic {
   component: string;
   query: string;
-  purpose: 'cara_kerja' | 'tes' | 'foto_unit';
+  purpose: 'cara_kerja' | 'tes' | 'foto_unit' | 'lepas_pasang' | 'urai';
   kategori: string;
   heading?: string;
+  relatedHeading?: string;
 }
 
 export interface ResolvedQuestion {
@@ -19,6 +20,7 @@ export interface ResolvedQuestion {
   readonly model: string;
   readonly component: string | null;
   readonly functionComponent?: string;
+  readonly changedOperation: boolean;
   readonly manualTopic?: ManualTopic;
   readonly assembly?: ManualAssembly;
   readonly attribute: string | null;
@@ -40,12 +42,14 @@ export function lengkapiRiwayatFoto(history: Message[]): Message[] {
   });
 }
 
-const COMPONENT_RE = /make[- ]up\s*valve|travel device|swing device|swing motor|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
+const COMPONENT_RE = /make[- ]up\s*valve|travel motor|motor travel|travel device|unload(?:ing)? valve|swing device|swing motor|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
 function functionComponent(raw: string, component: string | null): string | undefined {
   if (!component) return;
-  const subject = /^(?:apa\s+)?(?:fungsi|cara\s+kerja)\s+(.+?)(?:\s+(?:di|pada)\s+(?:swing|travel|steering|control valve))?[?!.]*$/i.exec(raw.trim())?.[1].toLowerCase();
+  const subject = /^(?:(?:tolong|coba|jelask[a-z]*|jelasin)\s+)*(?:apa\s+)?(?:fungsi(?:nya)?|(?:cara|cr|prinsip)\s+(?:kerja|krja))\s+(.+?)(?:\s+(?:di|pada)\s+(?:swing|travel|steering|control valve))?(?:\s+(?:jelask[a-z]*\s+)?(?:dengan\s+)?(?:detail|rinci))?[?!.]*$/i.exec(raw.trim())?.[1].toLowerCase();
   if (subject !== component.toLowerCase()) return;
   const english: Record<string, string> = { mesin: 'engine', baterai: 'battery', accu: 'battery', aki: 'battery', silinder: 'cylinder', transmisi: 'transmission', kompresor: 'compressor', 'kit seal': 'seal kit' };
+  if (subject === 'motor travel') return 'travel motor';
+  if (subject === 'unloading valve') return 'unload valve';
   return english[subject] ?? subject;
 }
 
@@ -55,6 +59,10 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
     && !s.replace(/\b(?:gamb[ar]+\w*|gmbr\w*|gbr\w*|foto\w*|nga?k?|nggak|belum|blm|ada?|mana|mna|kirim\w*|tolong|dong|kok|yg|yang|tadi|nya|nih)\b/g, '').trim();
   const current = normalize(raw);
   const topic = visualOnly(current) ? [...context].reverse().map(normalize).find(t => !visualOnly(t)) ?? '' : current;
+  if (/^(?:cara\s+)?(?:mengganti|ganti|penggantian|lepas pasang)\s+(?:fip|fuel injection pump|pompa injeksi)(?:\s+(?:mesin|engine|6bg1t?))*$/.test(topic)) {
+    return { component: 'injection pump', query: 'fuel injection pump removal installation', purpose: 'lepas_pasang', kategori: 'ENGINE MANUAL',
+      heading: 'ENGINE DISASSEMBLY - EXTERNAL PARTS DISASSEMBLY STEPS', relatedHeading: 'ENGINE REASSEMBLY - FLYWHEEL HOUSING, FLYWHEEL & CRANKSHAFT PULLEY' };
+  }
   if (/^(?:cara\s+)?(?:setel|stel|seting|setting|adjust)\s+(?:celah\s+)?(?:klep|katup)(?:\s+(?:mesin|engine|6bg1))?$/.test(topic)) {
     return { component: 'valve clearance', query: 'valve clearance adjustment', purpose: 'tes', kategori: 'ENGINE MANUAL', heading: 'ENGINE REASSEMBLY - CYLINDER HEAD, ROCKER ARM & VALVE CLEARANCE' };
   }
@@ -79,10 +87,28 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
   return { component: valve, query: `${valve} operation`, purpose: 'cara_kerja', kategori: 'OPERATIONAL PRINCIPLE', heading };
 }
 
+export function drawingOnlyRequest(text: string): boolean {
+  const words = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/);
+  const picture = /^(?:g+ambar(?:nya|ny)?|gbr|gmbr|diagram)$/;
+  return words.some(w => picture.test(w)) && words.every(w => picture.test(w)
+    || /^(?:tolong|coba|kirim(?:kan)?|tampilkan|mana|mna|detail(?:nya|ny)?|desain|dong|donk|ya|itu|yang|tadi)$/.test(w));
+}
+
+function zx48ManualTopic(operation: string | undefined, raw: string, context: readonly string[]): ManualTopic | undefined {
+  if (operation === 'travel motor' || operation === 'unload valve') {
+    return { component: operation, query: operation + ' operation', purpose: 'cara_kerja', kategori: 'TECHNICAL MANUAL',
+      heading: operation === 'travel motor' ? 'TRAVEL DEVICE - Travel Motor' : 'CONTROL VALVE - Unload Valve' };
+  }
+  if (drawingOnlyRequest(raw) && /^(?:cara\s+)?(?:pembongkaran|bongkar)\s+(?:swing|swing device)[?.!]*$/i.test(context.at(-1)?.trim() ?? '')) {
+    return { component: 'swing device', query: 'swing device disassembly', purpose: 'urai', kategori: 'WORKSHOP MANUAL' };
+  }
+}
+
 const ATTRIBUTE_RE = /berat|weight|pressure|tekanan|resistance|resistansi|kapasitas|capacity|length|panjang|diameter|torque|torsi|harga|price|part number|\bpn\b/i;
 const KATA_TINDAKAN = new Set(['kirim', 'kirimkan', 'cari', 'carikan', 'cariin', 'part', 'parts', 'number', 'nomor', 'gambar', 'gambarny', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'skema', 'diagram', 'foto', 'fotonya', 'harga', 'minta', 'bantu', 'tunjuk', 'tampilkan', 'lihat', 'liat', 'posisi', 'posisinya', 'posisiny', 'letak', 'letaknya', 'dalaman', 'daleman', 'pengecekan', 'pngecekan', 'pengecekannya', 'pengecekanny', 'ngecek', 'periksa', 'pemeriksaan']);
 export function resolveQuestion(raw: string, history: Message[], model: string, acceptedOffer: string | null = null): ResolvedQuestion {
   const explicit = COMPONENT_RE.exec(raw)?.[0] ?? null;
+  const operation = functionComponent(raw, explicit);
   const keluhanBaru = SYMPTOM_RE.test(raw) && !isPartsQuery(raw);
   const allPrior = history.filter(m => m.role === 'user' && m.content?.trim()).slice(-3).map(m => m.content);
   const picked: string[] = [];
@@ -108,13 +134,15 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const currentAssemblies = manualAssemblies(raw);
   const priorAssemblies = manualAssemblies(prior.join(' '));
   const changedAssembly = currentAssemblies.length === 1 && priorAssemblies.length > 0 && !priorAssemblies.includes(currentAssemblies[0]);
-  const userContext = !newComponent && !changedAssembly && !topikBaru && (refers || short || acceptedOffer) ? prior : [];
+  const userContext = !operation && !newComponent && !changedAssembly && !topikBaru && (refers || short || acceptedOffer) ? prior : [];
   const text = [...userContext, acceptedOffer ? `Permintaan diterima: ${acceptedOffer}` : '', raw].filter(Boolean).join('\nLanjutan teknisi: ');
   const assemblies = currentAssemblies.length ? currentAssemblies : manualAssemblies([acceptedOffer, ...userContext].join(' '));
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);
-  return Object.freeze({ raw, text, model, component: explicit ?? COMPONENT_RE.exec(userContext.join(' '))?.[0] ?? null,
-    manualTopic: model === 'ZX200-5G' && !acceptedOffer ? zx200ManualTopic(raw, userContext) : undefined,
-    functionComponent: text === raw ? functionComponent(raw, explicit) : undefined,
+  return Object.freeze<ResolvedQuestion>({ raw, text, model, component: explicit ?? COMPONENT_RE.exec(userContext.join(' '))?.[0] ?? null,
+    manualTopic: model === 'ZX48U-5A' && !acceptedOffer ? zx48ManualTopic(operation, raw, userContext)
+      : model === 'ZX200-5G' && !acceptedOffer ? zx200ManualTopic(raw, userContext) : undefined,
+    functionComponent: text === raw ? operation : undefined,
+    changedOperation: !!operation && newComponent && prior.length > 0 && !acceptedOffer,
     ...(assemblies.length === 1 ? { assembly: assemblies[0] } : {}),
     attribute: ATTRIBUTE_RE.exec(raw)?.[0] ?? null, sourceHint: /(?:workshop|operator|engine|sales|technical)\s*(?:manual|news)|circuit diagram|brosur/i.exec(text)?.[0] ?? null,
     userContext: Object.freeze(userContext), measurements: Object.freeze(measurements), conditions: Object.freeze([raw]),

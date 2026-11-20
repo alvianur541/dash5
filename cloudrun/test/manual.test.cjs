@@ -55,7 +55,7 @@ module.exports = async function () {
       { id: 8362, content: 'Section: TRAVEL DEVICE - OVERLOAD RELIEF VALVE\nTravel make-up valve operation.' },
       { id: 8334, content: 'Section: SWING DEVICE - VALVE UNIT\nMake-up valve opens during swing stopping.' },
     ].map(r => ({ ...r, similarity: 0.8, metadata: { Model: 'ZX200-5G', Kategori: 'OPERATIONAL PRINCIPLE' } }));
-    const run = async (optimizedQuery, available = rows, question = 'Tolong jelaskan fungsi make up valve di swing') => {
+    const run = async (optimizedQuery, available = rows, question = 'Bagaimana make up valve melindungi swing saat berhenti?') => {
       let terms, prompt;
       const { d } = mockDeps([[]], {
         supabase: { ...emptySupabase(), rpc: async (fn, args) => {
@@ -75,6 +75,8 @@ module.exports = async function () {
     };
     const direct = await run('', rows, 'Fungsi make up valve di swing');
     t(!direct.classified && direct.terms[0].startsWith('swing ') && direct.prompt.includes('SWING DEVICE - VALVE UNIT'), 'pertanyaan fungsi satu komponen langsung mencari manual sesuai rakitan');
+    const polite = await run('', rows, 'Tolong jelaskan fungsi make up valve di swing');
+    t(!polite.classified && polite.prompt.includes('SWING DEVICE - VALVE UNIT'), 'pembuka sopan tetap memilih bukti untuk rakitan swing');
     const directAlt = await run('', rows, 'cara krja swing make up valve');
     t(directAlt.terms[0].startsWith('swing ') && !directAlt.classified && directAlt.prompt.includes('SWING DEVICE - VALVE UNIT'), 'singkatan dan urutan rakitan tetap mencari bukti swing');
     const missing = await run('make up valve function');

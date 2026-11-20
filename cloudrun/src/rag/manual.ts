@@ -20,18 +20,22 @@ export function getTroubleshootingKategori(model: string): string {
 
 export async function findManualTopic(topic: ManualTopic, model: string): Promise<RAGResult | null> {
   if (!topic.heading || !sb()) return null;
-  const prefix = `Section: ${topic.heading}`;
   try {
-    const { data, error } = await sb().from('documents').select('id, content, metadata')
-      .contains('metadata', { Model: model, Kategori: topic.kategori })
-      .ilike('content', `${prefix}%`).limit(4);
-    if (error) return null;
-    const rows = (data ?? []).filter((d: SearchResult) => d.metadata?.Model === model && d.metadata?.Kategori === topic.kategori
-      && d.content.toLowerCase().startsWith(prefix.toLowerCase())
-      && (topic.component !== 'make-up valve' || /make[- ]up valve/i.test(d.content)));
+    const headings = topic.relatedHeading ? [topic.heading, topic.relatedHeading] : [topic.heading];
+    const groups = await Promise.all(headings.map(async heading => {
+      const prefix = `Section: ${heading}`;
+      const { data, error } = await sb().from('documents').select('id, content, metadata')
+        .contains('metadata', { Model: model, Kategori: topic.kategori })
+        .ilike('content', `${prefix}%`).limit(4);
+      if (error) return [];
+      return (data ?? []).filter((d: SearchResult) => d.metadata?.Model === model && d.metadata?.Kategori === topic.kategori
+        && d.content.toLowerCase().startsWith(prefix.toLowerCase())
+        && (topic.component !== 'make-up valve' || /make[- ]up valve/i.test(d.content)));
+    }));
+    const rows: SearchResult[] = groups.flat();
     if (!rows.length) return null;
     registerEvidence(rows);
-    return { hasResults: true, content: rows.map((d: SearchResult) => d.content).join('\n\n---\n\n'), confidence: 'high',
+    return { hasResults: true, content: rows.map((d: SearchResult) => d.content).join('\n\n---\n\n'), confidence: groups.every(g => g.length) ? 'high' : 'medium',
       evidence: rows.map((d: SearchResult) => evidenceDocument(d)) };
   } catch {
     return null;

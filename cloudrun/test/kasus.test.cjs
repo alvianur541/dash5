@@ -24,6 +24,7 @@ module.exports = async function () {
   t(blokKasus([], 'unit ngga bisa swing') === '', 'pertanyaan pertama → tanpa catatan');
   t(adalahLaporan('Fuse 17 ketika kontak di off kan ada 003.7V') && adalahLaporan('Relief normal') && adalahLaporan('Sensor sudah ditukar dan tetap pompa 2 eror'), 'laporan hasil ukur/cek dikenali');
   t(!adalahLaporan('berapa tekanan relief standar?') && !adalahLaporan('fungsi solenoid sg'), 'pertanyaan bukan laporan');
+  t(!adalahLaporan('klo itu rusak gejalanya diunit gmna') && adalahLaporan('unload valve rusak'), 'gejala hipotetis dibedakan dari laporan kerusakan');
 
   const banyak = H(...Array.from({ length: 30 }, (_, i) => (i % 2 ? 'Oke.' : `Hasil ukur titik ${i} terbaca ${i + 1} volt`)));
   t(catatKasus(banyak, 'lanjut').fakta.length === 8, 'paling banyak 8 fakta terbaru');
@@ -43,5 +44,7 @@ module.exports = async function () {
   d.stream = (body, model, cb, opts) => { kirim = body.contents.at(-1).parts[0].text; return stream(body, model, cb, opts); };
   await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Alvianur', swing, 'Swing pilot pressure terbaca 0.2mpa saat netral', () => {}));
   t(kirim.includes('[CATATAN KASUS') && kirim.includes('Oli drain normal') && kirim.indexOf('[CATATAN KASUS') < kirim.indexOf('[DATA MANUAL TERSEDIA]'), 'catatan kasus ikut ke model, sebelum data manual');
+  await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', swing, 'klo itu rusak gejalanya diunit gmna', () => {}));
+  t(kirim.includes('kemungkinan gejala') && !kirim.includes('[CATATAN KASUS') && !kirim.includes('Ini laporan hasil cek'), 'pertanyaan gejala tidak mengaktifkan instruksi untuk menafsirkan hasil ukur');
   return done();
 };

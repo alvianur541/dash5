@@ -10,7 +10,7 @@ function caSupabase(rows, calls = []) {
     ilike() { return q; },
     or(v) { calls.push(['or', v]); return q; },
     limit() { return q; },
-    then(resolve) { return Promise.resolve({ data: rows.map((content, id) => ({ id: id + 1, content })), error: null }).then(resolve); },
+    then(resolve) { return Promise.resolve({ data: rows.map((row, id) => typeof row === 'string' ? { id: id + 1, content: row } : row), error: null }).then(resolve); },
   };
   return { from: () => q, rpc: () => Promise.resolve({ data: [], error: null }) };
 }
@@ -29,6 +29,37 @@ module.exports = async function () {
 
   const hargaKeluhan = resolveQuestion('harga pompa yang bocor', H('cek harga bucket'), 'ZX200-5G');
   t(isPartsQuery(hargaKeluhan.text), 'pesan yang sendirinya minta harga tetap jalur parts');
+
+  for (const [before, request, section] of [
+    ['Cek harga bucket', 'Jelaskn cr kerja travel motor', 'TRAVEL DEVICE - Travel Motor'],
+    ['detail panjang boomnya dan beratnya berapa', 'fungsi unload valve jelaskan dengan detail', 'CONTROL VALVE - Unload Valve'],
+  ]) {
+    const turns = H(before);
+    const metadata = { Model: 'ZX48U-5A', Kategori: 'TECHNICAL MANUAL' };
+    const { d } = mockDeps([[{ text: 'Penjelasan.', usageMetadata: USAGE, finishReason: 'STOP' }]], {
+      supabase: caSupabase([{ id: 1, content: 'Section: ' + section, metadata }]),
+    });
+    const stream = d.stream;
+    let contents = [];
+    d.stream = (body, ...args) => { contents = body.contents; return stream(body, ...args); };
+    const tools = [];
+    await runWithDeps(d, () => generateResponseStream(metadata.Model, 'Teknisi', turns, request, () => {},
+      ev => { if (ev.type === 'tool_call') tools.push(ev.tool); }));
+    t(tools.includes('search_technical_manual') && !tools.includes('search_parts_catalog')
+      && contents.length === 1 && contents[0].parts[0].text.includes(section) && !JSON.stringify(contents).includes(before),
+      `${request} mengambil bagian manual unit aktif dan memulai topik baru`);
+  }
+
+  {
+    const metadata = { Model: 'ZX200-5G', Kategori: 'ENGINE MANUAL' };
+    const titles = ['ENGINE DISASSEMBLY - EXTERNAL PARTS DISASSEMBLY STEPS', 'ENGINE REASSEMBLY - FLYWHEEL HOUSING, FLYWHEEL & CRANKSHAFT PULLEY'];
+    const rows = titles.map((section, id) => ({ id, metadata, content: 'Section: ' + section + '\nInjection pump with gear.' }));
+    const { d } = mockDeps([[]], { supabase: caSupabase(rows) });
+    let prompt = '';
+    d.stream = async (body, model, cb) => { prompt = body.contents.at(-1).parts[0].text; cb({ text: 'Pompa injeksi.', finishReason: 'STOP' }); };
+    await runWithDeps(d, () => generateResponseStream(metadata.Model, 'Teknisi', [], 'cara mengganti fip', () => {}));
+    t(titles.every(title => prompt.includes(title)) && d.meta.confidence === 'high', 'penggantian FIP menarik kedua bagian engine manual untuk pelepasan dan pemasangan');
+  }
 
   {
     const intentPrompts = [];

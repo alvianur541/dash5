@@ -3,11 +3,11 @@ import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, type PromptNeed } fro
 import { UnitModel, Message, InlineImage } from './types';
 import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
 import { deps } from './deps';
-import { resolveQuestion, lengkapiRiwayatFoto } from './question';
+import { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest } from './question';
 import { auditMeasurements } from './grounding';
 import { evidenceBlocks } from './evidence';
 import { stage } from './telemetry';
-import { blokKasus, adalahLaporan } from './kasus';
+import { blokKasus, adalahLaporan, tanyaGejala } from './kasus';
 import { hargaPromo, promoAktif, tanpaHargaDb } from './promo';
 import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, namaModel, resetUsage, toInlineData } from './vertex';
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
@@ -160,8 +160,6 @@ export async function generateResponseStream(
 
   const trimmed = sanitize(userInput);
 
-  const contents = historyToContents(history, 20);
-
   emit({ type: 'thinking', message: 'Menganalisa query…' });
 
   const offer = resolveAffirmative(trimmed, history);
@@ -170,6 +168,9 @@ export async function generateResponseStream(
   const q = resolved.text;
 
   const lang = sessionLang(q, history, deps().langHint);
+  const tag = userTag(userName, history);
+  if (resolved.changedOperation) history = [];
+  const contents = historyToContents(history, 20);
 
   const foreignModel = detectForeignModel(q, model);
   if (foreignModel) {
@@ -182,14 +183,17 @@ export async function generateResponseStream(
   const { isFaultCode, faultQuery } = detectFaultCodeInQuery(q);
   if (!casualExact && !isFaultCode && !extractPartNumber(q)) hangatkanDb(model);
   const figCfg = deps().figures;
+  const drawingOnly = drawingOnlyRequest(trimmed);
   const figPromise = figCfg?.enabled && !casualExact ? stage('figures', async () => {
     const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
+    const boomLength = model === 'ZX48U-5A' && /\b(?:panjang\s+boom(?:nya|ny)?|boom(?:nya|ny)?\s+(?:length|panjang))\b/i.test(trimmed)
+      && !/\b(?:cylinder|silinder|pin|hose|selang|wiring|pn|part number)\b/i.test(trimmed);
     const topic = resolved.manualTopic;
     const dibaca: FigureIntent | null = topic
-      ? { show: wantsFigure(trimmed) ? 'explicit' : 'helpful', purpose: topic.purpose, component: topic.component,
+      ? { show: wantsFigure(trimmed) || drawingOnly ? 'explicit' : 'helpful', purpose: topic.purpose, component: topic.component,
           system: topic.purpose === 'cara_kerja' ? 'hidrolik' : '', partNumbers: [], optional: false, fullSheet: false }
-      : pinSpec
-      ? { show: wantsFigure(trimmed) ? 'explicit' : 'helpful', purpose: 'spesifikasi', component: 'pin and bushing',
+      : pinSpec || boomLength
+      ? { show: wantsFigure(trimmed) ? 'explicit' : 'helpful', purpose: 'spesifikasi', component: pinSpec ? 'pin and bushing' : 'working range',
           system: '', partNumbers: [], optional: false, fullSheet: false }
       : resolved.functionComponent
         ? { show: 'helpful', purpose: 'cara_kerja', component: resolved.functionComponent,
@@ -198,7 +202,11 @@ export async function generateResponseStream(
     if (!dibaca) return null;
     const judulGenerik = /^(?:daftar\s+(?:parts?|suku cadang)|data\s+parts?|parts?\s+catalog|katalog(?:\s+parts?)?|manual)(?:\s+khusus)?$/i;
     const topik = resolved.userContext.at(-1);
-    const pulih = dibaca.show === 'explicit' && !dibaca.fullSheet && !dibaca.partNumbers.length
+    const componentDrawing = drawingOnly && dibaca.purpose === 'foto_unit' && !dibaca.fullSheet
+      && !dibaca.partNumbers.length && !/\b(?:foto\w*|photo\w*)\b/i.test(q);
+    const pulih: FigureIntent = componentDrawing && resolved.component
+      ? { ...dibaca, show: 'explicit', purpose: isPartsQuery(q) ? 'urai' : 'cara_kerja', component: resolved.component }
+      : dibaca.show === 'explicit' && !dibaca.fullSheet && !dibaca.partNumbers.length
       && wantsFigure(trimmed) && topik && resolved.component && judulGenerik.test(dibaca.component)
       ? { ...dibaca, component: resolved.component } : dibaca;
     const cocok = pulih !== dibaca && /\b(?:jangkauan|working range|digging depth|digging reach)\b/i.test(topik ?? '')
@@ -253,8 +261,12 @@ export async function generateResponseStream(
   const thinkingLevel: ThinkingLevel = answersDiagnosis ? DIAGNOSIS_THINKING : 'low';
   const thinkHeadroom    = answersDiagnosis ? 4096 : 0;
   const maxOutputTokens  = (ragContent ? (WANTS_LIST_RE.test(trimmed) ? 8192 : 4096) : gsTechnical ? 2048 : 1536) + thinkHeadroom;
-  const laporanLanjutan = !!ragContent && dataLabel === RAG_LABEL.manual && adalahLaporan(trimmed) && history.some(m => m.role === 'assistant');
-  const followUpNote = laporanLanjutan
+  const laporan = adalahLaporan(trimmed);
+  const laporanLanjutan = !!ragContent && dataLabel === RAG_LABEL.manual && laporan && history.some(m => m.role === 'assistant');
+  const hypothetical = tanyaGejala(trimmed) && !laporan;
+  const followUpNote = hypothetical
+    ? '\n[Teknisi menanyakan kemungkinan gejala. Jelaskan gejala yang didukung sumber dan tandai jika buktinya terbatas. Jangan menyimpulkan ada hasil pengukuran atau menggugurkan penyebab. Berikan prosedur tes hanya jika diminta.]'
+    : laporanLanjutan
     ? '\n[Ini laporan hasil cek/ukur dari teknisi untuk kasus yang sedang berjalan. JANGAN menjawab dalam paragraf panjang. Pakai bentuk ini, tanpa heading: satu kalimat pembuka pendek; lalu butir **Arti hasil:** berisi penyebab yang gugur dan yang menguat, masing-masing satu butir; lalu **Langkah berikutnya — nama pemeriksaannya** sebagai daftar BERNOMOR, satu aksi per nomor, rinci dan berurutan: persiapan dan keselamatan, posisi unit/switch/engine, apa yang dilepas atau dipasang, titik ukur, cara mengukur, lamanya, dengan nilai standar dari data di langkah yang memakainya; lalu **Hasil & artinya:** satu butir per kemungkinan hasil (kalau A → penyebab dan tindakannya, kalau B → lanjut ke mana). Cukup SATU pemeriksaan berikutnya. Jangan mengulang langkah atau penjelasan yang sudah diberikan.]'
     : isFollowUp && ragContent
     ? '\n[Ini pertanyaan lanjutan pendek. Jawab intinya dalam ≤ 8 kalimat atau 1 tabel kecil; boleh diawali satu kalimat pengantar singkat yang natural. Tanpa salam pembuka, tanpa mengulang penjelasan/karakteristik yang sudah ada di jawaban sebelumnya, tanpa heading kalau isinya cuma satu topik.]'
@@ -267,7 +279,7 @@ export async function generateResponseStream(
       : '';
   if (rerankDegraded) console.warn('[rerank] gagal — jawaban ditandai degraded ke teknisi');
   const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]` : trimmed;
-  const kasus = dataLabel === RAG_LABEL.manual && (diagnostic || adalahLaporan(trimmed)) ? blokKasus(history, trimmed) : '';
+  const kasus = !hypothetical && dataLabel === RAG_LABEL.manual && (diagnostic || laporan) ? blokKasus(history, trimmed) : '';
   const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit');
   const katalog = figCfg?.enabled && ragContent ? potonganKatalog(ragContent) : [];
   const petaPromise = katalog.length ? stage('figures', () => petaGambarKatalog(model, katalog)) : null;
@@ -309,12 +321,13 @@ export async function generateResponseStream(
   const userText         = ragContent
     ? `${shownQuery || 'Halo'}${followUpNote}${caveat}${kasus}\n\n[${dataLabel}]\n${ragContent}${webHibrida ? `\n\n${HYBRID_DIRECTIVE(model, lemah)}` : ''}`
     : gsTechnical
-      ? `${shownQuery}\n\n${EXTERNAL_DIRECTIVE(model)}`
-      : (shownQuery || 'Halo');
+      ? `${shownQuery}${followUpNote}\n\n${EXTERNAL_DIRECTIVE(model)}`
+      : `${shownQuery || 'Halo'}${followUpNote}`;
 
   const bahasa = langDirective(lang);
-  const userTextFig = figNote ? `${userText}${figNote}` : userText;
-  contents.push({ role: 'user', parts: [{ text: `${userTag(userName, history)}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
+  const drawingNote = drawingOnly && figCfg?.enabled ? '\n[Teknisi hanya meminta gambar. Cukup identifikasi subjek dalam satu atau dua kalimat. Jangan menyalin daftar komponen atau prosedur.]' : '';
+  const userTextFig = `${userText}${figNote}${drawingNote}`;
+  contents.push({ role: 'user', parts: [{ text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
   const jawaban = await lengkapiHargaAman(rapikanFormat(scrubLeaks(await callProxyStream({
     contents,

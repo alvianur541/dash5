@@ -182,7 +182,7 @@ module.exports = async function () {
     if (/OFFICIAL MANUAL FIGURE/.test(sys)) { if (gambar instanceof Error) throw gambar; return jawabLLM(gambar); }
     return jawabLLM('{"shouldSearch":true,"searchType":"technical","optimizedQuery":"fuse box"}');
   };
-  const jalankan = async (teks, gambar, figures = { enabled: true, auto: true }, rpcOverride, history = [], answer = 'Fuse box ada di belakang kursi operator.') => {
+  const jalankan = async (teks, gambar, figures = { enabled: true, auto: true }, rpcOverride, history = [], answer = 'Fuse box ada di belakang kursi operator.', unit = 'ZX200-5G') => {
     let sent = '', first = 0;
     const { d } = mockDeps([[{ text: answer, usageMetadata: USAGE, finishReason: 'STOP' }]], {
       supabase: rpcOverride ? { ...supabase, rpc: rpcOverride } : supabase, embed: async () => [0.1],
@@ -191,11 +191,34 @@ module.exports = async function () {
     const orig = d.stream;
     d.stream = async (body, model, onChunk, opts) => { sent = JSON.stringify(body.contents.at(-1)); return orig(body, model, onChunk, opts); };
     const t0 = Date.now();
-    await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', history, teks, () => { first ||= Date.now(); }));
+    await runWithDeps(d, () => generateResponseStream(unit, 'Teknisi', history, teks, () => { first ||= Date.now(); }));
     return { d, sent, ms: Date.now() - t0, first: first - t0 };
   };
   const FUSE = '{"show":"explicit","purpose":"letak","component":"fuse box","system":"listrik","partNumbers":[],"optional":false}';
   const figCalls = () => rpcCalls.filter(c => c.fn === 'match_manual_figures');
+  const swingHistory = [{ role: 'user', content: 'berapa berat swing motor' }, { role: 'assistant', content: 'Berat swing motor tercantum pada manual.' }];
+  for (const request of ['kirim desain gambarnya', 'mana gambarnya']) {
+    const r = await jalankan(request, JSON.stringify(I('explicit', 'foto_unit', '')), undefined, undefined, swingHistory, 'Diagram swing motor.');
+    t(r.d.meta.figures?.[0]?.title === 'Swing Motor (Swing Device)' && r.sent.includes('hanya meminta gambar'),
+      `${request} mengikuti komponen yang dibahas dan menghasilkan instruksi jawaban pendek`);
+    swingHistory.push({ role: 'user', content: request }, { role: 'assistant', content: 'Diagram swing motor.' });
+  }
+  const ranges = 'Halaman brosur: SPECIFICATIONS — Working Ranges';
+  const boomFigures = [ranges, 'Foto sampul ZX48U-5A', 'Control Valve Layout'].map((title, i) => ({
+    ...ROWS[0], id: String(i), title, storage_path: 'zx48/' + i, kind: i === 1 ? 'photo' : 'diagram',
+    kategori: i === 2 ? 'TECHNICAL MANUAL' : 'BROCHURE', keywords: ['working range'], lex_rank: 0.1, cos_sim: 0.9,
+  }));
+  const boom = await jalankan('detail panjang boomnya dan beratnya berapa', JSON.stringify(I('explicit', 'foto_unit', '')),
+    undefined, (fn, args) => fn === 'match_manual_figures' ? { data: boomFigures, error: null } : supabase.rpc(fn, args),
+    [], 'Panjang boom 2,68 m (Brosur, Working Ranges). Berat boom belum ditemukan.', 'ZX48U-5A');
+  t(boom.d.meta.figures?.[0]?.title === ranges && !boom.d.meta.figureSuggestions?.length
+    && /^helpful:spesifikasi:1/.test(boom.d.meta.figureTrigger), 'panjang boom memilih halaman Working Ranges tanpa foto sampul atau control valve');
+  const swing48 = await jalankan('Kirim detail ggambarny donk', JSON.stringify(I('none', 'umum', '')), undefined,
+    (fn, args) => fn === 'match_manual_figures' ? { data: [{ ...boomFigures[0], title: 'SWING DEVICE — gambar urai (hal. 063)',
+      kategori: 'PARTS CATALOG', kind: 'exploded', keywords: ['swing device'] }], error: null } : supabase.rpc(fn, args),
+    [{ role: 'user', content: 'Pembongkaran swing' }, { role: 'assistant', content: 'Pelepasan swing device.' }], 'Gambar urai swing device.', 'ZX48U-5A');
+  t(swing48.d.meta.figures?.[0]?.title.startsWith('SWING DEVICE') && swing48.sent.includes('hanya meminta gambar'),
+    'permintaan gambar salah ketik sesudah pembongkaran langsung mendapat gambar urai swing');
   const beforeGreeting = rpcCalls.length;
   const greeting = await jalankan('halo', FUSE);
   t(!greeting.d.meta.stages.some(s => s.stage === 'figure_intent' || s.op === 'warm') && rpcCalls.length === beforeGreeting,

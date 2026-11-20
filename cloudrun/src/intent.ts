@@ -240,6 +240,7 @@ picture is wanted ("inner parts", "cross section", "potongan", "detail", "diagra
 Translate: pompa utama -> main pump,
 motor swing -> swing motor, EC motor / motor gas -> stepping motor, lampu depan/kerja -> work light, aki -> battery,
 kunci kontak -> key switch, sensor tekanan pompa -> pump delivery pressure sensor, N sensor -> engine speed sensor.
+Read a request for a component drawing in the context of the last technical question. "Kirim desain gambarnya" after a swing motor question asks for the motor cross-section. Reserve whole-machine photos for requests about the appearance of the unit.
 Keep the assembly if it distinguishes the part. "make up valve di swing" -> "swing make-up valve".
 Two components linked by a path ("dari X ke Y") -> "X + Y". Empty "" only for whole-machine photos or spec sheets.
 system: "hidrolik" for hydraulic parts/circuits, "listrik" for electrical, otherwise "".

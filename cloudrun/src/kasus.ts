@@ -8,6 +8,9 @@ const TANYA_RE = /\?|^\s*(?:berapa|brp|apa|apakah|kenapa|knp|mengapa|bagaimana|g
 const KELUHAN_RE = /\b(?:ngga?k?|nggak|gak|ga|tidak|tdk|tak)\s+(?:bisa|mau|jalan|nyala|hidup|kuat|fungsi|berfungsi)|\b(?:mati|mogok|macet|lambat|lemot|lemah|loyo|ngedrop|drop|bocor|rembes|overheat|panas|bunyi|kasar|getar|asap|error|alarm|warning|trouble|mistrack|drift|stuck|hunting)\b/i;
 
 const MAKS_FAKTA = 8;
+export const tanyaGejala = (text: string): boolean =>
+  /\b(?:gejala\w*|simtom\w*|symptoms?|tanda[- ]tanda|ciri[- ]ciri)\b/i.test(text)
+  && /\b(?:kalau|kalo|klo|jika|bila|seandainya|apabila|if)\b/i.test(text);
 const MAKS_HURUF = 170;
 
 const rapikan = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, MAKS_HURUF);
@@ -16,8 +19,8 @@ const potong = (teks: string): string[] =>
   teks.split(/(?<=[.!?;])\s+|\n+/).map(rapikan).filter(k => k.split(' ').length >= 2);
 
 const faktaDari = (kalimat: string): boolean =>
-  UKUR_RE.test(kalimat) || TINDAKAN_RE.test(kalimat) || KODE_RE.test(kalimat)
-  || (HASIL_RE.test(kalimat) && !TANYA_RE.test(kalimat) && !/\b(?:harga|hrg|promo|pn|part\s*number)\b/i.test(kalimat));
+  !tanyaGejala(kalimat) && (UKUR_RE.test(kalimat) || TINDAKAN_RE.test(kalimat) || KODE_RE.test(kalimat)
+  || (HASIL_RE.test(kalimat) && !TANYA_RE.test(kalimat) && !/\b(?:harga|hrg|promo|pn|part\s*number)\b/i.test(kalimat)));
 
 export const adalahLaporan = (teks: string): boolean => potong(teks).some(faktaDari);
 
