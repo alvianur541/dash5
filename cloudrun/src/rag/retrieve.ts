@@ -3,7 +3,7 @@ import { stage } from '../telemetry';
 import { evidenceFor, registerEvidence, type EvidenceDocument } from '../evidence';
 import { getEmbedding } from './embed';
 import { RERANK_RETURN_N, capRerankPayload, computeConfidence, mmrSelect, rerankDocs } from './rerank';
-import { NUMERIC_INTENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, manualAssemblies, singleManualAssembly, stripModelFromQuery } from './terms';
+import { NUMERIC_INTENT_RE, SHARED_SUBCOMPONENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, manualAssemblies, singleManualAssembly, stripModelFromQuery } from './terms';
 
 export const sb = () => deps().supabase as any;
 
@@ -187,7 +187,7 @@ function matchesFaultCode(text: string, query: string): boolean {
   const [, prefix, number, suffix] = code;
   const explicitPrefix = prefix ? `${prefix}\\s*:?\\s*` : '';
   const prefixPattern = prefix && number.length + (suffix ? suffix.length + 1 : 0) >= 4 ? `(?:${explicitPrefix})?` : explicitPrefix;
-  const suffixPattern = suffix ? `-0*${suffix.replace(/^0+(?=.)/, '')}` : '';
+  const suffixPattern = suffix ? `-0*${suffix.replace(/^0+(?=.)/, '')}` : '(?:-[0-9A-F]{1,4})?';
   return new RegExp(`(?:^|[^A-Z0-9_-])${prefixPattern}${number}${suffixPattern}(?![A-Z0-9_]|-[A-Z0-9])`, 'i').test(text);
 }
 
@@ -205,7 +205,7 @@ export async function rankAndSelect(
   const tRerank = Date.now();
   const { docs: reranked, error: rerankErr, source: rerankSource } = await rerankDocs(primaryQuery, rerankInput, rerankPool);
   const msRerank = Date.now() - tRerank;
-  const assembly = singleManualAssembly(primaryQuery);
+  const assembly = SHARED_SUBCOMPONENT_RE.test(primaryQuery) ? singleManualAssembly(primaryQuery) : undefined;
   const sectionAssemblies = (content: string) => manualAssemblies(evidenceFor(content).section ?? '');
   const scopeConfirmed = assembly && !rerankErr && reranked.some(r =>
     sectionAssemblies(r.content).includes(assembly) && r.score >= (reranked[0]?.score ?? 0) * 0.6

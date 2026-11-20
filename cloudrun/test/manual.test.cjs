@@ -88,6 +88,35 @@ module.exports = async function () {
     const fallback = await run('make up valve function', rows.slice(0, 2));
     t(fallback.prompt.includes('CONTROL VALVE -') && fallback.confidence === 'low',
       'results from other assemblies can still provide context with low confidence');
+    const complaintRows = [
+      { id: 9001, content: 'Section: TROUBLESHOOTING - SWING SYSTEM\nSwing speed is slow. Check swing motor drain.' },
+      { id: 9002, content: 'Section: CONTROL VALVE - PILOT OPERATION CONTROL CIRCUIT (Spool Movement)\nSwing spool pilot pressure shifts the spool.' },
+      { id: 9003, content: 'Section: SIGNAL CONTROL VALVE - SHUTTLE VALVE (Highest Pressure Selection)\nSwing pilot signal is selected by the shuttle valve.' },
+    ].map(r => ({ ...r, similarity: 0.8, metadata: { Model: 'ZX200-5G', Kategori: 'OPERATIONAL PRINCIPLE' } }));
+    const complaint = await run('swing speed slow', complaintRows, 'swing lambat');
+    t(complaint.prompt.includes('CONTROL VALVE - PILOT OPERATION') && complaint.prompt.includes('SIGNAL CONTROL VALVE -') && complaint.confidence !== 'low',
+      'keluhan swing tetap membawa section control valve & signal control valve (saringan rakitan hanya untuk sub-komponen kembar)');
+  }
+
+  {
+    const supabase = {
+      from() {
+        let filters;
+        const q = {
+          select: () => q, or: () => q,
+          contains: (_field, value) => { filters = value; return q; },
+          async limit() {
+            const rows = ['Section: ENGINE - FAULT CODE\nFault code 11450-2 Engine speed sensor', 'Part no. 911450-2'];
+            return { data: rows.map((content, i) => ({ id: i + 1, content, metadata: filters })), error: null };
+          },
+        };
+        return q;
+      },
+    };
+    const { d } = mockDeps([[]], { supabase, rerank: async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.9 })), source: 'google' }) });
+    const r = await runWithDeps(d, () => searchTechnicalManualMulti(extractSearchTerms('11450'), 'ZW140'));
+    t(r.hasResults && r.content.includes('11450-2 Engine speed sensor') && !r.content.includes('911450'),
+      'kode tanpa akhiran ("11450") tetap menemukan chunk yang hanya menulis 11450-2');
   }
 
   {

@@ -18,8 +18,10 @@ const ASSEMBLY_TERMS = [
   ['swing', /\bswing\b/i],
   ['travel', /\b(?:travel|final drive)\b/i],
   ['steering', /\b(?:steering|kemudi)\b/i],
-  ['control valve', /\bcontrol[\s-]+valve\b/i],
+  ['control valve', /\b(?<!signal[\s-]+)control[\s-]+valve\b/i],
 ] as const;
+
+export const SHARED_SUBCOMPONENT_RE = /\b(?:make[\s-]?up|(?:overload\s+)?relief|anti[\s-]?cavitation|counter\s*balance|parking\s+brake|brake\s+valve|check\s+valve|valve\s+unit)\b/i;
 
 export type ManualAssembly = typeof ASSEMBLY_TERMS[number][0];
 
