@@ -2,7 +2,7 @@
 set -euo pipefail
 
 BARU="${1:-}"
-LAMA="${LAMA:-project-85bfc388-3106-4361-a9f}"
+LAMA="${LAMA:-project-12c1135d-8b33-4198-a7e}"
 REGION="${REGION:-asia-southeast1}"
 SVC="${SVC:-dash5-vertexai-proxy}"
 LANGKAH="${2:-semua}"

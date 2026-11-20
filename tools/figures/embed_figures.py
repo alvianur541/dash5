@@ -6,9 +6,10 @@ from pathlib import Path
 sys.path.insert(0, os.path.expanduser("~/notes/dash5"))
 from sbq import PROJECT, token as sb_token  # noqa: E402
 
+GCP_PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "project-12c1135d-8b33-4198-a7e")
 VERTEX_URL = (
     "https://us-central1-aiplatform.googleapis.com/v1/"
-    "projects/project-85bfc388-3106-4361-a9f/locations/us-central1/"
+    f"projects/{GCP_PROJECT}/locations/us-central1/"
     "publishers/google/models/gemini-embedding-001:predict"
 )
 
