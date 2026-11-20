@@ -29,6 +29,12 @@ module.exports = async function () {
 
   const hargaKeluhan = resolveQuestion('harga pompa yang bocor', H('cek harga bucket'), 'ZX200-5G');
   t(isPartsQuery(hargaKeluhan.text), 'pesan yang sendirinya minta harga tetap jalur parts');
+  t(!resolveQuestion('fungsi relay', H('unit tidak bisa start'), 'ZX200-5G').changedOperation,
+    'tanya fungsi di tengah keluhan tidak menghapus riwayat obrolan');
+  t(!resolveQuestion('fungsi relay', H('cek kabel ke panel'), 'ZX200-5G').changedOperation,
+    'riwayat tanpa komponen bernama tidak dihapus saat tanya fungsi');
+  t(resolveQuestion('fungsi swing motor', H('harga bucket'), 'ZX200-5G').changedOperation,
+    'tanya fungsi komponen lain sesudah topik komponen berbeda tetap memulai topik baru');
 
   for (const [before, request, section] of [
     ['Cek harga bucket', 'Jelaskn cr kerja travel motor', 'TRAVEL DEVICE - Travel Motor'],

@@ -8,10 +8,11 @@ const TANYA_RE = /\?|^\s*(?:berapa|brp|apa|apakah|kenapa|knp|mengapa|bagaimana|g
 const KELUHAN_RE = /\b(?:ngga?k?|nggak|gak|ga|tidak|tdk|tak)\s+(?:bisa|mau|jalan|nyala|hidup|kuat|fungsi|berfungsi)|\b(?:mati|mogok|macet|lambat|lemot|lemah|loyo|ngedrop|drop|bocor|rembes|overheat|panas|bunyi|kasar|getar|asap|error|alarm|warning|trouble|mistrack|drift|stuck|hunting)\b/i;
 
 const MAKS_FAKTA = 8;
+const MAKS_HURUF = 170;
+
 export const tanyaGejala = (text: string): boolean =>
   /\b(?:gejala\w*|simtom\w*|symptoms?|tanda[- ]tanda|ciri[- ]ciri)\b/i.test(text)
   && /\b(?:kalau|kalo|klo|jika|bila|seandainya|apabila|if)\b/i.test(text);
-const MAKS_HURUF = 170;
 
 const rapikan = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, MAKS_HURUF);
 

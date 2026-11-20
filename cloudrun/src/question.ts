@@ -142,7 +142,7 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
     manualTopic: model === 'ZX48U-5A' && !acceptedOffer ? zx48ManualTopic(operation, raw, userContext)
       : model === 'ZX200-5G' && !acceptedOffer ? zx200ManualTopic(raw, userContext) : undefined,
     functionComponent: text === raw ? operation : undefined,
-    changedOperation: !!operation && newComponent && prior.length > 0 && !acceptedOffer,
+    changedOperation: !!operation && newComponent && !!priorComponent && !acceptedOffer && !allPrior.some(p => SYMPTOM_RE.test(p)),
     ...(assemblies.length === 1 ? { assembly: assemblies[0] } : {}),
     attribute: ATTRIBUTE_RE.exec(raw)?.[0] ?? null, sourceHint: /(?:workshop|operator|engine|sales|technical)\s*(?:manual|news)|circuit diagram|brosur/i.exec(text)?.[0] ?? null,
     userContext: Object.freeze(userContext), measurements: Object.freeze(measurements), conditions: Object.freeze([raw]),
