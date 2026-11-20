@@ -42,7 +42,7 @@ export async function rerankDocs(query: string, docs: string[], topN: number): P
     const ranked = out.results
       .map(r => ({ content: docs[r.index], score: r.score }))
       .filter((d): d is RerankedDoc => typeof d.content === 'string');
-    return { docs: ranked, source: out.source ?? 'cohere' };
+    return { docs: ranked, source: out.source ?? 'google' };
   } catch (err) {
     const msg = (err as Error)?.message ?? 'Unknown error';
     const errMsg = msg.includes('abort') ? 'Rerank timeout (8s)' : `Rerank error: ${msg}`;
@@ -52,11 +52,10 @@ export async function rerankDocs(query: string, docs: string[], topN: number): P
 }
 
 const THRESHOLDS: Record<RerankSource, { high: number; medium: number }> = {
-  cohere: { high: 0.45, medium: 0.25 },
   google: { high: Number(process.env.GOOGLE_RANK_HIGH) || 0.30, medium: Number(process.env.GOOGLE_RANK_MEDIUM) || 0.10 },
 };
 
-export function computeConfidence(scored: RerankedDoc[], source: RerankSource = 'cohere'): { confidence: 'high' | 'medium' | 'low'; topScore: number } {
+export function computeConfidence(scored: RerankedDoc[], source: RerankSource = 'google'): { confidence: 'high' | 'medium' | 'low'; topScore: number } {
   const topScore = scored[0]?.score ?? 0;
   const t = THRESHOLDS[source];
   if (topScore >= t.high) return { confidence: 'high', topScore };

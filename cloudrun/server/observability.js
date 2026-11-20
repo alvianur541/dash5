@@ -1,5 +1,5 @@
 const KURS_IDR = 17977;
-const { GOOGLE_RANK_MODEL, RERANKER, SUPABASE_ANON_KEY, SUPABASE_URL, USAGE_LOG_ON } = require('./config');
+const { GOOGLE_RANK_MODEL, SUPABASE_ANON_KEY, SUPABASE_URL, USAGE_LOG_ON } = require('./config');
 
 const { namaModel } = require('../dist/orchestrator.cjs');
 
@@ -40,7 +40,7 @@ function registerMetrics(app) {
       intent: namaDaftar(process.env.INTENT_MODEL || 'gemini-3.5-flash-lite'),
       model_id: process.env.VERTEX_MODEL || '-',
       fallback_id: process.env.FALLBACK_MODELS || '-',
-      reranker: RERANKER === 'google' ? `google ${GOOGLE_RANK_MODEL} (cadangan cohere)` : 'cohere',
+      reranker: `google ${GOOGLE_RANK_MODEL}`,
       usage_log: USAGE_LOG_ON ? 'on' : 'off',
       uji_model: /^[a-z0-9.-]{3,60}$/.test(process.env.UJI_MODEL || '') ? process.env.UJI_MODEL : '-',
       thinking_diagnosa: process.env.THINKING_DIAGNOSA === 'medium' ? 'medium' : 'low',

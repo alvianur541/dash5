@@ -4,7 +4,7 @@ import type { ResolvedQuestion } from './question';
 import type { StageEvent } from './telemetry';
 import type { ManualFigureRef } from './figures';
 
-export type RerankSource = 'google' | 'cohere';
+export type RerankSource = 'google';
 
 interface RerankOut { results: { index: number; score: number }[]; error?: string; source?: RerankSource }
 

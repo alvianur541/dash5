@@ -10,9 +10,9 @@ setGlobalDispatcher(new Agent({
 
 const orch = require('./dist/orchestrator.cjs');
 const { rateLimit, securityHeaders, verifyToken } = require('./server/auth');
-const { ALLOWED_MODELS, BASE64_RE, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, REQUEST_DEADLINE_MS, RERANKER, SUPABASE_ANON_KEY, SUPABASE_URL, UPSTREAM_TIMEOUT_MS, imageMagicMatches } = require('./server/config');
+const { ALLOWED_MODELS, BASE64_RE, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, REQUEST_DEADLINE_MS, SUPABASE_ANON_KEY, SUPABASE_URL, UPSTREAM_TIMEOUT_MS, imageMagicMatches } = require('./server/config');
 const { _stat, catatLive, catatPemakaian, catatStat, registerMetrics, ringkasTanya } = require('./server/observability');
-const { cohereRerank, embedQuery, getAccessToken, googleRerank, vertexFetch } = require('./server/upstream');
+const { embedQuery, getAccessToken, googleRerank, vertexFetch } = require('./server/upstream');
 const registerTranscribe = require('./server/transcribe');
 
 const ASK_MODELS = new Set(orch.UNIT_MODELS);
@@ -179,17 +179,10 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     embed: (text) => embedQuery(text, 'RETRIEVAL_QUERY'),
     webPrice: (pn) => orch.fetchHexParts(pn, ctrl.signal),
     rerank: async (query, documents, topN) => {
-      if (RERANKER === 'google') {
-        try {
-          return { results: await orch.stage('rerank', () => googleRerank(query, documents, topN), { provider: 'google' }), source: 'google' };
-        } catch (err) {
-          console.warn('[rerank] Google gagal (%s) — cadangan Cohere', err.message);
-        }
-      }
       try {
-        const data = await orch.stage('rerank', () => cohereRerank(query, documents, topN), { provider: 'cohere', recovery: RERANKER === 'google' });
-        return { results: (data.results || []).map(r => ({ index: r.index, score: r.relevance_score })), source: 'cohere' };
+        return { results: await orch.stage('rerank', () => googleRerank(query, documents, topN), { provider: 'google' }), source: 'google' };
       } catch (err) {
+        console.warn('[rerank] Google gagal (%s)', err.message);
         return { results: [], error: err.message || 'Rerank gagal' };
       }
     },

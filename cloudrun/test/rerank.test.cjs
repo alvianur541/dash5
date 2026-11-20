@@ -7,8 +7,7 @@ module.exports = async function () {
   t(computeConfidence(s(0.35), 'google').confidence === 'high', 'google 0.35 → high');
   t(computeConfidence(s(0.19), 'google').confidence === 'medium', 'google 0.19 → medium (kasus nyata ZW140 "stuck 5 km/jam", data ada di manual)');
   t(computeConfidence(s(0.08), 'google').confidence === 'low', 'google 0.08 → low');
-  t(computeConfidence(s(0.35), 'cohere').confidence === 'medium', 'cohere 0.35 → medium (ambang lama tidak berubah)');
-  t(computeConfidence(s(0.35)).confidence === 'medium', 'tanpa sumber → ambang Cohere (kompatibel mundur)');
+  t(computeConfidence(s(0.35)).confidence === 'high', 'tanpa sumber → ambang Google');
 
   {
     const docs = ['Section: A\nsatu', 'Section: B\ndua', 'Section: C\ntiga'];
@@ -30,7 +29,7 @@ module.exports = async function () {
   {
     const { d } = mockDeps([], { rerank: async () => ({ results: [{ index: 0, score: 0.5 }] }) });
     const out = await runWithDeps(d, () => rerankDocs('q', ['a', 'b'], 1));
-    t(out.source === 'cohere', 'hasil tanpa label sumber dianggap Cohere');
+    t(out.source === 'google', 'hasil tanpa label sumber dianggap Google');
   }
 
   {
@@ -57,9 +56,9 @@ module.exports = async function () {
       { content: 'Section: Cab radio antenna speaker wiring unrelated topic', score: 0.07 },
     ];
     const google = mmrSelect(docs, 2, 0.7);
-    const cohere = mmrSelect(docs.map(d => ({ ...d, score: d.score * 3.2 })), 2, 0.7);
+    const skala = mmrSelect(docs.map(d => ({ ...d, score: d.score * 3.2 })), 2, 0.7);
     t(google[1].content.includes('Travel slow B'), 'MMR skala skor Google: lanjutan prosedur tidak kalah oleh chunk tak berhubungan');
-    t(cohere[1].content === google[1].content, 'MMR memilih sama di skala skor Cohere dan Google');
+    t(skala[1].content === google[1].content, 'MMR memilih sama walau skala skor 3,2× lebih besar');
     const kembar = mmrSelect([{ content: langkah, score: 0.3 }, { content: langkah, score: 0.29 }, { content: 'swing motor relief valve pressure setting check', score: 0.2 }], 2, 0.7);
     t(kembar[1].content.includes('swing motor'), 'MMR tetap membuang chunk kembar');
   }
@@ -85,7 +84,7 @@ module.exports = async function () {
     global.fetch = async () => ({ ok: false, status: 403, json: async () => ({ error: { message: 'Permission denied' } }) });
     let err = null;
     try { await googleRerank('q', ['a'], 1); } catch (e) { err = e; }
-    t(err && err.status === 403, 'Google menolak → melempar error (server lalu memakai Cohere)');
+    t(err && err.status === 403, 'Google menolak → melempar error (urutan asli dipakai, jawaban ditandai degraded)');
 
     global.fetch = fetchAsli;
     GoogleAuth.prototype.getClient = asliClient;

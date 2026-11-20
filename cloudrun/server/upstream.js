@@ -1,4 +1,4 @@
-const { COHERE_KEYS, COHERE_RERANK_MODEL, GEMINI_API_KEY, GOOGLE_RANK_MODEL, LOCATION, PROJECT_ID, UPSTREAM_429_BACKOFF_MS, UPSTREAM_429_RETRIES, VERTEX_API_KEY } = require('./config');
+const { GEMINI_API_KEY, GOOGLE_RANK_MODEL, LOCATION, PROJECT_ID, UPSTREAM_429_BACKOFF_MS, UPSTREAM_429_RETRIES, VERTEX_API_KEY } = require('./config');
 
 const { GoogleAuth } = require('google-auth-library');
 
@@ -210,37 +210,6 @@ async function vertexEmbed(query, taskType = 'RETRIEVAL_QUERY') {
           data.predictions[0].embeddings && data.predictions[0].embeddings.values) || [];
 }
 
-const RERANK_TIMEOUT_MS = 8_000;
-
-async function cohereRerank(query, documents, topN) {
-  if (COHERE_KEYS.length === 0) { const e = new Error('COHERE_API_KEY not configured'); e.status = 500; throw e; }
-  for (const key of COHERE_KEYS) {
-    try {
-      const upstream = await fetch('https://api.cohere.com/v2/rerank', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
-        body: JSON.stringify({ model: COHERE_RERANK_MODEL, query, documents, top_n: topN }),
-        signal: AbortSignal.timeout(RERANK_TIMEOUT_MS),
-      });
-      if (upstream.status === 429 || upstream.status === 401 || upstream.status === 403) {
-        console.warn('Cohere key gagal (status %d), coba key berikutnya...', upstream.status);
-        continue;
-      }
-      const data = await upstream.json();
-      if (!upstream.ok) { const e = new Error('Rerank gagal'); e.status = upstream.status; e.data = data; throw e; }
-      return data;
-    } catch (err) {
-      if (err.status) throw err;
-      if (err.name === 'TimeoutError') throw new Error(`Rerank timeout (${RERANK_TIMEOUT_MS / 1000}s)`);
-      console.warn('Cohere key error, trying next:', err);
-    }
-  }
-  console.error('All Cohere keys rate limited');
-  const e = new Error('Rerank rate limit reached. Coba lagi dalam 1 menit.');
-  e.status = 429;
-  throw e;
-}
-
 const GOOGLE_RANK_TIMEOUT_MS = 4_000;
 
 async function retryRank(fn) {
@@ -283,4 +252,4 @@ async function googleRerank(query, documents, topN) {
   });
 }
 
-module.exports = { STALL_MAX, cohereRerank, retryRank, embedQuery, fetchAntiMacet, getAccessToken, googleRerank, resolveUpstream, vertexFetch };
+module.exports = { STALL_MAX, retryRank, embedQuery, fetchAntiMacet, getAccessToken, googleRerank, resolveUpstream, vertexFetch };
