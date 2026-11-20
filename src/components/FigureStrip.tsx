@@ -23,12 +23,15 @@ function useFigureUrl(path: string): Load {
 
 const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 
+const thumbRatio = (f: ManualFigureRef) =>
+  f.width > 0 && f.height > 0 ? Math.min(1.9, Math.max(0.8, f.width / f.height)) : 4 / 3;
+
 function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
   const { url, error } = useFigureUrl(figure.storagePath);
   return (
     <button type="button" className="figure-card" onClick={onOpen}
       aria-label={`Buka gambar: ${figure.title}`} aria-haspopup="dialog">
-      <span className={figure.kind === 'photo' ? 'figure-thumb' : 'figure-thumb is-diagram'}>
+      <span className={figure.kind === 'photo' ? 'figure-thumb' : 'figure-thumb is-diagram'} style={{ aspectRatio: thumbRatio(figure) }}>
         {url && <img src={url} alt="" decoding="async" draggable={false} />}
         {!url && !error && <span className="figure-loading" aria-hidden="true" />}
         {error && (

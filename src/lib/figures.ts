@@ -159,6 +159,9 @@ export function figureCardLabel({ title, kind }: ManualFigureRef): string {
   const topic = base
     .replace(/^SPECIFICATIONS\s+[—–]\s+/i, '')
     .replace(/^Mesin [\w-]+:\s*Major parts? fixing nuts and bolts\s+[—–]\s+/i, '')
+    .replace(/^Mesin [\w-]+ troubleshooting:\s*/i, 'Troubleshooting: ')
+    .replace(/^Mesin [\w-]+(?: special tool)?:\s*/i, '')
+    .replace(/\s+[—–]\s+Important Operations(?=\s|$)/i, '')
     .replace(/^Working Ranges(?:\s*\([^)]*shoe[^)]*\))?(?=\s|$)/i, 'Jangkauan kerja')
     .replace(/^Bucket And Arm Digging Forces$/i, 'Gaya gali bucket dan arm')
     .replace(/\s+[—–]\s+gambar urai(?:\s+(\d+\/\d+))?(?:\s+\(hal\.[^)]*\))?/i, (_, sheet?: string) => sheet ? ` ${sheet}` : '')
