@@ -16,6 +16,15 @@ fi
 [ -d cloudrun ] || { echo "Jalankan dari repo: cd ~/dash5 && bash deploy/migrasi-project.sh $BARU"; exit 1; }
 [ "$BARU" != "$LAMA" ] || { echo "Project baru sama dengan project lama."; exit 1; }
 
+AKUN="$(gcloud config get-value account 2>/dev/null)"
+if ! gcloud run services describe "$SVC" --region "$REGION" --project "$LAMA" --format='value(metadata.name)' >/dev/null 2>&1; then
+  echo "Akun $AKUN belum bisa membaca service $SVC di project lama $LAMA."
+  echo "Buka Cloud Shell dengan akun pemilik project lama, lalu jalankan:"
+  echo "  gcloud projects add-iam-policy-binding $LAMA --member=user:$AKUN --role=roles/run.viewer --condition=None"
+  echo "Sesudah itu ulangi perintah ini."
+  exit 1
+fi
+
 NUM="$(gcloud projects describe "$BARU" --format='value(projectNumber)')"
 SA="${NUM}-compute@developer.gserviceaccount.com"
 echo "Project baru: $BARU (nomor $NUM) | region: $REGION | project lama: $LAMA"
