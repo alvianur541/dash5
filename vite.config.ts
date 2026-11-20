@@ -66,7 +66,7 @@ export default defineConfig(({ mode }) => {
 
     define: {
       'import.meta.env.VITE_LIVE_VOICE_ENABLED': JSON.stringify(baseEnv.VITE_LIVE_VOICE_ENABLED ?? (mode === 'production' ? 'true' : 'false')),
-      'import.meta.env.VITE_LIVE_BACKEND_URL': JSON.stringify(baseEnv.VITE_LIVE_BACKEND_URL ?? (mode === 'production' ? 'https://dash5-vertexai-proxy-esv2f6y7ya-as.a.run.app' : '')),
+      'import.meta.env.VITE_LIVE_BACKEND_URL': JSON.stringify(baseEnv.VITE_LIVE_BACKEND_URL ?? (mode === 'production' ? 'https://dash5-vertexai-proxy-139100435287.asia-southeast1.run.app' : '')),
     },
 
     resolve: {
