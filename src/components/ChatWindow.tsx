@@ -3,9 +3,10 @@ import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, 
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { ThumbsUp, ThumbsDown, Check, Search, Sparkles, Loader2, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Camera, MessageCircleMore, BookOpen, Tag, Mic } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Camera, MessageCircleMore, BookOpen, Tag, Mic } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
+import { AnswerStatus } from './AnswerStatus';
 import { getGreeting } from '../lib/greeting';
 import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
@@ -243,97 +244,6 @@ interface ChatWindowProps {
   onResend?: (text: string) => void;
   loadingSession?: boolean;
 }
-
-const TOOL_LABELS: Record<string, string> = {
-  search_technical_manual: 'Technical Manual',
-  search_parts_catalog:    'Parts Catalog',
-  search_engine_manual:    'Engine Manual',
-};
-
-function eventLabel(e: AgentEvent): { icon: 'search' | 'check' | 'spark'; text: string } | null {
-  if (e.type === 'thinking') return { icon: 'spark', text: e.message ?? 'Berpikir…' };
-  if (e.type === 'tool_call') {
-    const tool = e.tool ?? '';
-    const friendly = TOOL_LABELS[tool] ?? tool;
-    return { icon: 'search', text: `Mencari di ${friendly}…` };
-  }
-  if (e.type === 'tool_result') {
-    const tool = e.tool ?? '';
-    const friendly = TOOL_LABELS[tool] ?? tool;
-    return {
-      icon: 'check',
-      text: e.found
-        ? `Ditemukan di ${friendly}`
-        : `Tidak ada data di ${friendly}`,
-    };
-  }
-  return null;
-}
-
-const AgentThinkingIndicator = memo(function AgentThinkingIndicator({
-  events,
-}: { events: AgentEvent[] }) {
-  let current: AgentEvent | null = null;
-  let label: ReturnType<typeof eventLabel> = null;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const l = eventLabel(events[i]);
-    if (l) { current = events[i]; label = l; break; }
-  }
-
-  const settled = label?.icon === 'check';
-  const [composing, setComposing] = useState(false);
-  useEffect(() => {
-    if (!settled) { setComposing(false); return; }
-    const t = setTimeout(() => setComposing(true), 650);
-    return () => clearTimeout(t);
-  }, [settled, events.length]);
-
-  if (!current || !label) return null;
-  const view = composing
-    ? { icon: 'compose' as const, text: 'Menyiapkan jawaban…' }
-    : { icon: label.icon, text: label.text };
-
-  return (
-    <div className="agent-thinking-list">
-      <AnimatePresence mode="wait" initial={false}>
-        <m.div
-          key={view.text}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.15 }}
-          className="agent-thinking-item"
-          style={{
-            fontSize: '13px',
-            color: 'var(--text-muted)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '3px 0',
-          }}
-        >
-          {view.icon === 'search'  && <Search size={12} className="text-[var(--accent-main)]" />}
-          {view.icon === 'check'   && <Check  size={12} style={{ color: current.found ? 'var(--status-success, #22c55e)' : 'var(--text-muted)' }} />}
-          {view.icon === 'spark'   && <Sparkles size={12} className="text-[var(--accent-main)]" />}
-          {view.icon === 'compose' && <Loader2 size={12} className="animate-spin text-[var(--accent-main)]" />}
-          <span className="agent-thinking-text">{view.text}</span>
-          {view.icon !== 'check' && (
-            <span className="typing-dots-inline">
-              {[0, 1, 2].map(i => (
-                <m.span
-                  key={i}
-                  className="typing-dot"
-                  animate={{ opacity: [0.3, 1, 0.3], y: [0, -3, 0] }}
-                  transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.2 }}
-                />
-              ))}
-            </span>
-          )}
-        </m.div>
-      </AnimatePresence>
-    </div>
-  );
-});
 
 const MessageItem = memo(function MessageItem({
   message, feedback, onFeedback, isStreaming = false, onSaveTable, inPocket = false, onTogglePocket, resendText, onResend, onOpenFigure,
@@ -639,28 +549,7 @@ export function ChatWindow({
               />
             );
           })}
-          {isTyping && agentEvents.length > 0 && <AgentThinkingIndicator events={agentEvents} />}
-
-          <AnimatePresence>
-            {isTyping && agentEvents.length === 0 && (
-              <m.div
-                key="typing"
-                className="typing-dots"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                {[0, 1, 2].map(i => (
-                  <m.span
-                    key={i}
-                    className="typing-dot"
-                    animate={{ opacity: [0.3, 1, 0.3], y: [0, -4, 0] }}
-                    transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.2 }}
-                  />
-                ))}
-              </m.div>
-            )}
-          </AnimatePresence>
+          {isTyping && <AnswerStatus events={agentEvents} />}
         </div>
       )}
 

@@ -139,7 +139,7 @@ export async function clearFigureCaches(): Promise<void> {
   } catch { /* abaikan */ }
 }
 
-export function cleanPhotoLabel(title: string): string {
+function cleanPhotoLabel(title: string): string {
   const cleaned = title
     .replace(/^(?:Foto|Halaman brosur):\s*/i, '')
     .replace(/\s*[—–]\s*.*$/, '')
@@ -150,4 +150,19 @@ export function cleanPhotoLabel(title: string): string {
     .trim();
   const s = cleaned || title.replace(/^Foto:\s*/i, '').trim();
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+export function figureCardLabel({ title, kind }: ManualFigureRef): string {
+  const base = title.split(/\s+·\s+/)[0].replace(/^Halaman brosur:\s*/i, '').trim();
+  const models = base.match(/^((?:ZX|ZW)\w[\w-]*)(?:,\s*[\w-]+)*\s+\(Specifications\)$/i);
+  if (models) return `Spesifikasi ${models[1]}`;
+  const topic = base
+    .replace(/^SPECIFICATIONS\s+[—–]\s+/i, '')
+    .replace(/^Mesin [\w-]+:\s*Major parts? fixing nuts and bolts\s+[—–]\s+/i, '')
+    .replace(/^Working Ranges(?:\s*\([^)]*shoe[^)]*\))?(?=\s|$)/i, 'Jangkauan kerja')
+    .replace(/^Bucket And Arm Digging Forces$/i, 'Gaya gali bucket dan arm')
+    .replace(/\s+[—–]\s+gambar urai(?:\s+(\d+\/\d+))?(?:\s+\(hal\.[^)]*\))?/i, (_, sheet?: string) => sheet ? ` ${sheet}` : '')
+    .replace(/\s+[—–]\s+langkah (\d+):.*$/i, ' · langkah $1')
+    .trim();
+  return (kind === 'photo' ? cleanPhotoLabel(topic) : topic) || title;
 }

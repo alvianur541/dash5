@@ -222,14 +222,21 @@ export function useChat(user: User, isOnline: boolean) {
       if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: text, timestamp: assistantTs, ...extra }];
       return prev.map(m => m.id === assistantId ? { ...m, content: text, ...extra } : m);
     });
-    const pacer = createPacer(upsertAssistant, stillActive);
+    let waitingForText = true;
+    const pacer = createPacer(text => {
+      if (waitingForText) {
+        if (!text.trim()) return;
+        waitingForText = false;
+        setIsTyping(false);
+      }
+      upsertAssistant(text);
+    }, stillActive);
     const onChunk = (chunk: string) => {
       if (!stillActive()) return;
-      setIsTyping(false);
       pacer.push(chunk);
     };
     const onAgentEvent = (event: AgentEvent) => {
-      if (!stillActive()) return;
+      if (!stillActive() || !waitingForText) return;
       setAgentEvents(prev => [...prev, event]);
     };
 
@@ -260,9 +267,9 @@ export function useChat(user: User, isOnline: boolean) {
       fullText = pacer.text().trim() ? `${pacer.text()}\n\n_Jawaban dihentikan oleh pengguna; belum selesai._` : '';
     }
 
-    setIsTyping(false);
     const release = () => { if (!abortStreamRef.current || abortStreamRef.current === streamCtrl) setIsStreaming(false); };
     if (!ownsSession() || !fullText.trim()) {
+      if (stillActive()) setIsTyping(false);
       pacer.cancel();
       release();
       return;

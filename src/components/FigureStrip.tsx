@@ -1,77 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
-import { m, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence, useReducedMotion } from 'motion/react';
 import { X, Crosshair, ZoomIn, ZoomOut, Maximize2, Copy, ImageOff, RotateCcw, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import type { ManualFigureRef } from '../types';
-import { figureObjectUrl, cleanPhotoLabel, sanitizeFigures } from '../lib/figures';
+import { figureObjectUrl, figureCardLabel, sanitizeFigures } from '../lib/figures';
 import { useToast } from './Toast';
 
 type Load = { url: string | null; error: boolean; retry: () => void };
 
 function useFigureUrl(path: string): Load {
-  const [state, setState] = useState<{ url: string | null; error: boolean }>({ url: null, error: false });
+  const [state, setState] = useState<{ path: string; url: string | null; error: boolean }>({ path, url: null, error: false });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
-    setState({ url: null, error: false });
+    setState({ path, url: null, error: false });
     figureObjectUrl(path)
-      .then(url => { if (alive) setState({ url, error: false }); })
-      .catch(() => { if (alive) setState({ url: null, error: true }); });
+      .then(url => { if (alive) setState({ path, url, error: false }); })
+      .catch(() => { if (alive) setState({ path, url: null, error: true }); });
     return () => { alive = false; };
   }, [path, attempt]);
-  return { ...state, retry: () => setAttempt(a => a + 1) };
+  return { url: state.path === path ? state.url : null, error: state.path === path && state.error, retry: () => setAttempt(a => a + 1) };
 }
 
 const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 
-const tanpaUrai = (t: string) => t.replace(/\s+—\s+gambar urai(?:\s+(\d+\/\d+))?/i, (_m, hal?: string) => (hal ? ` ${hal}` : ''));
-
-const judulKartu = (t: string) => tanpaUrai(t)
-  .replace(/\s+·\s+.*$/, '')
-  .replace(/\s*\[\d+\/\d+\]/g, '')
-  .replace(/\s*\(hal\.[^)]*\)/gi, '')
-  .replace(/^Halaman brosur:\s*/i, '');
-
-function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
-  const { url, error, retry } = useFigureUrl(figure.storagePath);
+function FigureCard({ figure, photoLayout, onOpen }: { figure: ManualFigureRef; photoLayout: boolean; onOpen: () => void }) {
+  const { url, error } = useFigureUrl(figure.storagePath);
+  const thumb = photoLayout ? `figure-photo-thumb${figure.height > figure.width ? ' is-portrait' : ''}` : 'figure-thumb';
   return (
-    <div className="figure-card">
-      <button type="button" className="figure-thumb" onClick={url ? onOpen : retry}
-        aria-label={url ? `Buka gambar: ${figure.title}` : `Muat ulang gambar: ${figure.title}`}>
-        {url && <img src={url} alt={figure.title} decoding="async" draggable={false} />}
-        {url && <span className="figure-zoom-cue" aria-hidden="true"><ZoomIn size={13} /></span>}
-        {!url && !error && <span className="figure-loading" aria-hidden="true" />}
-        {error && (
-          <span className="figure-error">
-            <ImageOff size={18} />
-            <span>{navigator.onLine ? 'Gambar gagal dimuat — ketuk untuk coba lagi' : 'Offline — gambar belum tersimpan'}</span>
-          </span>
-        )}
-      </button>
-      <div className="figure-meta">
-        <span className="figure-title" title={figure.title}>{judulKartu(figure.title)}</span>
-      </div>
-    </div>
-  );
-}
-
-function PhotoCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
-  const { url, error, retry } = useFigureUrl(figure.storagePath);
-  const label = cleanPhotoLabel(figure.title);
-  const isPortrait = figure.height > figure.width;
-  return (
-    <button type="button" className="figure-photo-card" onClick={url ? onOpen : retry}
-      aria-label={url ? `Buka foto: ${label}` : `Muat ulang foto: ${label}`}>
-      <span className={`figure-photo-thumb${isPortrait ? ' is-portrait' : ''}`}>
-        {url && <img src={url} alt={label} decoding="async" draggable={false} />}
+    <button type="button" className={photoLayout ? 'figure-photo-card' : 'figure-card'} onClick={onOpen}
+      aria-label={`Buka gambar: ${figure.title}`} aria-haspopup="dialog">
+      <span className={thumb}>
+        {url && <img src={url} alt="" decoding="async" draggable={false} />}
+        {url && !photoLayout && <span className="figure-zoom-cue" aria-hidden="true"><ZoomIn size={13} /></span>}
         {!url && !error && <span className="figure-loading" aria-hidden="true" />}
         {error && (
           <span className="figure-error">
             <ImageOff size={16} />
-            <span>{navigator.onLine ? 'Gagal dimuat' : 'Offline'}</span>
+            <span>{navigator.onLine ? 'Pratinjau gagal dimuat' : 'Pratinjau tidak tersedia offline'}</span>
           </span>
         )}
       </span>
-      <span className="figure-photo-label">{label}</span>
+      <span className="figure-title">{figureCardLabel(figure)}</span>
     </button>
   );
 }
@@ -80,19 +49,10 @@ export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef
   const figures = useMemo(() => sanitizeFigures(raw), [raw]);
   if (!figures.length) return null;
   const isPhotoOnly = figures.every(f => f.kind === 'photo');
-  if (isPhotoOnly) {
-    return (
-      <section className="figure-strip" aria-label="Foto unit dari brosur">
-        <div className={`figure-photo-grid${figures.length === 1 ? ' is-single' : ''}`}>
-          {figures.map(f => <PhotoCard key={f.id} figure={f} onOpen={() => onOpen(f)} />)}
-        </div>
-      </section>
-    );
-  }
   return (
-    <section className="figure-strip" aria-label="Gambar dari manual">
-      <div className={`figure-row${figures.length === 1 ? ' is-single' : ''}`}>
-        {figures.map(f => <FigureCard key={f.id} figure={f} onOpen={() => onOpen(f)} />)}
+    <section className="figure-strip" aria-label={isPhotoOnly ? 'Foto unit dari brosur' : 'Gambar dari manual'}>
+      <div className={`${isPhotoOnly ? 'figure-photo-grid' : 'figure-row'}${figures.length === 1 ? ' is-single' : ''}`}>
+        {figures.map(f => <FigureCard key={f.id} figure={f} photoLayout={isPhotoOnly} onOpen={() => onOpen(f)} />)}
       </div>
     </section>
   );
@@ -103,6 +63,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 export function FigureLightbox({ figure, figures, onSelect, onClose }: { figure: ManualFigureRef | null; figures?: ManualFigureRef[]; onSelect?: (figure: ManualFigureRef) => void; onClose: () => void }) {
   const list = useMemo(() => sanitizeFigures(figures ?? []), [figures]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
   const pos = figure ? list.findIndex(f => f.id === figure.id) : -1;
   const go = useCallback((dir: -1 | 1) => {
     if (pos < 0 || list.length < 2 || !onSelect) return;
@@ -114,6 +76,15 @@ export function FigureLightbox({ figure, figures, onSelect, onClose }: { figure:
       if (e.key === 'Escape') onClose();
       else if (e.key === 'ArrowLeft') go(-1);
       else if (e.key === 'ArrowRight') go(1);
+      else if (e.key === 'Tab') {
+        const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), summary') ?? [])
+          .filter(el => el.getClientRects().length > 0);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (first && last && document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -121,8 +92,8 @@ export function FigureLightbox({ figure, figures, onSelect, onClose }: { figure:
   return (
     <AnimatePresence>
       {figure && (
-        <m.div key="figure-lightbox" className="table-modal figure-lightbox" role="dialog" aria-modal="true" aria-label={`Gambar: ${figure.title}`}
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+        <m.div ref={dialogRef} key="figure-lightbox" className="table-modal figure-lightbox" role="dialog" aria-modal="true" aria-label={`Gambar: ${figure.title}`}
+          initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.15 }}>
           <LightboxBody figure={figure} galleryCount={list.length} galleryIndex={pos} onPrev={pos >= 0 && list.length > 1 && onSelect ? () => go(-1) : undefined} onNext={pos >= 0 && list.length > 1 && onSelect ? () => go(1) : undefined} onClose={onClose} />
         </m.div>
       )}
@@ -148,7 +119,11 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
   const [fit, setFit] = useState({ w: 0, h: 0 });
 
   useEffect(() => { setView({ s: 1, x: 0, y: 0 }); }, [figure.id]);
-  useEffect(() => { closeRef.current?.focus(); }, []);
+  useEffect(() => {
+    const opener = document.activeElement;
+    closeRef.current?.focus();
+    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }); };
+  }, []);
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
@@ -239,7 +214,7 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
     <>
       <div className="table-modal-bar">
         <div className="figure-lightbox-head">
-          <span className="table-modal-title figure-lightbox-title">{tanpaUrai(figure.title)}</span>
+          <span className="table-modal-title figure-lightbox-title">{figure.title}</span>
           {galleryCount > 1 && galleryIndex >= 0 && (
             <span className="figure-gallery-count">{galleryIndex + 1}/{galleryCount}</span>
           )}

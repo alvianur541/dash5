@@ -101,8 +101,6 @@ export default function App() {
       />
 
       <main ref={mainRef} className="flex-1 flex flex-col overflow-hidden min-w-0 relative" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-        {(isTyping || isStreaming) && <div className="stream-progress" aria-hidden="true" />}
-
         <AnimatePresence>
           {isSidebarCollapsed && (
             <m.div
