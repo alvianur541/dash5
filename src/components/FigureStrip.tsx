@@ -25,13 +25,11 @@ const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 
 function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
   const { url, error } = useFigureUrl(figure.storagePath);
-  const photoLayout = figure.kind === 'photo';
   return (
-    <button type="button" className={photoLayout ? 'figure-photo-card' : 'figure-card'} onClick={onOpen}
+    <button type="button" className="figure-card" onClick={onOpen}
       aria-label={`Buka gambar: ${figure.title}`} aria-haspopup="dialog">
-      <span className={photoLayout ? 'figure-photo-thumb' : 'figure-thumb'}>
+      <span className={figure.kind === 'photo' ? 'figure-thumb' : 'figure-thumb is-diagram'}>
         {url && <img src={url} alt="" decoding="async" draggable={false} />}
-        {url && !photoLayout && <span className="figure-zoom-cue" aria-hidden="true"><ZoomIn size={13} /></span>}
         {!url && !error && <span className="figure-loading" aria-hidden="true" />}
         {error && (
           <span className="figure-error">
@@ -40,7 +38,7 @@ function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () =>
           </span>
         )}
       </span>
-      <span className={photoLayout ? 'figure-photo-caption' : 'figure-title'}>{figureCardLabel(figure)}</span>
+      <span className="figure-caption">{figureCardLabel(figure)}</span>
     </button>
   );
 }
@@ -51,7 +49,7 @@ export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef
   const isPhotoOnly = figures.every(f => f.kind === 'photo');
   return (
     <section className="figure-strip" aria-label={isPhotoOnly ? 'Foto unit dari brosur' : 'Gambar dari manual'}>
-      <div className={`${isPhotoOnly ? 'figure-photo-grid' : 'figure-row'}${figures.length === 1 ? ' is-single' : ''}`}>
+      <div className={`figure-grid${figures.length === 1 ? ' is-single' : ''}`}>
         {figures.map(f => <FigureCard key={f.id} figure={f} onOpen={() => onOpen(f)} />)}
       </div>
     </section>
