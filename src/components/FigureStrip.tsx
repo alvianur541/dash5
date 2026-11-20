@@ -23,13 +23,13 @@ function useFigureUrl(path: string): Load {
 
 const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 
-function FigureCard({ figure, photoLayout, onOpen }: { figure: ManualFigureRef; photoLayout: boolean; onOpen: () => void }) {
+function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
   const { url, error } = useFigureUrl(figure.storagePath);
-  const thumb = photoLayout ? `figure-photo-thumb${figure.height > figure.width ? ' is-portrait' : ''}` : 'figure-thumb';
+  const photoLayout = figure.kind === 'photo';
   return (
     <button type="button" className={photoLayout ? 'figure-photo-card' : 'figure-card'} onClick={onOpen}
       aria-label={`Buka gambar: ${figure.title}`} aria-haspopup="dialog">
-      <span className={thumb}>
+      <span className={photoLayout ? 'figure-photo-thumb' : 'figure-thumb'}>
         {url && <img src={url} alt="" decoding="async" draggable={false} />}
         {url && !photoLayout && <span className="figure-zoom-cue" aria-hidden="true"><ZoomIn size={13} /></span>}
         {!url && !error && <span className="figure-loading" aria-hidden="true" />}
@@ -40,7 +40,7 @@ function FigureCard({ figure, photoLayout, onOpen }: { figure: ManualFigureRef; 
           </span>
         )}
       </span>
-      <span className="figure-title">{figureCardLabel(figure)}</span>
+      <span className={photoLayout ? 'figure-photo-caption' : 'figure-title'}>{figureCardLabel(figure)}</span>
     </button>
   );
 }
@@ -52,7 +52,7 @@ export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef
   return (
     <section className="figure-strip" aria-label={isPhotoOnly ? 'Foto unit dari brosur' : 'Gambar dari manual'}>
       <div className={`${isPhotoOnly ? 'figure-photo-grid' : 'figure-row'}${figures.length === 1 ? ' is-single' : ''}`}>
-        {figures.map(f => <FigureCard key={f.id} figure={f} photoLayout={isPhotoOnly} onOpen={() => onOpen(f)} />)}
+        {figures.map(f => <FigureCard key={f.id} figure={f} onOpen={() => onOpen(f)} />)}
       </div>
     </section>
   );

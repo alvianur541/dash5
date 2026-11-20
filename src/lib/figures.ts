@@ -143,10 +143,10 @@ function cleanPhotoLabel(title: string): string {
   const cleaned = title
     .replace(/^(?:Foto|Halaman brosur):\s*/i, '')
     .replace(/\s*[—–]\s*.*$/, '')
-    .replace(/\s*\((?:foto studio|versi [^)]+)\)/gi, '')
-    .replace(/^(?:ZAXIS\s*\d+[A-Z]*\s*\([^)]+\)|(?:ZX|ZW)\d+[\w-]*|ZAXIS\s*200)\s+/i, '')
-    .replace(/^dengan\s+opsi:\s*/i, '')
-    .replace(/\s+(?:ZX|ZW)\d+[\w-]*$/i, '')
+    .replace(/\s*\(foto studio\)/gi, '')
+    .replace(/^ZAXIS\s*\d+[A-Z]*\s*\(((?:ZX|ZW)\d+[\w-]*)\)/i, '$1')
+    .replace(/^((?:ZX|ZW)\d+[\w-]*) dengan opsi:/i, 'Opsi perlengkapan $1:')
+    .replace(/:\s+.*$/, '')
     .trim();
   const s = cleaned || title.replace(/^Foto:\s*/i, '').trim();
   return s.charAt(0).toUpperCase() + s.slice(1);
