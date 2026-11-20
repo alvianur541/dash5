@@ -549,7 +549,7 @@ export function ChatWindow({
               />
             );
           })}
-          {isTyping && <AnswerStatus events={agentEvents} />}
+          {isTyping && <AnswerStatus events={agentEvents} model={selectedModel} photo={!!messages[messages.length - 1]?.attachments?.length} />}
         </div>
       )}
 
