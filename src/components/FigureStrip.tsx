@@ -106,19 +106,22 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
 }) {
   const { url, error, retry } = useFigureUrl(figure.storagePath);
   const toast = useToast();
-  const [view, setView] = useState({ s: 1, x: 0, y: 0 });
+  const [panZoom, setView] = useState({ s: 1, x: 0, y: 0 });
   const [showFocus, setShowFocus] = useState(true);
-  const viewRef = useRef(view);
-  viewRef.current = view;
   const stageRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; s: number; mx: number; my: number; x: number; y: number } | null>(null);
-  const lastTap = useRef(0);
-  const [fit, setFit] = useState({ w: 0, h: 0 });
+  const tapStart = useRef<{ x: number; y: number; time: number } | null>(null);
+  const lastTap = useRef<typeof tapStart.current>(null);
+  const [viewport, setViewport] = useState({ w: 0, h: 0 });
 
-  useEffect(() => { setView({ s: 1, x: 0, y: 0 }); }, [figure.id]);
+  useEffect(() => {
+    setView({ s: 1, x: 0, y: 0 });
+    pointers.current.clear();
+    pinch.current = tapStart.current = lastTap.current = null;
+  }, [figure.id]);
   useEffect(() => {
     const opener = document.activeElement;
     closeRef.current?.focus();
@@ -127,55 +130,58 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
-    const ar = figure.width / figure.height;
     const measure = () => {
-      const W = el.clientWidth - 16, H = el.clientHeight - 16;
-      const w = Math.max(40, Math.min(W, H * ar));
-      setFit({ w, h: w / ar });
+      setViewport({ w: el.clientWidth, h: el.clientHeight });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [figure.width, figure.height]);
+  }, []);
 
-  const maxS = fit.w ? Math.max(1.5, Math.min(8, (figure.width / fit.w) * 1.5)) : 4;
-  const bound = useCallback((s: number, x: number, y: number) => {
-    const W = fit.w, H = fit.h;
-    return { s, x: clamp(x, W - W * s, 0), y: clamp(y, H - H * s, 0) };
-  }, [fit.w, fit.h]);
+  const fit = Math.max(0, Math.min((viewport.w - 16) / figure.width, (viewport.h - 16) / figure.height));
+  const width = figure.width * fit, height = figure.height * fit;
+  const maxS = fit ? clamp(1.5 / fit, 1.5, 8) : 4;
+  const bound = (scale: number, x: number, y: number) => {
+    const s = clamp(scale, MIN_S, maxS);
+    const dx = Math.max(0, (width * s - viewport.w) / 2);
+    const dy = Math.max(0, (height * s - viewport.h) / 2);
+    return { s, x: clamp(x, -dx, dx), y: clamp(y, -dy, dy) };
+  };
+  const view = bound(panZoom.s, panZoom.x, panZoom.y);
 
-  const zoomAt = useCallback((next: number, px: number, py: number) => {
-    const { s, x, y } = viewRef.current;
-    const s2 = clamp(next, MIN_S, maxS);
-    setView(bound(s2, px - (px - x) * (s2 / s), py - (py - y) * (s2 / s)));
-  }, [bound, maxS]);
+  const zoomAt = (factor: number, px: number, py: number) => {
+    setView(prev => {
+      const { s, x, y } = bound(prev.s, prev.x, prev.y);
+      const next = clamp(s * factor, MIN_S, maxS);
+      return bound(next, px - (px - x) * next / s, py - (py - y) * next / s);
+    });
+  };
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = stageRef.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 };
   };
 
   const onPointerDown = (e: ReactPointerEvent) => {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    pointers.current.set(e.pointerId, local(e));
+    const point = local(e);
+    pointers.current.set(e.pointerId, point);
     if (pointers.current.size === 2) {
+      tapStart.current = lastTap.current = null;
       const [a, b] = [...pointers.current.values()];
-      const { s, x, y } = viewRef.current;
+      const { s, x, y } = view;
       pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, x, y };
     } else if (pointers.current.size === 1) {
-      const now = Date.now();
-      if (now - lastTap.current < 300) {
-        const p = local(e);
-        zoomAt(viewRef.current.s > 1.2 ? 1 : Math.min(2.5, maxS), p.x, p.y);
-        lastTap.current = 0;
-      } else lastTap.current = now;
+      tapStart.current = { ...point, time: Date.now() };
     }
   };
   const onPointerMove = (e: ReactPointerEvent) => {
     const prev = pointers.current.get(e.pointerId);
     if (!prev) return;
     const cur = local(e);
+    const tap = tapStart.current;
+    if (tap && Math.hypot(cur.x - tap.x, cur.y - tap.y) > 8) tapStart.current = lastTap.current = null;
     pointers.current.set(e.pointerId, cur);
     if (pointers.current.size === 2 && pinch.current) {
       const [a, b] = [...pointers.current.values()];
@@ -183,20 +189,31 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
       const s2 = clamp(p.s * (Math.hypot(a.x - b.x, a.y - b.y) / p.d), MIN_S, maxS);
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       setView(bound(s2, mx - (p.mx - p.x) * (s2 / p.s), my - (p.my - p.y) * (s2 / p.s)));
-    } else if (pointers.current.size === 1 && viewRef.current.s > 1) {
-      const { s, x, y } = viewRef.current;
-      setView(bound(s, x + cur.x - prev.x, y + cur.y - prev.y));
+    } else if (pointers.current.size === 1 && view.s > 1) {
+      setView(state => {
+        const { s, x, y } = bound(state.s, state.x, state.y);
+        return bound(s, x + cur.x - prev.x, y + cur.y - prev.y);
+      });
     }
   };
   const onPointerUp = (e: ReactPointerEvent) => {
+    const tap = tapStart.current, last = lastTap.current;
+    const now = Date.now();
+    if (tap && e.type === 'pointerup' && now - tap.time < 300) {
+      if (last && now - last.time < 300 && Math.hypot(last.x - tap.x, last.y - tap.y) < 24) {
+        zoomAt((view.s > 1.2 ? 1 : 2.5) / view.s, tap.x, tap.y);
+        lastTap.current = null;
+      } else lastTap.current = { ...tap, time: now };
+    }
+    tapStart.current = null;
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
   };
   const onWheel = (e: ReactWheelEvent) => {
     const p = local(e);
-    zoomAt(viewRef.current.s * Math.exp(-e.deltaY * 0.0015), p.x, p.y);
+    zoomAt(Math.exp(-e.deltaY * 0.0015), p.x, p.y);
   };
-  const step = (k: number) => zoomAt(viewRef.current.s * k, fit.w / 2, fit.h / 2);
+  const step = (factor: number) => zoomAt(factor, 0, 0);
 
   const copyPn = async (pn: string) => {
     try { await navigator.clipboard.writeText(pn); toast(`Disalin: ${pn}`); } catch {}
@@ -246,9 +263,9 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
       </div>
       <div className="figure-lightbox-body" ref={bodyRef}>
         {url ? (
-          <div className="figure-stage" ref={stageRef} style={{ width: fit.w, height: fit.h }}
+          <div className="figure-stage" ref={stageRef}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onWheel={onWheel}>
-            <div className="figure-canvas" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
+            <div className="figure-canvas" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
               <img src={url} alt={figure.title} draggable={false} />
               {showFocus && figure.focus?.map((b, i) => (
                 <i key={i} className="figure-focus" style={{ left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%` }} />
