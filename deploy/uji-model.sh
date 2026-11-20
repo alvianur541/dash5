@@ -25,7 +25,11 @@ think = os.environ.get("THINK", "low")
 H = {"Authorization": "Bearer " + os.environ["TOKEN"], "Content-Type": "application/json"}
 if os.environ.get("PRIORITY") == "1":
     H["X-Vertex-AI-LLM-Shared-Request-Type"] = "priority"
-BASE = f"https://aiplatform.googleapis.com/v1beta1/projects/{project}/locations/global/publishers/google/models"
+G4 = os.environ.get("GEMINI4_LOCATION", "us")
+def BASE_FOR(m):
+    if m.startswith("gemini-4-") and G4 in ("us", "eu"):
+        return f"https://aiplatform.{G4}.rep.googleapis.com/v1/projects/{project}/locations/{G4}/publishers/google/models"
+    return f"https://aiplatform.googleapis.com/v1beta1/projects/{project}/locations/global/publishers/google/models"
 
 def call(url, body=None, headers=H, timeout=150):
     data = json.dumps(body).encode() if body is not None else None
@@ -71,12 +75,12 @@ for m in cands:
     body = {"contents": [{"role": "user", "parts": [{"text": "Balas satu kata: OK"}]}],
             "generationConfig": {"maxOutputTokens": 256, "thinkingConfig": {"thinkingLevel": "low"}}}
     try:
-        d = json.load(call(f"{BASE}/{m}:generateContent", body))
+        d = json.load(call(f"{BASE_FOR(m)}/{m}:generateContent", body))
         parts = ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])
         ok = any(p.get("text", "").strip() and not p.get("thought") for p in parts)
         body["generationConfig"]["thinkingConfig"]["thinkingLevel"] = "minimal"
         try:
-            call(f"{BASE}/{m}:generateContent", body).read()
+            call(f"{BASE_FOR(m)}/{m}:generateContent", body).read()
             mini = "diterima"
         except urllib.error.HTTPError as e:
             mini = f"DITOLAK ({e.code})"
@@ -110,7 +114,7 @@ def one(m):
     t0 = time.time()
     first, usage, chars, finish = None, {}, 0, None
     try:
-        r = call(f"{BASE}/{m}:streamGenerateContent?alt=sse", body)
+        r = call(f"{BASE_FOR(m)}/{m}:streamGenerateContent?alt=sse", body)
         hdr = time.time() - t0
         for raw in r:
             line = raw.decode("utf-8", "ignore").strip()
@@ -169,5 +173,5 @@ print("\n  Catatan: di produksi, waktu ke huruf pertama bertambah ~2-4 dtk (anal
       "\n  Bandingkan antar model pada tabel yang sama, bukan dengan angka produksi.")
 PY
 
-echo "Project: $PROJECT | pembanding: $BASELINE | run: $RUNS | priority: ${PRIORITY:-0}"
-TOKEN="$TOKEN" THINK="$THINK" PRIORITY="${PRIORITY:-0}" python3 "$TMP/uji.py" "$PROJECT" "$RUNS" "$BASELINE" "${MODELS:-}" "$SYS"
+echo "Project: $PROJECT | pembanding: $BASELINE | run: $RUNS | priority: ${PRIORITY:-0} | gemini-4 lewat: ${GEMINI4_LOCATION:-us}"
+GEMINI4_LOCATION="${GEMINI4_LOCATION:-us}" TOKEN="$TOKEN" THINK="$THINK" PRIORITY="${PRIORITY:-0}" python3 "$TMP/uji.py" "$PROJECT" "$RUNS" "$BASELINE" "${MODELS:-}" "$SYS"

@@ -13,6 +13,15 @@ async function getAccessToken() {
 }
 
 const GLOBAL_MODEL_RE = /^gemini-(?:[3-9]|[1-9][0-9])(?:[.-]|$)/;
+const GEMINI4_RE = /^gemini-4-/;
+const GEMINI4_LOCATION = ['us', 'eu', 'global'].includes(process.env.GEMINI4_LOCATION) ? process.env.GEMINI4_LOCATION : 'us';
+
+function modelBase(model) {
+  const loc = GEMINI4_RE.test(model) ? GEMINI4_LOCATION : 'global';
+  return loc === 'global'
+    ? `https://aiplatform.googleapis.com/v1beta1/projects/${PROJECT_ID}/locations/global`
+    : `https://aiplatform.${loc}.rep.googleapis.com/v1/projects/${PROJECT_ID}/locations/${loc}`;
+}
 
 async function resolveUpstream(model, { stream }) {
   const action = stream ? 'streamGenerateContent' : 'generateContent';
@@ -20,8 +29,7 @@ async function resolveUpstream(model, { stream }) {
 
   if (GLOBAL_MODEL_RE.test(model)) {
     if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
-    const base = `https://aiplatform.googleapis.com/v1beta1/projects/${PROJECT_ID}`
-               + `/locations/global/publishers/google/models/${model}:${action}${query}`;
+    const base = `${modelBase(model)}/publishers/google/models/${model}:${action}${query}`;
     if (VERTEX_API_KEY) {
       const sep = query ? '&' : '?';
       return {

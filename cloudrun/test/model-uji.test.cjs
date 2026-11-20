@@ -21,7 +21,11 @@ module.exports = async function () {
   t(gagal.dipakai[0] === 'gemini-4-hydrogen' && gagal.dipakai.at(-1) === biasa.dipakai[0] && gagal.hasil.includes('Halo')
     && gagal.meta.modelUsed === biasa.dipakai[0], 'model uji gagal → jatuh ke model produksi, teknisi tetap dapat jawaban');
   const { execFileSync } = require('node:child_process');
-  const url = execFileSync(process.execPath, ['-e', "process.env.VERTEX_API_KEY='k';process.env.GOOGLE_CLOUD_PROJECT='p';require('./server/upstream').resolveUpstream('gemini-4-hydrogen',{stream:true}).then(r=>console.log(r.url))"], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8' });
-  t(url.includes('//aiplatform.googleapis.com/v1beta1/') && url.includes('/locations/global/') && url.includes('gemini-4-hydrogen:streamGenerateContent'), 'Gemini 4 dikirim ke endpoint global, bukan regional');
+  const urlUntuk = (model, lokasi = '') => execFileSync(process.execPath, ['-e', `process.env.VERTEX_API_KEY='k';process.env.GOOGLE_CLOUD_PROJECT='p';process.env.GEMINI4_LOCATION='${lokasi}';require('./server/upstream').resolveUpstream('${model}',{stream:true}).then(r=>console.log(r.url))`], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8' });
+  const us = urlUntuk('gemini-4-hydrogen');
+  t(us.startsWith('https://aiplatform.us.rep.googleapis.com/v1/projects/p/locations/us/') && us.includes('gemini-4-hydrogen:streamGenerateContent?alt=sse'), 'Gemini 4 bawaan lewat endpoint multi-region us (global 429 untuk project kecil)', us);
+  t(urlUntuk('gemini-4-hydrogen', 'eu').startsWith('https://aiplatform.eu.rep.googleapis.com/v1/projects/p/locations/eu/'), 'GEMINI4_LOCATION=eu → endpoint eu');
+  t(urlUntuk('gemini-4-hydrogen', 'global').includes('//aiplatform.googleapis.com/v1beta1/projects/p/locations/global/'), 'GEMINI4_LOCATION=global → endpoint global');
+  t(urlUntuk('gemini-3.8-flash').includes('//aiplatform.googleapis.com/v1beta1/projects/p/locations/global/'), 'Gemini 3.x tetap lewat endpoint global');
   return done();
 };
