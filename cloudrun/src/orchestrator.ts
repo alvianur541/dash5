@@ -65,7 +65,7 @@ export const paketTanpaJenis = (pesan: string, q: string, component: string | nu
 
 const userTag = (userName: string, history: Message[]) =>
   `[Teknisi: ${userName} | ${jakartaTime()} WIB | Model AI: ${namaModel(MODEL)}${
-    history.some(m => m.role === 'assistant') ? ' | Jawaban lanjutan: JANGAN buka dengan salam waktu atau nama' : ` | Salam waktu: ${salamWaktu()}`}]`;
+    history.some(m => m.role === 'assistant') ? ' | Jawaban lanjutan: JANGAN buka dengan salam waktu atau nama' : ` | Waktu sekarang: ${salamWaktu().toLowerCase()}`}]`;
 
 async function lengkapiHargaAman(text: string, data = '', history: Message[] = []): Promise<string> {
   const sebelumnya = history.filter(m => m.role === 'assistant').slice(-2).map(m => m.content).join('\n\n');

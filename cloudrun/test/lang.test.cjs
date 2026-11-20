@@ -35,9 +35,9 @@ module.exports = async function () {
   t(sessionLang('halo', []) === 'id', 'tanpa riwayat -> default ID');
 
   const offEN = offTopicTemplate('Who is the president of France?');
-  t(/Sorry/.test(offEN) && !hasID(offEN), 'off-topic EN full English');
+  t(/\b(?:that one|unit)\b/.test(offEN) && !hasID(offEN), 'off-topic EN full English');
   const offOK = offTopicTemplate('ok', [{ role: 'user', content: 'Who is the president of France?' }]);
-  t(/Sorry/.test(offOK), 'off-topic mengikuti bahasa sesi');
+  t(/\b(?:that one|unit)\b/.test(offOK) && !hasID(offOK), 'off-topic mengikuti bahasa sesi');
 
   const fcEN = faultCodeNotFoundTemplate('11006-2', 'ZX200-5G', 'en');
   t(/was not found/.test(fcEN) && !hasID(fcEN), 'fault-code EN full English');

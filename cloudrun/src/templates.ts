@@ -128,16 +128,18 @@ export function foreignModelTemplate(foreign: string, activeModel: string, lang:
 
 export function offTopicTemplate(query = '', history: { role: string; content: string }[] = [], hint?: Lang | null): string {
   const lang = sessionLang(query, history, hint);
+  const pilih = <T,>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
   if (lang === 'en') {
-    return `Sorry, that one's outside what I cover.
-I can help with anything about your unit — fault codes, troubleshooting, specs, or parts.
-
-Anything on the unit I can check for you?`;
+    return pilih([
+      "Ha, that one's not in my manuals — I only know the unit: fault codes, troubleshooting, specs, parts.",
+      "Can't help with that one, sorry. Unit stuff though — codes, troubleshooting, specs, parts — I'm on it.",
+    ]);
   }
-  return `Maaf, pertanyaan itu di luar cakupanku.
-Aku bisa bantu seputar unit — fault code, troubleshooting, spec, atau parts.
-
-Ada yang bisa aku bantu cek?`;
+  return pilih([
+    'Wah, kalau itu aku nggak pegang datanya — urusanku cuma seputar unit: fault code, troubleshooting, spec, sama parts.',
+    'Yang itu di luar bahanku. Kalau soal unit — kode error, troubleshooting, spec, atau parts — silakan.',
+    'Aku nggak bisa jawab yang itu, datanya cuma manual unit. Ada yang lagi rewel di unitnya?',
+  ]);
 }
 
 export const RAG_LABEL = {
