@@ -1,19 +1,21 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { BookOpen, Pencil, Scan } from 'lucide-react';
-import type { AgentEvent, UnitModel } from '../types';
+import { BookOpen, ScanLine } from 'lucide-react';
+import type { AgentEvent } from '../types';
 
 type Phase = 'read' | 'lookup' | 'scan' | 'write';
-type Activity = { phase: Phase; title: string; detail: string };
+type Activity = { phase: Phase; text: string };
 const SOURCES: Record<string, string> = {
   search_technical_manual: 'Technical Manual',
   search_parts_catalog: 'Parts Catalog',
   search_engine_manual: 'Engine Manual',
 };
 
-function activity(events: AgentEvent[], model: UnitModel, photo: boolean): Activity {
+const sourceList = new Intl.ListFormat('id', { type: 'conjunction' });
+
+function activity(events: AgentEvent[], photo: boolean): Activity {
   const reading: Activity = photo
-    ? { phase: 'scan', title: 'Membaca foto', detail: model }
-    : { phase: 'read', title: 'Memahami pertanyaan', detail: model };
+    ? { phase: 'scan', text: 'Membaca foto' }
+    : { phase: 'read', text: 'Membaca pertanyaan' };
   let view = reading;
   const pending = new Map<string, number>();
   const matched = new Set<string>();
@@ -22,10 +24,10 @@ function activity(events: AgentEvent[], model: UnitModel, photo: boolean): Activ
     if (event.type === 'thinking') {
       const text = event.message?.trim().replace(/(?:…|\.{3})$/, '');
       if (!text || text === 'Menganalisa query') view = reading;
-      else if (/aspek/i.test(text)) view = { phase: 'read', title: 'Mengurai pertanyaan', detail: model };
-      else if (/hexindoparts/i.test(text)) view = { phase: 'lookup', title: 'Memeriksa harga suku cadang', detail: 'Hexindo Parts' };
-      else if (/diagnosis/i.test(text)) view = { phase: 'write', title: text, detail: model };
-      else view = { phase: /foto|gambar|monitor|terbaca|terlihat/i.test(text) ? 'scan' : 'read', title: text, detail: model };
+      else if (/aspek/i.test(text)) view = { phase: 'read', text: 'Mengurai pertanyaan' };
+      else if (/hexindoparts/i.test(text)) view = { phase: 'lookup', text: 'Memeriksa harga di Hexindo Parts' };
+      else if (/diagnosis/i.test(text)) view = { phase: 'write', text };
+      else view = { phase: /foto|gambar|monitor|terbaca|terlihat/i.test(text) ? 'scan' : 'read', text };
       continue;
     }
     if (!event.tool || (event.type !== 'tool_call' && event.type !== 'tool_result')) continue;
@@ -37,53 +39,41 @@ function activity(events: AgentEvent[], model: UnitModel, photo: boolean): Activ
 
     if (pending.size) {
       const names = [...pending.keys()].map(k => SOURCES[k] || 'Referensi');
-      const title = names.length > 1 ? 'Menelusuri beberapa sumber'
-        : pending.has('search_parts_catalog') ? 'Membuka katalog suku cadang' : 'Menelusuri referensi';
-      view = { phase: 'lookup', title, detail: names.join(' · ') };
+      view = { phase: 'lookup', text: `Membaca ${sourceList.format(names)}` };
     } else {
-      view = { phase: 'write', title: 'Merangkai jawaban', detail: matched.size
-        ? `Referensi ditemukan · ${[...matched].join(' · ')}` : 'Belum ada kecocokan pada pencarian ini' };
+      view = { phase: 'write', text: matched.size
+        ? `Menyusun jawaban dari ${sourceList.format(matched)}` : 'Menyusun jawaban' };
     }
   }
   return view;
 }
 
-function ActivityArt({ phase }: { phase: Phase }) {
-  return (
-    <span className="activity-art" aria-hidden="true">
-      <span key={phase} className={`activity-scene activity-${phase}`}>
-        {phase === 'read' && <span className="activity-wave"><i /><i /><i /><i /><i /><i /><i /></span>}
-        {phase === 'lookup' && <><BookOpen className="activity-book" /><i className="activity-leaf" /></>}
-        {phase === 'scan' && <><Scan className="activity-frame" /><i className="activity-scanlines" /></>}
-        {phase === 'write' && <><span className="activity-lines"><i /><i /><i /></span><Pencil className="activity-pencil" /></>}
-      </span>
-    </span>
-  );
+function ActivityMark({ phase }: { phase: Phase }) {
+  if (phase === 'lookup') return <BookOpen />;
+  if (phase === 'scan') return <ScanLine />;
+  return <i />;
 }
 
-export const AnswerStatus = memo(function AnswerStatus({ events, model, photo }: { events: AgentEvent[]; model: UnitModel; photo: boolean }) {
-  const { phase, title, detail } = activity(events, model, photo);
-  const [shown, setShown] = useState({ phase, title, detail });
+export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { events: AgentEvent[]; photo: boolean }) {
+  const { phase, text } = activity(events, photo);
+  const [shown, setShown] = useState({ phase, text });
   const shownAt = useRef(0);
   useEffect(() => {
-    if (phase === shown.phase && title === shown.title && detail === shown.detail) {
+    if (phase === shown.phase && text === shown.text) {
       if (!shownAt.current) shownAt.current = performance.now();
       return;
     }
     const timer = window.setTimeout(() => {
       shownAt.current = performance.now();
-      setShown({ phase, title, detail });
+      setShown({ phase, text });
     }, Math.max(130, 780 - (performance.now() - shownAt.current)));
     return () => window.clearTimeout(timer);
-  }, [phase, title, detail, shown]);
+  }, [phase, text, shown]);
 
   return (
-    <div className="answer-status" role="status" aria-atomic="true">
-      <ActivityArt phase={shown.phase} />
-      <div className="activity-copy">
-        <div className="activity-title" key={shown.title}>{shown.title}</div>
-        <div className="activity-detail">{shown.detail}</div>
-      </div>
+    <div className="markdown-body answer-status" role="status" aria-atomic="true">
+      <span>{shown.text}</span>{'\u2060'}
+      <span className={`activity-mark activity-${shown.phase}`} aria-hidden="true"><ActivityMark phase={shown.phase} /></span>
     </div>
   );
 });

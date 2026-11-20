@@ -318,7 +318,7 @@ const MessageItem = memo(function MessageItem({
               </TableSaveCtx.Provider>
             </Suspense>
           ) : (
-            <div className="markdown-body">
+            <div className={isStreaming ? 'markdown-body answer-stream' : 'markdown-body'}>
               <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
                 <TableSaveCtx.Provider value={!isStreaming && onSaveTable ? saveTable : undefined}>
                   <Markdown components={MD_COMPONENTS}>
@@ -326,7 +326,6 @@ const MessageItem = memo(function MessageItem({
                   </Markdown>
                 </TableSaveCtx.Provider>
               </Suspense>
-              {isStreaming && <span className="typewriter-cursor" aria-hidden="true" />}
             </div>
           )}
 
@@ -549,7 +548,7 @@ export function ChatWindow({
               />
             );
           })}
-          {isTyping && <AnswerStatus events={agentEvents} model={selectedModel} photo={!!messages[messages.length - 1]?.attachments?.length} />}
+          {isTyping && <AnswerStatus events={agentEvents} photo={!!messages[messages.length - 1]?.attachments?.length} />}
         </div>
       )}
 
