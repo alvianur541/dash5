@@ -11,7 +11,7 @@ module.exports = async () => {
   const saved = { on: process.env.ENABLE_MANUAL_FIGURES, models: process.env.MANUAL_FIGURES_MODELS, port: process.env.PORT };
   process.env.ENABLE_MANUAL_FIGURES = 'true';
   process.env.PORT = '0';
-  process.env.MANUAL_FIGURES_MODELS = 'ZX200-5G';
+  delete process.env.MANUAL_FIGURES_MODELS;
   const app = express();
   app.listen = () => {};
   const realRequire = createRequire(path.resolve(__dirname, '../server.js'));
@@ -64,7 +64,9 @@ module.exports = async () => {
 
     const live = await ask({ model: 'ZX200-5G', userInput: 'gambar fuse box', source: 'live' });
     t(seen.at(-1)?.enabled === false && !live.some(e => e.ev === 'figures'), 'Live Voice: figures mati');
-    const other = await ask({ model: 'ZX48U-5A', userInput: 'gambar fuse box' });
+    await ask({ model: 'ZX48U-5A', userInput: 'gambar mesin' });
+    t(seen.at(-1)?.enabled === true, 'ZX48U aktif dalam konfigurasi bawaan');
+    const other = await ask({ model: 'ZX65USB-5A', userInput: 'gambar fuse box' });
     t(seen.at(-1)?.enabled === false && !other.some(e => e.ev === 'figures'), 'model di luar canary: figures mati');
   } finally {
     await new Promise(resolve => server.close(resolve));

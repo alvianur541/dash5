@@ -247,7 +247,7 @@ For cylinder identification by manufacturer, use foto_unit with the manufacturer
 partNumbers: part numbers literally written in the message (e.g. "4179155", "YA00001400"), otherwise [].
 optional: true only when attachment/breaker/optional is mentioned.
 fullSheet: true ONLY when the technician explicitly asks for the WHOLE/complete diagram sheet ("diagram hidrolik lengkap",
-"full circuit", "skema keseluruhan", "lembar penuh", "semua rangkaian listrik"). Otherwise false. For a complete named harness sheet retain the harness name, e.g. "monitor harness".
+"full circuit", "skema keseluruhan", "lembar penuh", "semua rangkaian listrik"). Otherwise false. Keep the full sheet variant in component, including numbered harnesses ("overload alarm harness 2") or electrical options ("air conditioner", "auto shut-down"). An unspecified full circuit has component "".
 
 Examples:
 "Kitimkn sy gambat inner parts arm regenerative dan fungsiny" -> {"show":"explicit","purpose":"cara_kerja","component":"arm regenerative valve","system":"hidrolik","partNumbers":[],"optional":false}

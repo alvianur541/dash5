@@ -269,7 +269,8 @@ export async function generateResponseStream(
   const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]` : trimmed;
   const kasus = dataLabel === RAG_LABEL.manual && (diagnostic || adalahLaporan(trimmed)) ? blokKasus(history, trimmed) : '';
   const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit');
-  const petaPromise = figCfg?.enabled && ragContent && potonganKatalog(ragContent).length ? stage('figures', () => petaGambarKatalog(model, ragContent)) : null;
+  const katalog = figCfg?.enabled && ragContent ? potonganKatalog(ragContent) : [];
+  const petaPromise = katalog.length ? stage('figures', () => petaGambarKatalog(model, katalog)) : null;
   const batasGambar = Date.now() + FIGURE_GRACE_MS;
   const tenggat = async <T,>(p: Promise<T> | null) => {
     if (!p) return null;

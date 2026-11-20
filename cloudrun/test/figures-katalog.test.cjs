@@ -16,12 +16,26 @@ module.exports = async function () {
   const pot = potonganKatalog(`${RAG([6679, 6681])}\n\n---\n\nSection: OH PACKAGE - Main Pump\nModel: ZX200-5G\nKategori: OH PACKAGE\n    1  YB00001703    BRG;Roll   2`);
   t(pot.length === 2 && pot[0].section === 'PUMP;UNIT' && pot[0].pns.includes('YB00001703'), 'hanya chunk PARTS CATALOG yang dibaca (OH PACKAGE diabaikan), PN dari kolom tabel', JSON.stringify(pot.map(p => p.section)));
 
+  const engineRag = [
+    'Section: CRANKSHAFT, PISTON', 'Model: ZX48U-5A', 'Engine: YANMAR 4TNV88-BPHBB',
+    'Category: PARTS CATALOG', 'Catalog: ENGINE PARTS CATALOG', 'Parts List:',
+    '       1 | YNM129604-21000 | CRANKSHAFT ASSY | qty:1',
+  ].join('\n');
+  const engine = { ...FIGS[0], title: 'Mesin Yanmar 4TNV88: CRANKSHAFT, PISTON — gambar urai (hal. 015)',
+    kategori: 'ENGINE PARTS CATALOG', part_numbers: ['YNM12960421000'], storage_path: 'engine.webp' };
+  const body = { ...engine, kategori: 'PARTS CATALOG', storage_path: 'body.webp' };
+  const yanmar = petakanKatalog(potonganKatalog(engineRag), [body, engine]);
+  for (const pn of ['YNM129604-21000', 'YNM12960421000']) {
+    const refs = pilihGambarKatalog(yanmar, pn);
+    t(refs.length === 1 && refs[0].storagePath === engine.storage_path, 'kutipan ' + pn + ' hanya memakai katalog mesin dari section Yanmar');
+  }
+
   const fig = title => FIGS.find(f => f.title.startsWith(title));
   const cyl = FX.chunks.find(c => c.id === 6666);
   t(cocokKatalog(cyl.section, cyl.pns, fig('CYL.;ARM —')) > cocokKatalog(cyl.section, cyl.pns, fig('CYL.;BOOM (R) — gambar urai 1/2')),
     '"CYL.;ARM (WITH HOSE RUPTURE VALVE)" → gambar CYL.;ARM, bukan boom yang berbagi seal');
   const bucket = FX.chunks.find(c => c.id === 6672);
-  const petaBucket = petakanKatalog([bucket], FIGS);
+  const petaBucket = petakanKatalog([{ ...bucket, kategori: 'PARTS CATALOG' }], FIGS);
   t(/^CYL\.;BUCKET/.test(petaBucket[0]?.figures[0]?.title ?? ''), '"CYL.;BUCKET <K>" (kit) → gambar CYL.;BUCKET walau PN kit-nya juga ada di gambar boom', petaBucket[0]?.figures[0]?.title);
   t(cocokKatalog('AIR CONDITIONER UNIT', ['X1', 'X2', 'X3'], { title: 'ELECTRIC PARTS (5-2) — gambar urai (hal. 110)', part_numbers: ['X1', 'Y2', 'Y3'] }) === 0,
     'judul beda + PN sama cuma sedikit → tidak dianggap gambar section itu');

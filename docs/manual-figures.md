@@ -108,7 +108,7 @@ python tools/figures/upload.py --out out/zx200-5g-circuit --dry-run
 python tools/figures/upload.py --out out/zx200-5g-circuit
 
 # 4. Cloud Run env (canary)
-ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G  MANUAL_FIGURES_AUTO_ON_PN=false
+ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G,ZX48U-5A  MANUAL_FIGURES_AUTO_ON_PN=false
 ```
 
 Rollback: `ENABLE_MANUAL_FIGURES=false`. Untuk satu gambar yang salah: `update manual_figures set enabled=false

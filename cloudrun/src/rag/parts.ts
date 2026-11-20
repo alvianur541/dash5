@@ -49,14 +49,17 @@ export async function exactPartRows(pn: string, model: string): Promise<HybridRe
   if (!sb()) return [];
   const bulletin = isPartBulletin(pn);
   const suffix = bulletin ? '' : '(?:-?[A-Z]{1,4})?';
-  const pas = new RegExp(`(?:^|[^0-9A-Z])#?${pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${suffix}(?![0-9A-Z])`, 'i');
+  const yanmar = /^(YNM\d{6})-?(\d{5})$/i.exec(pn);
+  const literal = yanmar ? `${yanmar[1]}-?${yanmar[2]}` : pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pas = new RegExp(`(?:^|[^0-9A-Z])#?${literal}${suffix}(?![0-9A-Z])`, 'i');
   const sumber = bulletin ? ['TECHNICAL NEWS'] : SUMBER_PN;
   const urutan = (d: { metadata?: any }) => sumber.indexOf(d.metadata?.Kategori);
   try {
-    const { data } = await sb().from('documents').select('id, content, metadata')
-      .contains('metadata', bulletin ? { Model: model, Kategori: 'TECHNICAL NEWS' } : { Model: model })
-      .ilike('content', `%${escapeLike(pn)}%`)
-      .limit(40);
+    const query = sb().from('documents').select('id, content, metadata')
+      .contains('metadata', bulletin ? { Model: model, Kategori: 'TECHNICAL NEWS' } : { Model: model });
+    const { data } = await (yanmar
+      ? query.or(`content.ilike.%${yanmar[1]}-${yanmar[2]}%,content.ilike.%${yanmar[1]}${yanmar[2]}%`)
+      : query.ilike('content', `%${escapeLike(pn)}%`)).limit(40);
     const cocok = ((data ?? []) as Array<{ content: string; metadata?: any }>)
       .filter(d => d?.content && d.metadata?.Model === model && urutan(d) >= 0 && pas.test(d.content))
       .sort((a, b) => urutan(a) - urutan(b));

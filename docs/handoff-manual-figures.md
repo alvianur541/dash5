@@ -190,7 +190,7 @@ Pilot: **ZX200-5G Circuit Diagram (TTDCD-EN-01)** dengan 161 gambar.
    select count(*) from storage.objects where bucket_id = 'manual-figures';             -- harap 161
    ```
 5. **Merge + deploy** branch (alur biasa: push → Pak Dwi pull & rebuild), lalu set env Cloud Run:
-   `ENABLE_MANUAL_FIGURES=true`, `MANUAL_FIGURES_MODELS=ZX200-5G`, `MANUAL_FIGURES_AUTO_ON_PN=false`.
+   `ENABLE_MANUAL_FIGURES=true`, `MANUAL_FIGURES_MODELS=ZX200-5G,ZX48U-5A`, `MANUAL_FIGURES_AUTO_ON_PN=false`.
    Saat update env, **jangan menimpa env lain**.
 6. **Canary 7 hari:** pantau log `[figures]` dan `figs=` di `[ask]`, serta `usage_logs.tools_used` yang berisi
    `figures:*`. Feedback 👎 pada pesan bergambar menandakan gambar perlu dicek.
@@ -266,7 +266,7 @@ node supabase/tests/manual_figures.pglite.mjs out/circuit/manifest.json out/op/m
 
 ## Ekspansi berikutnya (belum dikerjakan)
 
-1. Circuit diagram model lain: ZX48U-5A (TAEA-EN-01), ZX138MF-5G (TTDAGF0-EN-01), ZW140 (TT4FE-E-00). Extractor
+1. Circuit Diagram ZX48U-5A sudah tersedia. Model berikutnya mencakup ZX138MF-5G (TTDAGF0-EN-01) dan ZW140 (TT4FE-E-00). Extractor
    memakai heuristik ZX200-5G; cek `review.html` per model. Beberapa halaman ZW140 berupa scan tanpa text layer
    dan butuh anchor manual.
 2. ~~Parts Catalog exploded view~~ selesai untuk ZX200-5G PDCD-E1-1 (43 gambar). Berikutnya: katalog outer/

@@ -17,11 +17,12 @@ const ROWS = [
 
 function fakeSupabase(rows, log) {
   function from() {
-    let kata = '';
+    let terms = [];
     const q = {
       select: () => q, contains: () => q, limit: () => q,
-      ilike: (_c, v) => { kata = v.replace(/%/g, '').toUpperCase(); return q; },
-      then: r => Promise.resolve({ data: rows.filter(x => x.content.toUpperCase().includes(kata)), error: null }).then(r),
+      ilike: (_c, v) => { terms = [v.replace(/%/g, '').toUpperCase()]; return q; },
+      or: v => { terms = v.split(',').map(p => p.slice('content.ilike.%'.length, -1).toUpperCase()); return q; },
+      then: r => Promise.resolve({ data: rows.filter(x => terms.some(s => x.content.toUpperCase().includes(s))), error: null }).then(r),
     };
     return q;
   }
@@ -36,6 +37,14 @@ module.exports = async () => {
   const cari = pn => runWithDeps(d, () => exactPartRows(pn, 'ZX200-5G'));
   const kat = rows => rows.map(r => r.metadata.Kategori);
 
+  const yRows = ['YNM129604-21000', 'YNM12960421000', 'YNM129604-210001'].map(content => ({
+    content, metadata: { Model: 'ZX48U-5A', Kategori: 'ENGINE PARTS CATALOG' },
+  }));
+  const { d: yd } = mockDeps([[]], { supabase: fakeSupabase(yRows, []) });
+  for (const code of ['YNM12960421000', 'YNM129604-21000']) {
+    const docs = await runWithDeps(yd, () => exactPartRows(code, 'ZX48U-5A'));
+    t(docs.length === 2 && docs.every(d => !d.content.endsWith('001')), 'PN Yanmar ' + code + ' menemukan dua ejaan persis');
+  }
   const kit = await cari('4451039');
   t(kat(kit).join() === 'PARTS CATALOG,OH PACKAGE', 'kit seal main pump: katalog dulu, lalu OH package; Workshop & 44510390 tidak ikut', JSON.stringify(kat(kit)));
   t(kat(await cari('YA00058283')).join() === 'CPM', 'PN di tabel CPM berspasi (tanpa |) ketemu');

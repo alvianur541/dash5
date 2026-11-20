@@ -84,6 +84,10 @@ module.exports = async function () {
   t(new Set(kunci).size === kunci.length && (kembar.suggestions ?? []).length <= 2, 'gambar & tombol tidak kembar (langkah prosedur sama hanya sekali)', JSON.stringify(kunci));
   const dua = pilih(I('explicit', 'wiring', 'stepping motor + ECF', 'listrik'));
   t(dua.figures.length === 2 && dua.figures.some(f => /STEPPING/.test(f.title)) && dua.figures.some(f => /ECF/.test(f.title)), 'jalur dua komponen → satu gambar per komponen', JSON.stringify(judul(dua)));
+  const brochurePhotos = ['Foto: Kursi operator di kabin ZX48U-5A', 'Foto: ZX48U-5A versi canopy — foto sampul brosur']
+    .map((title, i) => ({ ...ROWS[0], kind: 'photo', kategori: 'BROCHURE', keywords: [], lex_rank: 0, title, storage_path: String(i) }));
+  const gallery = selectFigures(I('explicit', 'foto_unit', ''), brochurePhotos, 'ZX48U-5A');
+  t(gallery.figures.length === 2 && gallery.figures[0].title === brochurePhotos[1].title, 'foto sampul unit tampil sebelum detail kabin');
   const foto = pilih(I('explicit', 'foto_unit', ''));
   t(foto.figures.length >= 4 && foto.figures.every(f => f.kind === 'photo'), 'foto unit → galeri foto brosur saja', foto.figures.length);
   const news = { ...ROWS.find(r => r.kind === 'photo'), kategori: 'TECHNICAL NEWS', lex_rank: 1, pn_hit: false };
@@ -115,7 +119,7 @@ module.exports = async function () {
       rpc: async (_fn, a) => ({ data: recall(a.p_terms, a.p_part_numbers), error: null }),
       from: () => { const q = { _t: '', select: () => q, eq: () => q, ilike: (_c, v) => { q._t = v.replace(/%/g, ''); return q; }, limit: () => q, then: r => r({ data: sheets.filter(s => s.title.includes(q._t)), error: null }) }; return q; },
     };
-    const cari = it => { const { d } = mockDeps([[]], { supabase: sb }); return runWithDeps(d, () => lookupFigures('ZX200-5G', it)); };
+    const cari = (it, model = 'ZX200-5G') => { const { d } = mockDeps([[]], { supabase: sb }); return runWithDeps(d, () => lookupFigures(model, it)); };
     const hanyaPn = await cari(I('explicit', 'umum', '', '', ['4179155']));
     t(hanyaPn.figures.length > 0 && hanyaPn.items?.some(x => /4179155/.test(x)), 'PN tanpa nama komponen atau tag tetap memanggil RPC');
     const biasa = await cari(I('explicit', 'cara_kerja', 'regenerative valve', 'hidrolik'));
@@ -130,6 +134,21 @@ module.exports = async function () {
     const penuh = await cari({ ...I('explicit', 'wiring', '', 'hidrolik'), fullSheet: true });
     t(penuh.figures.length === 1 && /Hydraulic Circuit Diagram/.test(penuh.figures[0].title), 'diminta "diagram hidrolik lengkap" → lembar penuh tampil', JSON.stringify(penuh.figures.map(f => f.title)));
     t(intentCadangan('kirim diagram hidrolik lengkap')?.fullSheet === true && intentCadangan('gambar wiring wiper motor')?.fullSheet === false, 'cadangan regex mengenali permintaan diagram lengkap');
+    sheets.splice(0, sheets.length, ...[
+      'Electrical Circuit Diagram (Air Conditioner) (Optional)', 'Electrical Circuit Diagram (Auto Shut-Down) (Optional)',
+      'Electrical Circuit Diagram (Standard)', 'Air Conditioner Floor Harness (Optional)', 'Floor Harness',
+      'Overload Alarm Harness 1 (Optional)', 'Overload Alarm Harness 2 (Optional)',
+    ].map(title => ({ ...sheets[0], title: title + ' (lembar penuh)' })));
+    for (const [component, optional, expected] of [
+      ['', false, 'Electrical Circuit Diagram (Standard)'], ['AC', false, 'Electrical Circuit Diagram (Air Conditioner)'],
+      ['auto shutdown', true, 'Electrical Circuit Diagram (Auto Shut-Down)'], ['', true, null],
+      ['floor harness', false, 'Floor Harness'], ['overload alarm harness 2', true, 'Overload Alarm Harness 2'],
+      ['overload alarm harness', true, null],
+    ]) {
+      const r = await cari({ ...I('explicit', 'wiring', component, 'listrik', [], optional), fullSheet: true }, 'ZX48U-5A');
+      t(expected ? r.figures.length === 1 && r.figures[0].title.startsWith(expected) : !r.figures.length,
+        'lembar ZX48U ' + (component || (optional ? 'opsi tanpa nama' : 'standar')) + ' → ' + (expected || 'ambigu'));
+    }
   }
 
   const swing = pilih(I('helpful', 'troubleshooting', 'swing', 'hidrolik'));

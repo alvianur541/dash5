@@ -1,7 +1,7 @@
 import { deps } from './deps';
 import type { ManualFigureRef } from './types';
 import type { FigureIntent, FigurePurpose } from './intent';
-import { manualAssemblies, singleManualAssembly } from './rag/terms';
+import { extractCatalogCode, manualAssemblies, singleManualAssembly } from './rag/terms';
 
 export type { ManualFigureRef };
 
@@ -51,6 +51,7 @@ const ada = (w: string, hay: string) => hay.includes(` ${w} `) || (w.length >= 4
 const judulRingkas = (t: string) => t.replace(/\s+·\s+.*$/, '').replace(/\s+—\s+langkah\s+\d+:.*?(?=\s\([^()]*\)\s*$|$)/i, '').replace(/\s*\[\d+\/\d+\]/g, '');
 const chipKey = (t: string) => norm(judulRingkas(t).split(/\s+—\s+/)[0].replace(/\s*\(\+.*$/, ''));
 const grupAssy = (c: FigureCandidate) => `${c.kategori}|${c.title.replace(/\s+—\s+gambar urai.*$/, '')}`;
+const katalogParts = (kategori: string) => kategori === 'PARTS CATALOG' || kategori === 'ENGINE PARTS CATALOG';
 
 function unitLain(title: string, model?: string): boolean {
   const asal = /^ZX(\d{2,3})/i.exec(model ?? '')?.[1];
@@ -84,7 +85,7 @@ function bobotMesin(p: FigurePurpose, t: string): number {
 
 function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
   const op = /operational principle/i.test(c.kategori), cd = /circuit/i.test(c.kategori);
-  const ws = c.kategori === 'WORKSHOP MANUAL', ts = c.kategori === 'TROUBLESHOOTING', pc = c.kategori === 'PARTS CATALOG';
+  const ws = c.kategori === 'WORKSHOP MANUAL', ts = c.kategori === 'TROUBLESHOOTING', pc = katalogParts(c.kategori);
   const om = c.kategori === 'OPERATOR MANUAL';
   const layout = c.keywords.includes('letak komponen');
   if (c.kind === 'photo') return p === 'foto_unit' ? 6 : p === 'perawatan' || p === 'spesifikasi' ? 0 : -6;
@@ -122,6 +123,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (tabelSeri && !serialBreak.test(c.title)) return null;
   if (c.kind === 'sheet' && /circuit/i.test(c.kategori) && !it.fullSheet) return null;
   if (c.kategori === 'ENGINE MANUAL' && it.system === 'hidrolik') return null;
+  if (c.kategori === 'ENGINE PARTS CATALOG' && it.system === 'hidrolik' && !c.pn_hit) return null;
   if (c.kategori === 'ENGINE MANUAL' && it.purpose === 'tes' && /\bspecial tool:/i.test(c.title)
     && !/\b(?:special tool|sst|tool number|installer|remover)\b/i.test(it.component)) return null;
   if (it.purpose === 'spesifikasi' && /\bworking range\b/i.test(it.component) && !/\bworking ranges?\b/i.test(c.title)) return null;
@@ -146,6 +148,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   const frasa = words.length >= 2 && judul.includes(` ${words.join(' ')} `) ? 2 : 0;
   const diJudul = words.filter(x => ada(x, judul)).length;
   let skor = w + cov * 4 + frasa + diJudul * 0.8 + Math.min(c.lex_rank, 1) + (c.cos_sim ?? 0) * 2 - c.title.length / 2000;
+  if (it.purpose === 'foto_unit' && !words.length && /\b(?:foto (?:sampul|pembuka)|tampak (?:depan|samping|belakang)|cover photo)\b/i.test(c.title)) skor += 3;
   if (c.pn_hit) skor += 10;
   if (/optional/i.test(c.title) && !it.optional) skor -= 2;
   return { c, skor };
@@ -244,17 +247,26 @@ async function ambilLembar(model: string, it: FigureIntent): Promise<FigureCandi
   if (!it.system && !namedSheet) return null;
   const title = namedSheet ? (/\bharness\b/i.test(it.component) ? 'Harness' : 'Connector Chart')
     : it.system === 'hidrolik' ? 'Hydraulic Circuit Diagram' : 'Electrical Circuit Diagram';
-  const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).eq('kind', 'sheet').eq('enabled', true)
+  const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).eq('kategori', 'Circuit Diagram').eq('kind', 'sheet').eq('enabled', true)
     .ilike('title', `%${title}%`).limit(32)).catch(() => null);
   if (res === 'timeout') return res;
   if (!res || (res as { error: unknown }).error) return 'error';
   const rows = ((res as { data: FigureCandidate[] | null }).data ?? []);
-  if (namedSheet) {
-    const terms = kata(it.component);
-    const matches = rows.filter(r => terms.every(w => ada(w, norm(r.title))));
-    return matches.length === 1 ? matches[0] : null;
-  }
-  return rows.find(r => it.system !== 'hidrolik' || /optional/i.test(r.title) === it.optional) ?? null;
+  const label = (s: string) => norm(s).replace(/\b(?:ac|air conditioning)\b/g, 'air conditioner')
+    .replace(/\bshutdown\b/g, 'shut down')
+    .replace(/\b(?:diagram|skema|circuit|rangkaian|electrical|electricity|listrik|hydraulic|hidrolik|wiring|standard|standar|optional|opsional|lembar|penuh|full|complete|lengkap|keseluruhan|seluruh|semua)\b/g, '')
+    .trim().replace(/\s+/g, ' ');
+  const name = label(it.component);
+  const terms = name.split(' ').filter(Boolean);
+  const matches = rows.filter(r => {
+    const optional = /\boptional\b/i.test(r.title);
+    if (!terms.length) return optional === it.optional;
+    const words = label(r.title).split(' ');
+    return (!it.optional || optional) && terms.every(w => words.includes(w));
+  });
+  const exact = matches.filter(r => label(r.title) === name);
+  const best = exact.length ? exact : matches;
+  return best.length === 1 ? best[0] : null;
 }
 
 async function cariKandidat(model: string, it: FigureIntent, terms: string[], embedding: number[] | null): Promise<FigureCandidate[] | 'timeout' | 'error'> {
@@ -332,17 +344,23 @@ export const MAX_GAMBAR_KATALOG = 4;
 const PN_BARIS_RE = /^[ \t]*[0-9A-Z]{1,5}[ \t]*\|[ \t]*([A-Z0-9][A-Z0-9-]{3,15})[ \t]*\|/gim;
 const PN_JAWABAN_RE = /\b[A-Z0-9][A-Z0-9-]{4,15}\b/gi;
 const pnBersih = (p: string) => p.replace(/-/g, '').toUpperCase();
-const kunciJudul = (s: string) => s.toUpperCase().replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '').replace(/[^0-9A-Z]+/g, '');
+const kunciJudul = (s: string) => s.toUpperCase().replace(/^MESIN [^:]+:\s*/, '').replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '').replace(/[^0-9A-Z]+/g, '');
 const dasarJudul = (s: string) => kunciJudul(s.toUpperCase().replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '')
   .replace(/\s+-\s+.*$/, '').replace(/(\s*\((?:WITH|W\/|REINFORCEMENT|OPT|FOR|GRAMMER|WITHOUT)[^)]*\))+\s*$/, ''));
 
 export interface PetaKatalog { section: string; pns: string[]; figures: FigureCandidate[] }
 
-export function potonganKatalog(rag: string): Array<{ section: string; pns: string[] }> {
-  return rag.split(/\n(?=Section:)/).filter(c => /^Kategori:\s*PARTS CATALOG\s*$/m.test(c)).map(c => ({
-    section: (/^Section:\s*([^\n]+)/m.exec(c)?.[1] ?? '').trim(),
-    pns: [...new Set([...c.matchAll(PN_BARIS_RE)].map(m => pnBersih(m[1])))],
-  })).filter(p => p.section && p.pns.length);
+interface PotonganKatalog { section: string; pns: string[]; kategori: string }
+
+export function potonganKatalog(rag: string): PotonganKatalog[] {
+  return rag.split(/\n(?=Section:)/).flatMap(c => {
+    const sumber = [...c.matchAll(/^(?:Catalog|Kategori|Category):[ \t]*((?:ENGINE )?PARTS CATALOG)[ \t]*\r?$/gim)].map(m => m[1].toUpperCase());
+    const section = /^Section:[ \t]*([^\n]+)/m.exec(c)?.[1]?.trim();
+    if (!sumber.length || !section) return [];
+    const pns = [...new Set([...c.matchAll(PN_BARIS_RE)].map(m => pnBersih(m[1])))];
+    const kategori = sumber.includes('ENGINE PARTS CATALOG') ? 'ENGINE PARTS CATALOG' : 'PARTS CATALOG';
+    return pns.length ? [{ section, pns, kategori }] : [];
+  });
 }
 
 export function cocokKatalog(section: string, pns: string[], f: Pick<FigureCandidate, 'title' | 'part_numbers'>): number {
@@ -356,21 +374,20 @@ export function cocokKatalog(section: string, pns: string[], f: Pick<FigureCandi
   return ok ? judul * 10 + rasio * 10 + sama / 100 : 0;
 }
 
-export function petakanKatalog(potongan: Array<{ section: string; pns: string[] }>, cands: FigureCandidate[]): PetaKatalog[] {
+export function petakanKatalog(potongan: PotonganKatalog[], cands: FigureCandidate[]): PetaKatalog[] {
   return potongan.map(p => {
-    const nilai = cands.filter(c => c.kind === 'exploded').map(c => ({ c, s: cocokKatalog(p.section, p.pns, c) })).filter(x => x.s > 0);
+    const nilai = cands.filter(c => c.kind === 'exploded' && c.kategori === p.kategori).map(c => ({ c, s: cocokKatalog(p.section, p.pns, c) })).filter(x => x.s > 0);
     const top = Math.max(0, ...nilai.map(x => x.s));
     const figures = nilai.filter(x => x.s >= top - 10).sort((a, b) => b.s - a.s || a.c.page_num - b.c.page_num).map(x => x.c);
     return { ...p, figures };
   }).filter(p => p.figures.length);
 }
 
-export async function petaGambarKatalog(model: string, rag: string): Promise<PetaKatalog[]> {
-  const potongan = potonganKatalog(rag);
+export async function petaGambarKatalog(model: string, potongan: PotonganKatalog[]): Promise<PetaKatalog[]> {
   if (!potongan.length) return [];
   const pns = [...new Set(potongan.flatMap(p => p.pns.slice(0, 60)))].slice(0, 400);
   const t0 = Date.now();
-  const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).eq('kategori', 'PARTS CATALOG')
+  const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).in('kategori', [...new Set(potongan.map(p => p.kategori))])
     .eq('kind', 'exploded').eq('enabled', true).overlaps('part_numbers', pns).limit(120)).catch(() => null);
   if (!res || res === 'timeout' || (res as { error: unknown }).error) {
     console.warn('[figures] katalog gagal (%s) %dms', res === 'timeout' ? 'timeout' : 'error', Date.now() - t0);
@@ -424,8 +441,8 @@ export const CATATAN_KATALOG_MENYUSUL = '\n\n[GAMBAR URAI PARTS CATALOG: aplikas
 
 export function gabungGambarKatalog(res: FigureResult | null, katalog: ManualFigureRef[], intent: FigureIntent): FigureResult | null {
   if (!katalog.length) return res;
-  const lain = (res?.figures ?? []).filter(f => !(f.kategori === 'PARTS CATALOG' && f.kind === 'exploded') && !katalog.some(k => k.storagePath === f.storagePath));
-  const usul = (res?.suggestions ?? []).filter(f => !(f.kategori === 'PARTS CATALOG' && f.kind === 'exploded') && ![...katalog, ...lain].some(k => k.storagePath === f.storagePath));
+  const lain = (res?.figures ?? []).filter(f => !(katalogParts(f.kategori) && f.kind === 'exploded') && !katalog.some(k => k.storagePath === f.storagePath));
+  const usul = (res?.suggestions ?? []).filter(f => !(katalogParts(f.kategori) && f.kind === 'exploded') && ![...katalog, ...lain].some(k => k.storagePath === f.storagePath));
   return {
     ...(res ?? { intent, more: [] }),
     figures: [...katalog, ...lain.slice(0, MAX_FIGURES)],
@@ -448,9 +465,11 @@ export function intentCadangan(text: string): FigureIntent | null {
   return {
     show: 'explicit', purpose,
     component: text.replace(BUANG_RE, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' '),
-    system: /\b(?:hidrolik|hydraulic|pompa|pump|valve|cylinder|silinder|swing|travel)\b/i.test(text) ? 'hidrolik'
+    system: /\b(?:harness|air conditioner|ac)\b/i.test(text) ? 'listrik'
+      : /\b(?:injection|injeksi|yanmar|4tnv88)\b/i.test(text) ? ''
+      : /\b(?:hidrolik|hydraulic|pompa|pump|valve|cylinder|silinder|swing|travel)\b/i.test(text) ? 'hidrolik'
       : /\b(?:listrik|electrical|relay|sensor|fuse|sekring|kabel|wiring|lampu|motor)\b/i.test(text) ? 'listrik' : '',
-    partNumbers: [...text.toUpperCase().matchAll(/\b([A-Z]{1,3}\d{5,12}|\d{7,10})\b/g)].map(m => m[1]).slice(0, 4),
+    partNumbers: (text.match(/\b[A-Z0-9-]+\b/gi) ?? []).map(t => extractCatalogCode(t)).filter((t): t is string => !!t).map(pnBersih).slice(0, 4),
     optional: /\b(?:optional|breaker|attachment)\b/i.test(text),
     fullSheet: /\b(?:diagram|skema|circuit|rangkaian)\b/i.test(text) && /\b(?:lengkap|keseluruhan|full|seluruh\w*|semua|lembar\s+penuh)\b/i.test(text),
   };
