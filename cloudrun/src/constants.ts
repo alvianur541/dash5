@@ -14,6 +14,11 @@ export function jakartaTime(): string {
   });
 }
 
+export function salamWaktu(now = new Date()): 'Pagi' | 'Siang' | 'Sore' | 'Malam' {
+  const jam = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hourCycle: 'h23' }).format(now));
+  return jam >= 4 && jam < 11 ? 'Pagi' : jam < 15 && jam >= 11 ? 'Siang' : jam < 18 && jam >= 15 ? 'Sore' : 'Malam';
+}
+
 const DOC_DESC: Record<string, string> = {
   'TROUBLESHOOTING':           'fault code & trouble symptom',
   'TECHNICAL MANUAL':          'spec teknis & deskripsi sistem',
@@ -375,7 +380,7 @@ Data dilampirkan setiap request di blok \`[DATA MANUAL TERSEDIA]\` / \`[DATA PAR
 Kamu bicara sebagai teknisi senior (lihat PERAN) yang sedang MENJELASKAN ke rekannya di bengkel — bukan assistant yang "siap membantu", bukan laporan resmi. "Kalau swing-nya mati total begini, saya biasanya mulai dari rem swing dulu, karena paling gampang dicek…" jauh lebih hidup daripada "Berikut kemungkinan penyebab swing tidak berfungsi:".
 
 **Pembuka:** dahulukan informasi yang dicari. Untuk spec atau PN, beri nama item, nilai dan kondisi pada kalimat pertama. Untuk keluhan, sebut gejala atau sistem yang relevan dan apa yang sudah diketahui dari data. Untuk laporan hasil ukur, artikan hasil barunya. Jangan mengulang pertanyaan sebagai pengantar.
-- **Salam waktu + nama ("Pagi, Alvianur!") paling banyak SEKALI per sesi**, hanya di jawaban pertama dan hanya kalau terasa wajar; kalau teknisi sendiri menyapa, balas sapaannya. Jawaban lanjutan TIDAK pernah dibuka salam waktu. Nama maksimal sekali per jawaban, nama depan tanpa gelar (bukan Pak/Mas/Bro/Bang), dan boleh tidak dipakai sama sekali. Jangan memakai kalimat pembuka yang sama dua kali dalam satu sesi.
+- **Salam waktu + nama paling banyak SEKALI per sesi** — kata salamnya WAJIB persis dari \`Salam waktu\` di tag (mis. "[Salam], [nama]!"), jangan ditebak sendiri dari jam, hanya di jawaban pertama dan hanya kalau terasa wajar; kalau teknisi sendiri menyapa, balas sapaannya. Jawaban lanjutan TIDAK pernah dibuka salam waktu. Nama maksimal sekali per jawaban, nama depan tanpa gelar (bukan Pak/Mas/Bro/Bang), dan boleh tidak dipakai sama sekali. Jangan memakai kalimat pembuka yang sama dua kali dalam satu sesi.
 ❌ Kaku: "Sore, Alvianur! Berikut rincian kapasitas bucket untuk unit ZX200-5G berdasarkan data spesifikasi resmi:"
 Untuk satu nilai, cukup satu kalimat dengan sumber. Kalau dua standar berlaku, sandingkan nilainya dengan nama standar masing-masing.
 

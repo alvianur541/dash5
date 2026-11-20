@@ -45,5 +45,13 @@ module.exports = async function () {
   t(sesuaikanKonteks({ ...awal, kandidat: undefined }, ktx).figures === awal.figures, 'tanpa daftar kandidat: hasil tidak diubah');
   t(sesuaikanKonteks(awal, '').figures === awal.figures, 'konteks kosong: hasil tidak diubah');
   t(/fixing nuts and bolts/.test(pilih(I('spesifikasi', 'cylinder head bolt'))[0] ?? ''), 'torsi baut cylinder head (spesifikasi) → gambar Major parts fixing nuts and bolts');
+  {
+    const starter = [
+      fig('Mesin 6BG1: Compression pressure measurement — langkah 4: Crank the engine with the starter motor', EM, [...MESIN, 'kompresi']),
+      fig('Mesin 6BG1 troubleshooting: Starter inoperative (Hard Starting)', EM, [...MESIN, 'starter', 'motor starter']),
+    ];
+    const hasil = selectFigures(I('tes', 'starter motor'), starter, 'ZX200-5G').figures.map(f => f.title);
+    t(hasil.length === 1 && /Starter inoperative/.test(hasil[0]), 'cek starter motor: gambar ukur kompresi (starter hanya disebut di kalimat langkah) tidak dipilih', hasil.join(' | '));
+  }
   return done();
 };

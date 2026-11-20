@@ -1,4 +1,4 @@
-import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, type PromptNeed } from './constants';
+import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, salamWaktu, type PromptNeed } from './constants';
 
 import { UnitModel, Message, InlineImage } from './types';
 import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
@@ -57,9 +57,15 @@ export function scrubLeaks(text: string): string {
   return out;
 }
 
+const PAKET_RE = /\b(?:paket|pket|pkt|package)\b/i;
+const JENIS_PAKET_RE = /\b(?:oh|o\/h|overhaul|reseal|turun\s+mesin|undercarriage|service|servis|ps|pms|pm|periodic|perawatan|maintenance|cpm|promo)\b|\d{3,5}/i;
+export const paketTanpaJenis = (pesan: string, q: string, component: string | null): boolean =>
+  PAKET_RE.test(pesan) && /\b(?:harga|hrg|hrga|hargany\w*|isi|daftar|list|parts?|brp|berapa)\b|^\s*(?:paket|pket|pkt)\s*\??\s*$/i.test(pesan)
+  && pesan.trim().split(/\s+/).length <= 6 && !JENIS_PAKET_RE.test(q) && !component;
+
 const userTag = (userName: string, history: Message[]) =>
   `[Teknisi: ${userName} | ${jakartaTime()} WIB | Model AI: ${namaModel(MODEL)}${
-    history.some(m => m.role === 'assistant') ? ' | Jawaban lanjutan: JANGAN buka dengan salam waktu atau nama' : ''}]`;
+    history.some(m => m.role === 'assistant') ? ' | Jawaban lanjutan: JANGAN buka dengan salam waktu atau nama' : ` | Salam waktu: ${salamWaktu()}`}]`;
 
 async function lengkapiHargaAman(text: string, data = '', history: Message[] = []): Promise<string> {
   const sebelumnya = history.filter(m => m.role === 'assistant').slice(-2).map(m => m.content).join('\n\n');
@@ -177,6 +183,13 @@ export async function generateResponseStream(
     console.info('[scope] model asing terdeteksi: %s (aktif: %s)', foreignModel, model);
     deps().meta.route = 'foreign_model';
     return streamCanned(foreignModelTemplate(foreignModel, model, lang), onChunk);
+  }
+
+  if (paketTanpaJenis(trimmed, q, resolved.component)) {
+    deps().meta.route = 'paket_tanya';
+    return streamCanned(lang === 'en'
+      ? 'Which package do you mean? The data has two kinds:\n- **Periodic Maintenance** by interval — type e.g. "package 500 hours" or "ps 2000".\n- **OH / reseal package** per component — type e.g. "OH package main pump" or "reseal package boom cylinder".\n\nName the package and I will list its parts with prices.'
+      : 'Paket yang mana? Di data ada dua jenis:\n- **Periodic Maintenance** per interval — ketik mis. "paket 500 jam" atau "ps 2000".\n- **Paket OH / reseal** per komponen — ketik mis. "paket OH main pump" atau "paket reseal boom cylinder".\n\nSebut paketnya, nanti saya tampilkan daftar part beserta harganya.', onChunk);
   }
 
   const casualExact = isCasualExact(q);

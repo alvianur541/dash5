@@ -142,6 +142,10 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   const judul = norm(judulRingkas(c.title));
   const hit = words.filter(x => ada(x, hay));
   const inti = words.filter(x => !GENERIK.has(x));
+  if (c.kategori === 'ENGINE MANUAL' && !c.pn_hit && inti.length) {
+    const subjek = norm(`${judulRingkas(c.title)} ${kw.join(' ')}`);
+    if (!inti.some(x => ada(x, subjek))) return null;
+  }
   const cov = words.length ? hit.length / words.length : 0;
   const cocok = c.pn_hit || (words.length > 0 && cov === 1) || (words.length >= 3 && cov >= 0.66 && inti.every(x => hit.includes(x)))
     || (c.cos_sim ?? 0) >= 0.72 || (!words.length && w > 0 && (it.purpose === 'foto_unit' || it.purpose === 'spesifikasi'));
