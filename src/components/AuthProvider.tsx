@@ -5,8 +5,6 @@ import { supabase } from '../services/supabase';
 import { clearFigureCaches } from '../lib/figures';
 import { watchIdle, idleExpired, markActive, clearActivity } from '../lib/idleLogout';
 
-const IDLE_MESSAGE = 'Kamu keluar otomatis karena 1 jam tidak ada aktivitas. Silakan masuk lagi.';
-
 async function endSession(): Promise<void> {
   await supabase?.auth.signOut().catch(() => null);
   await clearFigureCaches().catch(() => null);
@@ -72,7 +70,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(timeout);
       if (session?.user && idleExpired()) {
         await endSession();
-        setAuthError(IDLE_MESSAGE);
       } else if (session?.user) {
         setUser(toAuthUser(session.user));
       }
@@ -118,18 +115,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     await endSession();
+    setAuthError(null);
     setUser(null);
   };
 
   const uid = user?.uid;
   useEffect(() => {
     if (!uid) return;
-    return watchIdle(() => {
-      void endSession().then(() => {
-        setUser(null);
-        setAuthError(IDLE_MESSAGE);
-      });
-    });
+    return watchIdle(() => { void logout(); });
   }, [uid]);
 
   return (

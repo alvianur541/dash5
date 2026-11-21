@@ -22,6 +22,8 @@ import { useChat } from './hooks/useChat';
 import { useModelSwitch } from './hooks/useModelSwitch';
 import { useLiveVoice } from './hooks/useLiveVoice';
 
+const SCREEN_EASE = [0.22, 1, 0.36, 1] as const;
+
 const LIVE_ENABLED = import.meta.env?.VITE_LIVE_VOICE_ENABLED === 'true';
 
 export default function App() {
@@ -66,18 +68,33 @@ export default function App() {
 
   useInputBarHeight(inputBarRef, mainRef, user);
 
-  if (authLoading) {
-    return (
-      <div className="relative h-full flex items-center justify-center bg-[var(--bg-app)]">
-        <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
-      </div>
-    );
-  }
+  const screen = authLoading ? 'loading' : user ? 'app' : 'login';
 
-  if (!user) return <LoginPage theme={theme} onThemeToggle={toggleTheme} />;
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {screen === 'loading' ? (
+        <m.div key="loading" className="relative h-full flex items-center justify-center bg-[var(--bg-app)]"
+          exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+          <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
+        </m.div>
+      ) : !user ? (
+        <m.div key="login" className="h-full w-full bg-[var(--bg-app)]"
+          exit={{ opacity: 0, scale: 1.04, filter: 'blur(10px)', transition: { duration: 0.36, ease: SCREEN_EASE } }}>
+          <LoginPage theme={theme} onThemeToggle={toggleTheme} />
+        </m.div>
+      ) : (
+        <m.div key={`app-${user.uid}`} className="screen-app h-full w-full"
+          initial={{ opacity: 0, scale: 0.985, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
+          exit={{ opacity: 0, scale: 0.97, filter: 'blur(8px)', transition: { duration: 0.34, ease: SCREEN_EASE } }}
+          transition={{ duration: 0.5, ease: SCREEN_EASE }}>
+          {renderApp(user.uid, (user.displayName || 'Operator').split(' ')[0])}
+        </m.div>
+      )}
+    </AnimatePresence>
+  );
 
-  const userName = (user.displayName || 'Operator').split(' ')[0];
-
+  function renderApp(userUid: string, userName: string) {
   return (
     <>
     <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
@@ -154,7 +171,7 @@ export default function App() {
         </StatusBanner>
 
         <ChatWindow
-          key={`${user.uid}:${currentSessionId ?? "new"}`}
+          key={`${userUid}:${currentSessionId ?? "new"}`}
           messages={messages}
           isTyping={isTyping}
           isStreaming={isStreaming}
@@ -172,7 +189,7 @@ export default function App() {
             <LiveBar phase={livePhase} unit={selectedModel} onStop={liveStop} onInterrupt={liveInterrupt} />
           ) : (
             <MessageInput
-              key={user.uid}
+              key={userUid}
               onSendMessage={handleSendMessage}
               disabled={isTyping}
               selectedModel={selectedModel}
@@ -218,4 +235,5 @@ export default function App() {
     </div>
     </>
   );
+  }
 }

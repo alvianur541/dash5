@@ -37,11 +37,11 @@ test('logout clears the stored Supabase session even when the network sign-out f
   assert.match(end, /sb-\.\+-auth-token/);
 });
 
-test('auto logout after 1 hour idle uses the same full sign-out and tells the user why', () => {
+test('auto logout after 1 hour idle uses the same full sign-out, silently', () => {
   const src = read('components/AuthProvider.tsx');
-  assert.match(src, /watchIdle\(\(\) => \{\s*void endSession\(\)/);
-  assert.match(src, /idleExpired\(\)\)\s*\{\s*await endSession\(\)/);
-  assert.match(src, /1 jam tidak ada aktivitas/);
+  assert.match(src, /watchIdle\(\(\) => \{ void logout\(\); \}\)/);
+  assert.match(src, /idleExpired\(\)\)\s*\{\s*await endSession\(\);\s*\}/);
+  assert.doesNotMatch(src, /tidak ada aktivitas/);
 });
 
 test('login does not publish shared demo credentials or autofill', () => {

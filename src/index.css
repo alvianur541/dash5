@@ -968,6 +968,26 @@ table.sticky-pn thead th { background: var(--bg-card-hover); }
 
 .login-theme-btn { position: absolute; top: max(20px, env(safe-area-inset-top)); right: 20px; }
 
+.login-glow {
+  position: absolute; left: 50%; top: 42%; width: 340px; height: 240px; margin: -120px 0 0 -170px;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-main) 16%, transparent), transparent);
+  filter: blur(18px);
+}
+.dark-theme .login-glow { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-main) 24%, transparent), transparent); }
+
+.login-submit {
+  box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 6px 18px -8px color-mix(in srgb, var(--accent-main) 70%, transparent);
+  transition: filter 0.2s, box-shadow 0.25s, opacity 0.2s;
+}
+.login-submit:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.22) inset, 0 10px 24px -8px color-mix(in srgb, var(--accent-main) 80%, transparent);
+}
+.login-submit:disabled { opacity: 0.85; }
+.login-submit-icon { transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+.login-submit:hover:not(:disabled) .login-submit-icon { transform: translateX(3px); }
+
 
 @media (hover: hover) and (pointer: fine) {
   .topbar-hamburger:hover { background: rgba(255,255,255,0.08); }

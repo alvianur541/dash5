@@ -4,7 +4,7 @@ import App from './App.tsx';
 import { AuthProvider } from './components/AuthProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider } from './components/Toast';
-import { LazyMotion, domAnimation } from 'motion/react';
+import { LazyMotion, MotionConfig, domAnimation } from 'motion/react';
 import './index.css';
 
 import { registerSW } from 'virtual:pwa-register';
@@ -20,11 +20,13 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       <LazyMotion features={domAnimation}>
-        <AuthProvider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
-        </AuthProvider>
+        <MotionConfig reducedMotion="user">
+          <AuthProvider>
+            <ToastProvider>
+              <App />
+            </ToastProvider>
+          </AuthProvider>
+        </MotionConfig>
       </LazyMotion>
     </ErrorBoundary>
   </StrictMode>,

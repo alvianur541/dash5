@@ -24,7 +24,7 @@ function renderApp(hostname, user = null, dismissed = false, loading = false) {
     const localRequire = id => {
       if (id.endsWith('/AuthProvider')) return { useAuth: () => ({ user, loading, login() {}, authError: null }) };
       if (id.includes('/hooks/')) return hooks;
-      if (id === 'motion/react') return { m: { div: 'div', form: 'form' }, AnimatePresence: React.Fragment };
+      if (id === 'motion/react') return { m: new Proxy({}, { get: (_, tag) => tag }), AnimatePresence: ({ children }) => React.createElement(React.Fragment, null, children) };
       if (id.startsWith('.')) {
         const name = path.basename(id);
         if (id.includes('components/') && name !== 'LoginPage') {
