@@ -174,6 +174,11 @@ module.exports = async function () {
     'kasus 21 Nov "kirim detail gambarnya" sesudah berat travel device: komponen kosong diisi assembly dari judul section, bukan "GEARBOX ASSEMBLY"', gearbox?.component);
   t(intentDariRag('Section: ENGINE INSPECTION - CYLINDER HEAD\nModel: ZX200-5G', I('explicit', 'tes', ''))?.component === 'CYLINDER HEAD',
     'judul section berawalan kategori (ENGINE INSPECTION) tetap memakai bagian komponennya');
+  t(intentDariRag('Section: ENGINE TROUBLESHOOTING - WHITE EXHAUST SMOKE\nModel: ZX200-5G', I('helpful', 'troubleshooting', 'engine'))?.component === 'WHITE EXHAUST SMOKE',
+    'kasus 21 Nov "unit ngasep putih": komponen umum "engine" diganti subjek judul section (white exhaust smoke)');
+  const spekSwing = selectFigures(I('explicit', 'spesifikasi', 'swing motor', 'hidrolik'), recall(['swing', 'swing motor', 'maintenance standard', '#workshop']), 'ZX200-5G');
+  t(spekSwing.figures.some(f => f.kategori === 'WORKSHOP MANUAL') || !ROWS.some(r => r.kategori === 'WORKSHOP MANUAL' && (r.keywords || []).includes('maintenance standard') && /swing motor/i.test(r.title)),
+    'kasus 21 Nov "spesifikasi swing motor": halaman Maintenance Standard (tag maintenance standard) boleh dipakai', spekSwing.figures.map(f => f.title).join(' | ') || spekSwing.reason);
   t(selectFigures(I('helpful', 'troubleshooting', 'engine', ''), recall(['engine']), 'ZX200-5G').figures.length === 0,
     'gambar tidak-diminta untuk komponen umum saja ("engine") tidak ditebak');
   const diminta = pilih(I('explicit', 'cara_kerja', 'center joint', 'hidrolik'));

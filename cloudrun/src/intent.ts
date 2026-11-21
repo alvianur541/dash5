@@ -161,6 +161,7 @@ Examples (show / purpose / component):
 - "Gmbatny kirim" after correcting an installation question to plate valve → explicit / rakit / valve plate. For pins on the EC motor cable → helpful / konektor / stepping motor. For the path from EC motor to ECU → explicit / wiring / stepping motor + ECF.
 - "berapa torsi baut cylinder head" → helpful / spesifikasi / cylinder head bolt. "mna gambarnya" after that → explicit, same purpose and component. Engine valve height for fitting an insert → helpful / spesifikasi / valve depression + valve seat insert.
 - A relay location → explicit / letak / named relay. A swing failure → helpful / troubleshooting / swing. Asking for its inspection drawing → explicit / tes / swing.
+- Symptoms and checks name the specific subject, never just "engine", "mesin", "engine valve" or "smoke": "unit ngasep putih" / "asap putih tebal" → helpful / troubleshooting / white exhaust smoke (black smoke → dark exhaust smoke); "cara pengecekan valve pada engine" / "setel klep" → helpful / tes / valve clearance; "spesifikasi swing motor" → helpful / spesifikasi / swing motor.
 - Working range → spesifikasi / working range; side cab glass dimensions → spesifikasi / cab glass. A part photo by literal PN → explicit / urai, with the PN in partNumbers.
 - "Foto unitny" → explicit / foto_unit / "". "kirim diagram hidrolik lengkap" → explicit / wiring / "" with system hidrolik and fullSheet true.
 - No drawing helps → none / umum / "": "harga seal kit swing motor", "berapa berat travel device", "parts ps 2000 jam", "Hei gemini".

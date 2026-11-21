@@ -73,6 +73,10 @@ function unitLain(title: string, model?: string): boolean {
   return !!asal && disebut.length > 0 && !disebut.includes(asal);
 }
 
+const JUDUL_PROSEDUR: Partial<Record<FigurePurpose, string[]>> = {
+  bongkar: ['disassembly'], rakit: ['assembly'], lepas_pasang: ['removal and installation'],
+};
+
 const PROSEDUR: Partial<Record<FigurePurpose, RegExp>> = {
   bongkar: /^Disassembly\b/, rakit: /^(?:Assembly|Installation)\b|— Installation\b/, lepas_pasang: /^(?:Removal|Installation)\b|— (?:Removal|Installation)\b/,
 };
@@ -115,7 +119,7 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
     case 'tes': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 3 : 5) : ws ? 0 : op ? 0 : -3;
     case 'troubleshooting': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 5 : 3) : op && !layout ? 2 : cd ? 1 : -4;
     case 'foto_unit': return -6;
-    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : ws && /^Removal and Installation\b/i.test(c.title) ? 1 : -4;
+    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : ws && c.keywords.includes('maintenance standard') ? 5 : ws && /^Removal and Installation\b/i.test(c.title) ? 1 : -4;
     case 'perawatan': case 'pengoperasian': return om ? 5 : -2;
     default: return op ? 2 : cd ? 1 : ws || pc ? -2 : 0;
   }
@@ -179,6 +183,11 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   let skor = w + cov * 4 + frasa + diJudul * 0.8 + Math.min(c.lex_rank, 1) + (c.cos_sim ?? 0) * 2 - c.title.length / 2000;
   if (it.purpose === 'foto_unit' && !words.length && /\b(?:foto (?:sampul|pembuka)|tampak (?:depan|samping|belakang)|cover photo)\b/i.test(c.title)) skor += 3;
   if (c.pn_hit) skor += 10;
+  const prosedur = JUDUL_PROSEDUR[it.purpose];
+  if (prosedur) {
+    if (!/—\s*langkah\s+\d/i.test(c.title)) skor += 0.6;
+    if (it.component.trim() && prosedur.some(v => judul.trim().startsWith(norm(`${v} of ${it.component}`).trim()))) skor += 2;
+  }
   if (/optional/i.test(c.title) && !it.optional) skor -= 2;
   return { c, skor };
 }
@@ -330,7 +339,10 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   const tanpaTag = terms.filter(t => !tag.has(t));
   const frasa = tanpaTag.filter(t => t.includes(' '));
   const perSubject = it.matchHeading ? it.component.split('+').map(s => [s.trim()]) : [];
-  const searches = perSubject.length ? perSubject : [terms, tanpaTag, frasa];
+  const searches = perSubject.length ? perSubject : [terms, tanpaTag, frasa,
+    ...(it.purpose === 'spesifikasi' && tanpaTag.length ? [[...tanpaTag, 'maintenance standard', '#workshop']] : []),
+    ...(JUDUL_PROSEDUR[it.purpose] && it.component.trim() && !it.component.includes('+')
+      ? [[...JUDUL_PROSEDUR[it.purpose]!.map(v => `${v} of ${it.component.trim().toLowerCase()}`), '#workshop']] : [])];
   const kueri = searches.filter((t, i, all) => t.length && all.findIndex(x => x.join('|') === t.join('|')) === i);
   if (!kueri.length) kueri.push([]);
   let data = await Promise.all(kueri.map(t => cariKandidat(model, it, t, null))).then(hasil => {
@@ -509,19 +521,25 @@ export function intentCadangan(text: string): FigureIntent | null {
   };
 }
 
-const JUDUL_KATEGORI_RE = /^(?:ENGINE (?:INSPECTION|ASSEMBLY|DISASSEMBLY|REPAIR)|GENERAL|TROUBLESHOOTING\w*|COMPONENT SPECS|SECTION|MAINTENANCE|OPERATION|OPERATOR|SYSTEM|SPECIFICATIONS?)\b/i;
+const JUDUL_KATEGORI_RE = /^(?:ENGINE (?:INSPECTION|ASSEMBLY|DISASSEMBLY|REASSEMBLY|REPAIR|TROUBLESHOOTING|MAINTENANCE)|GENERAL|TROUBLESHOOTING\w*|COMPONENT (?:SPECS|OPERATION)|SECTION|MAINTENANCE(?: STANDARD)?|PERFORMANCE STANDARD|(?:HYDRAULIC|ELECTRICAL) SYSTEM|OPERATION|OPERATOR|SYSTEM|SPECIFICATIONS?)\b/i;
+
+export const komponenGenerik = (component: string): boolean => {
+  const words = kata(component);
+  return words.length === 1 && GENERIK.has(words[0]);
+};
 
 export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | null {
   if (it.fullSheet || it.partNumbers.length || it.component.includes('+')) return null;
   const words = kata(it.component);
   const inti = words.filter(w => !GENERIK.has(w));
-  const required = inti.length ? inti : words;
+  const bebas = !words.length || komponenGenerik(it.component);
+  const required = bebas ? [] : inti.length ? inti : words;
   for (const [, judul] of rag.matchAll(/^Section:\s*([^\n]+)/gim)) {
     const assemblies = manualAssemblies(judul);
     if (it.assembly && assemblies.length && !assemblies.includes(it.assembly)) continue;
     const segmen = judul.split(/\s+-\s+/).map(s => s.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
-    const pokok = !words.length && segmen.length > 1 && !JUDUL_KATEGORI_RE.test(segmen[0]) ? segmen[0] : segmen.at(-1) ?? '';
-    const komponen = pokok.split(/\s+/).slice(0, 5).join(' ');
+    const pokok = bebas && segmen.length > 1 && !JUDUL_KATEGORI_RE.test(segmen[0]) ? segmen[0] : segmen.at(-1) ?? '';
+    const komponen = pokok.split(/\s*(?:,|&|\band\b)\s*/i)[0].split(/\s+/).slice(0, 5).join(' ');
     if (!komponen || komponen.toLowerCase() === it.component.toLowerCase()) continue;
     const hay = norm(komponen);
     if (!required.every(w => ada(w, hay))) continue;

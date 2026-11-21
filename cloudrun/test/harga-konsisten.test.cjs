@@ -30,6 +30,12 @@ module.exports = async () => {
     t(o.includes('Coba cek nomor seri unitnya di nameplate.'), 'ID: saran S/N tetap ada');
   }
   {
+    const unit = 'Harga unit excavator ZX210 tidak tersedia di data promo maupun katalog part.\n\nNamun, jika yang dimaksud adalah harga parts promo untuk varian ZX210, berikut beberapa item:\n\n| Part Number | Nama Part | Harga |\n| :--- | :--- | :--- |\n| `1102302` | ROD;PISTON | Rp 40.600.640 |';
+    const o = await run(unit);
+    t(!/tidak tersedia/.test(o) && /^Jika yang dimaksud adalah harga parts promo/.test(o),
+      'kasus 21 Nov "Harga exca Hitachi 210": kalimat klaim dibuang tanpa menyisakan "Namun," menggantung di awal jawaban', o.slice(0, 80));
+  }
+  {
     const ppn = '| Part Number | Nama Part | Harga Promo |\n| :--- | :--- | :--- |\n| `1102302` | ROD;PISTON | Rp 40.600.640 |\n\nHarga belum termasuk PPN (periode promo berlaku 8 Oktober 2026 – 31 Desember 2026).';
     t((await run(ppn)).includes('Harga belum termasuk PPN'), 'catatan PPN promo tidak ikut terbuang');
     const kosong = '| Part Number | Nama Part | Harga |\n| :--- | :--- | :--- |\n| `ZD00003084` | ROD;PISTON | Belum tersedia |\n\nHarga `ZD00003084` tidak terdaftar di hexindoparts.com.';

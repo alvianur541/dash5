@@ -301,16 +301,23 @@ const KLAIM_LAIN_RE = new RegExp([
 ].join('|'), 'i');
 const klaim = (k: string) => KLAIM_TANPA_HARGA_RE.test(k) || KLAIM_LAIN_RE.test(k) || /\bprice\b[^.?!]*\b(?:not (?:yet )?available|unavailable|not (?:checked|retrieved))\b/i.test(k);
 const KALIMAT_RE = /.+?(?:[.?!]+(?=\s|$)\s*|$)/g;
+const SAMBUNG_AWAL_RE = /^(\s*)(?:namun|tapi|tetapi|akan tetapi|however|but)\s*,?\s*(\S)/i;
 function buangKlaimTanpaHarga(text: string): string {
+  let lepas = false;
   return text.split('\n').map(l => {
-    if (l.trim().startsWith('|')) return l;
+    if (l.trim().startsWith('|')) { lepas = false; return l; }
     const kal = l.match(KALIMAT_RE)?.filter(Boolean) ?? [l];
     const sisa = kal.map(k => {
       if (!klaim(k) || /Belum tersedia\b/.test(k) && /\|/.test(k)) return k;
       const potong = k.replace(/,\s*(?:dan|tapi|namun|but|and)\b.*?[.?!]*(\s*)$/i, '.$1');
       return potong !== k && !klaim(potong) ? potong : '';
     }).filter(Boolean);
-    return sisa.join('') === kal.join('') ? l : sisa.join('').trim();
+    const berubah = sisa.join('') !== kal.join('');
+    const baris = berubah ? sisa.join('').trim() : l;
+    const awalKalimat = berubah || (lepas && baris.trim() !== '');
+    if (baris.trim()) lepas = berubah && !sisa.length;
+    else if (berubah) lepas = true;
+    return awalKalimat ? baris.replace(SAMBUNG_AWAL_RE, (_, s: string, c: string) => s + c.toUpperCase()) : baris;
   }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 function buangHargaProsaTakSah(line: string, sah: (d: string) => boolean): string {
