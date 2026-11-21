@@ -134,7 +134,8 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (it.purpose === 'cara_kerja' && !c.pn_hit && /\b(?:adjustment|inspection|test) procedure\b/i.test(c.title)) return null;
   if (it.purpose === 'cara_kerja' && /\bflow combiner\b/i.test(it.component) && /\bauxiliary flow combiner\b/i.test(c.title)
       && !/\baux(?:iliary)?\b/i.test(it.component) && !it.optional) return null;
-  if (it.partNumbers.length && it.purpose === 'urai' && !c.pn_hit) return null;
+  if (it.partNumbers.length && (it.purpose === 'urai' || it.purpose === 'foto_unit') && !c.pn_hit) return null;
+  if (c.kategori === FOTO_PART && !c.pn_hit && !words.length) return null;
   if (it.purpose === 'foto_unit' && words.some(w => w === 'kyb' || w === 'hengli')
       && !words.filter(w => w === 'kyb' || w === 'hengli').some(w => ada(w, norm(c.title)))) return null;
   if (it.purpose === 'tes' && /\bvalve clearance\b/i.test(it.component) && /adjust the belt tension/i.test(c.title)) return null;
@@ -203,7 +204,7 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
   const grupPn = new Set(cands.filter(c => c.pn_hit && !unitLain(c.title, model)).map(grupAssy));
   const bagian = it.component.split('+').map(kata).filter(b => b.length);
   const words = [...new Set(bagian.flat())];
-  if (it.partNumbers.length && !words.length && grupPn.size > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: grupPn.size };
+  if (it.partNumbers.length && !words.length && it.purpose !== 'foto_unit' && grupPn.size > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: grupPn.size };
   if (it.show === 'helpful' && !it.partNumbers.length && words.length > 0 && words.every(w => GENERIK.has(w))) return { ...base, reason: 'no_match' };
   const hay = konteks.trim() ? norm(konteks) : '';
   const nilai = (ws: string[]) => cands.map(c => nilaiKandidat(it, ws, c, model)).filter((n): n is Nilai => !!n)
@@ -220,7 +221,11 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
   if (!urut.length) return { ...base, reason: 'no_match' };
 
   if (it.purpose === 'foto_unit') {
-    const foto = urut.filter(n => n.c.kind === 'photo').slice(0, MAX_PHOTO_FIGURES);
+    const semuaFoto = urut.filter(n => n.c.kind === 'photo');
+    const part = semuaFoto[0]?.c.kategori === FOTO_PART;
+    const foto = part
+      ? semuaFoto.filter(n => n.c.kategori === FOTO_PART && n.skor >= semuaFoto[0].skor - 3).slice(0, MAX_FOTO_PART)
+      : semuaFoto.slice(0, MAX_PHOTO_FIGURES);
     if (foto.length) return { ...base, figures: foto.map(n => toRef(n.c)) };
   }
   const top = urut[0].skor;
@@ -311,7 +316,7 @@ async function ambilLembar(model: string, it: FigureIntent): Promise<FigureCandi
 
 async function cariKandidat(model: string, it: FigureIntent, terms: string[], embedding: number[] | null): Promise<FigureCandidate[] | 'timeout' | 'error'> {
   const res = await denganBatas(deps().supabase.rpc('match_manual_figures', {
-    p_model: model, p_terms: terms, p_part_numbers: it.partNumbers,
+    p_model: model, p_terms: terms, p_part_numbers: [...new Set(it.partNumbers.flatMap(varianPn))],
     p_query_embedding: embedding ? `[${embedding.join(',')}]` : null, p_limit: 30,
   })).catch(() => 'error' as const);
   if (res === 'timeout' || res === 'error') return res;
@@ -390,6 +395,48 @@ export const MAX_GAMBAR_KATALOG = 4;
 const PN_BARIS_RE = /^[ \t]*[0-9A-Z]{1,5}[ \t]*\|[ \t]*([A-Z0-9][A-Z0-9-]{3,15})[ \t]*\|/gim;
 const PN_JAWABAN_RE = /\b[A-Z0-9][A-Z0-9-]{4,15}\b/gi;
 const pnBersih = (p: string) => p.replace(/-/g, '').toUpperCase();
+export const FOTO_PART = 'FOTO PART';
+export const MAX_FOTO_PART = 3;
+function varianPn(p: string): string[] {
+  const k = pnBersih(p);
+  return [...new Set([p, k, k.replace(/(\d)[A-Z]{1,4}$/, '$1'), k.replace(/^Z(\d{6})$/, '$1')])];
+}
+export const kodePart = (teks: string) =>
+  [...new Set([...teks.matchAll(PN_JAWABAN_RE)].map(m => pnBersih(m[0])).filter(k => /\d{4}/.test(k) && !/^(?:ZX|ZW)\d/.test(k)))].slice(0, 400);
+
+export async function fotoPartUntuk(model: string, pns: string[]): Promise<FigureCandidate[]> {
+  const daftar = [...new Set(pns.flatMap(varianPn))].slice(0, 400);
+  if (!daftar.length) return [];
+  const t0 = Date.now();
+  const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).eq('kategori', FOTO_PART)
+    .eq('enabled', true).overlaps('part_numbers', daftar).limit(60)).catch(() => null);
+  if (!res || res === 'timeout' || (res as { error: unknown }).error) {
+    console.warn('[figures] foto part gagal (%s) %dms', res === 'timeout' ? 'timeout' : 'error', Date.now() - t0);
+    return [];
+  }
+  const data = (res as { data: FigureCandidate[] | null }).data ?? [];
+  console.info('[figures] foto part pn=%d ada=%d %dms', daftar.length, data.length, Date.now() - t0);
+  return data;
+}
+
+export function pilihFotoPart(cands: FigureCandidate[], jawaban: string, maks = MAX_FOTO_PART): ManualFigureRef[] {
+  if (!cands.length || !jawaban) return [];
+  const disebut: string[] = [];
+  for (const m of jawaban.matchAll(PN_JAWABAN_RE)) {
+    const k = pnBersih(m[0]);
+    if (/\d{4}/.test(k) && !disebut.includes(k)) disebut.push(k);
+  }
+  const out: FigureCandidate[] = [];
+  for (const pn of disebut) {
+    if (out.length >= maks) break;
+    const varian = new Set(varianPn(pn));
+    const pnFoto = (c: FigureCandidate) => (c.part_numbers ?? []).map(pnBersih);
+    const persis = cands.find(c => pnFoto(c).includes(pn) && !out.includes(c));
+    const dasar = persis ?? cands.find(c => pnFoto(c).some(x => varian.has(x)) && !out.includes(c));
+    if (dasar) out.push(dasar);
+  }
+  return out.map(toRef);
+}
 const kunciJudul = (s: string) => s.toUpperCase().replace(/^MESIN [^:]+:\s*/, '').replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '').replace(/[^0-9A-Z]+/g, '');
 const dasarJudul = (s: string) => kunciJudul(s.toUpperCase().replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '')
   .replace(/\s+-\s+.*$/, '').replace(/(\s*\((?:WITH|W\/|REINFORCEMENT|OPT|FOR|GRAMMER|WITHOUT)[^)]*\))+\s*$/, ''));
@@ -584,14 +631,14 @@ export function figurePromptNote(r: FigureResult | null): string {
   const asked = r.intent.show === 'explicit';
   const semua = r.figures;
   if (semua.length) {
-    const lines = semua.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
+    const lines = semua.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}${f.kategori === FOTO_PART ? '' : `, hal. ${f.pageNum}`}`);
     let sisa = 2400;
     const legends = semua.filter(f => f.legend?.trim()).map(f => {
       const potong = f.legend!.slice(0, Math.min(f.kind === 'exploded' ? 1400 : 750, sisa));
       sisa -= potong.length;
       return potong.length > 100 ? `\nLegenda resmi ${f.kind === 'exploded' ? f.kategori : 'gambar'} (${f.title}): ${potong}` : '';
     }).join('');
-    const foto = semua.every(f => f.kind === 'photo' && f.kategori === 'BROCHURE');
+    const foto = semua.every(f => f.kind === 'photo' && (f.kategori === 'BROCHURE' || f.kategori === FOTO_PART));
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI DALAM JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
       + (r.items?.length ? `\nBaris legenda yang cocok (kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
       + legends

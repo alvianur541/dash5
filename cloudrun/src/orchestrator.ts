@@ -13,7 +13,7 @@ import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, nam
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate } from './templates';
-import { lookupFigures, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
+import { lookupFigures, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, kodePart, fotoPartUntuk, pilihFotoPart, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
 import { isFrontAttachmentPinSpec, stripOtherManualAssemblies } from './rag/terms';
@@ -333,6 +333,8 @@ export async function generateResponseStream(
   const wantsCatalog = dataLabel === RAG_LABEL.parts || isPartsQuery(q) || hasServiceInterval || /\b(?:exploded|gambar urai|inner parts)\b/i.test(q);
   const katalog = figCfg?.enabled && ragContent && wantsCatalog && (!figureSource || /PARTS CATALOG/.test(figureSource)) ? potonganKatalog(ragContent) : [];
   const petaPromise = katalog.length ? stage('figures', () => petaGambarKatalog(model, katalog)) : null;
+  const pnRag = figCfg?.enabled && ragContent && wantsCatalog ? kodePart(ragContent) : [];
+  const fotoPromise = pnRag.length ? stage('figures', () => fotoPartUntuk(model, pnRag)).catch(() => []) : null;
   const batasGambar = Date.now() + FIGURE_GRACE_MS;
   const tenggat = async <T,>(p: Promise<T> | null) => {
     if (!p) return null;
@@ -413,10 +415,11 @@ export async function generateResponseStream(
   }
   const petaKatalog = petaCepat ?? (petaPromise ? await petaPromise : []);
   const gambarKatalog = pilihGambarKatalog(petaKatalog, jawaban);
-  const figFinal = gabungGambarKatalog(figSaring, gambarKatalog, figSaring?.intent ?? { show: 'helpful', purpose: 'urai', component: '', system: '', partNumbers: [], optional: false, fullSheet: false });
+  const fotoPart = fotoPromise ? pilihFotoPart(await fotoPromise, jawaban) : [];
+  const figFinal = gabungGambarKatalog(figSaring, [...fotoPart, ...gambarKatalog], figSaring?.intent ?? { show: 'helpful', purpose: 'urai', component: '', system: '', partNumbers: [], optional: false, fullSheet: false });
   if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
   if (figFinal?.suggestions?.length) deps().meta.figureSuggestions = figFinal.suggestions;
-  if (figFinal) deps().meta.figureTrigger = `${figFinal.intent.show}:${figFinal.intent.purpose}:${figFinal.figures.length}${figFinal.suggestions?.length ? `+s${figFinal.suggestions.length}` : ''}${gambarKatalog.length ? `:katalog${gambarKatalog.length}` : ''}${figRes ? '' : ':late'}`;
+  if (figFinal) deps().meta.figureTrigger = `${figFinal.intent.show}:${figFinal.intent.purpose}:${figFinal.figures.length}${figFinal.suggestions?.length ? `+s${figFinal.suggestions.length}` : ''}${gambarKatalog.length ? `:katalog${gambarKatalog.length}` : ''}${fotoPart.length ? `:foto${fotoPart.length}` : ''}${figRes ? '' : ':late'}`;
   const sumberWeb = pakaiWeb && jawaban ? barisSumberWeb(deps().meta.webSources, lang) : '';
   if (sumberWeb) onChunk(`\n\n${sumberWeb}`);
   const fullText = sumberWeb ? `${jawaban.trimEnd()}\n\n${sumberWeb}` : jawaban;

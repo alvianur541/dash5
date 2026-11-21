@@ -140,6 +140,8 @@ export async function clearFigureCaches(): Promise<void> {
 }
 
 function cleanPhotoLabel(title: string): string {
+  const part = /^Foto part:\s*(.+?)\s*[—–-]\s*P\/N\s*([A-Z0-9-]+)/i.exec(title);
+  if (part) return `${part[1]} · ${part[2]}`;
   const cleaned = title
     .replace(/^(?:Foto|Halaman brosur):\s*/i, '')
     .replace(/\s*[—–]\s*.*$/, '')

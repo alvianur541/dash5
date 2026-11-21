@@ -278,7 +278,7 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
         ) : <span className="figure-loading figure-loading-lg" aria-label="Memuat gambar" />}
       </div>
       <div className="figure-lightbox-foot">
-        <span className="figure-source">{figure.kategori ? `${figure.kategori} · ` : ''}{figure.docName} · Hal. {figure.pageNum}{figure.figCode ? ` · ${figure.figCode}` : ''}</span>
+        <span className="figure-source">{figure.kategori ? `${figure.kategori} · ` : ''}{figure.docName}{figure.kategori === 'FOTO PART' ? '' : ` · Hal. ${figure.pageNum}`}{figure.figCode ? ` · ${figure.figCode}` : ''}</span>
         {!!figure.partNumbers?.length && (
           <div className="figure-pn-row">
             <span className="figure-pn-label">Part no. di gambar:</span>
