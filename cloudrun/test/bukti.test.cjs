@@ -19,6 +19,37 @@ const blok = [
      const audit=b.auditMeasurements(torqueAnswer,[torqueDoc],'ZW140');
      t(audit.checked===3 && audit.supported===3 && audit.unknown===0,
        'multiline HST torque answer inherits its component and validates values against the same table row');
+     const guard = b.guardMeasurements(docs, 'ZX48U-5A', 'hasil ukur 66 mm', 'id');
+     t(guard('Boom cylinder bore: **90 mm**.').withheld===0, 'keeps the sourced bore');
+     t(guard('Boom cylinder bore: 80 mm.').withheld===1, 'rejects a source value for the neighboring component');
+     t(guard('Boom cylinder stroke: 90 mm.').withheld===1, 'rejects a value when the sourced attribute is different');
+     t(guard('Hasil ukur tercatat 66 mm.').withheld===0 && guard('Spesifikasi bore: 66 mm.').withheld===1,
+       'technician measurement is preserved as observation only');
+     const pressure = b.guardMeasurements([{ ...docs[0], section:'Pump pressure', content:'Pump 2 Neutral: 0 to 1 MPa\nPump 2 Full Stroke: 2.9 to 3.9 MPa\nOil temperature: 50±5 °C' }], 'ZX48U-5A', 'Tekanan pompa 2', 'id');
+     t(pressure('Tekanan pompa 2 saat netral: 0–1 MPa.').withheld===0, 'preserves the actual pressure range across dash formats');
+     t(pressure('Tekanan pompa 1 saat netral: 0–1 MPa.').withheld===1 && pressure('Tekanan pompa 2 saat netral: 2,9–3,9 MPa.').withheld===1,
+       'rejects the same unit and value under a different pump or control position');
+     t(pressure('Tekanan: 0–3,9 MPa.').withheld===1 && pressure('Test pada 5 °C.').withheld===1, 'endpoints and tolerance do not license a new range or nominal');
+     const tableGuard = b.guardMeasurements([torqueDoc], 'ZW140', 'Torsi HST motor', 'en');
+     t(tableGuard('HST motor torque: 232 N⋅m (24 kgf⋅m, 170 lbf⋅ft).').withheld===0, 'all torque units source from the tightening table');
+     const metadata = { Model: 'ZX48U-5A', Kategori: 'WORKSHOP MANUAL' };
+     const row = { id: 1, metadata, content: 'Section: CYLINDER SPECIFICATIONS\nModel: ZX48U-5A\nKategori: WORKSHOP MANUAL\nBoom cylinder bore: 90 mm\nArm cylinder bore: 80 mm' };
+     const query = { select(){return query}, contains(){return query}, ilike(){return query}, filter(){return query}, limit(){return query},
+       then(resolve){return Promise.resolve({ data: [], error: null }).then(resolve)} };
+     const streamed = [];
+     const { d } = b.mockDeps([[]], {
+       supabase: { from: () => query, rpc: async name => ({ data: name === 'match_documents_keyword_ranked' ? [row] : [], error: null }) },
+       generate: async () => ({ candidates:[{ content:{ parts:[{text:'{"shouldSearch":true,"searchType":"technical","optimizedQuery":"boom cylinder bore diameter"}'}] } }] }),
+       rerank: async () => ({source:'google', results:[{index:0,score:0.95}]}),
+       stream: async (_body, _model, send) => {
+         send({text:'Boom cylinder bore: 8'});
+         t(streamed.length===0, 'partial numeric line is held until it can be checked');
+         send({text:'0 mm.\nSesuai manual, boom cylinder bore: 90 mm.', finishReason:'STOP'});
+       },
+     });
+     const answer = await b.runWithDeps(d, () => b.generateResponseStream('ZX48U-5A', 'Teknisi', [], 'berapa diameter bore boom cylinder', part => streamed.push(part)));
+     t(streamed.join('')===answer && !answer.includes('80 mm') && answer.includes('90 mm') && d.meta.groundingUnknown>0 && d.meta.cacheable!==true,
+       'normal answer route keeps valid values, masks the conflicting value in SSE and final, and skips cache');
      return done();
     };
     return module.exports;

@@ -26,7 +26,7 @@ export { promoAktif, tanpaHargaDb, hargaPromo, PROMO_BERAKHIR, PROMO_KATEGORI } 
 export { fetchHexParts, hargaWeb, blokHargaWeb, resetHargaWebCache, pilihPnHarga, MINTA_HARGA_RE, lengkapiHarga } from '../src/rag';
 export { resolveQuestion, lengkapiRiwayatFoto } from '../src/question';
 export { SYSTEM_PROMPT, salamWaktu } from '../src/constants';
-export { groundClaim, auditMeasurements } from '../src/grounding';
+export { groundClaim, auditMeasurements, guardMeasurements } from '../src/grounding';
 export { stage } from '../src/telemetry';
 export { symptomSnippet } from '../src/rag/symptom';
 export { registerEvidence, evidenceFor, evidenceBlocks } from '../src/evidence';

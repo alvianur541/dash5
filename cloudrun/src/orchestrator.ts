@@ -4,7 +4,7 @@ import { UnitModel, Message, InlineImage } from './types';
 import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
 import { deps } from './deps';
 import { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest, repeatingDrawing } from './question';
-import { auditMeasurements } from './grounding';
+import { auditMeasurements, guardMeasurements } from './grounding';
 import { evidenceBlocks } from './evidence';
 import { stage } from './telemetry';
 import { blokKasus, adalahLaporan, tanyaGejala } from './kasus';
@@ -73,6 +73,24 @@ async function lengkapiHargaAman(text: string, data = '', history: Message[] = [
     console.warn('[harga-susulan] gagal: %s', (err as Error)?.message);
     return text;
   }
+}
+
+function measurementOutput(guard: ReturnType<typeof guardMeasurements> | null, send: (text: string) => void) {
+  if (!guard) return { chunk: send, flush: () => {}, final: (text: string) => ({ text, withheld: 0 }) };
+  let pending = '';
+  const chunk = (text: string) => {
+    const lines = (pending + text).split('\n');
+    pending = lines.pop() ?? '';
+    if (lines.length) send(lines.map(line => guard(line).text).join('\n') + '\n');
+  };
+  return {
+    chunk,
+    flush() { if (pending) send(guard(pending).text); pending = ''; },
+    final(text: string) {
+      const checked = text.split('\n').map(guard);
+      return { text: checked.map(line => line.text).join('\n'), withheld: checked.reduce((total, line) => total + line.withheld, 0) };
+    },
+  };
 }
 
 function systemFor(unit: UnitModel, casual: boolean, need?: PromptNeed): Pick<VRequest, 'systemInstruction'> {
@@ -352,7 +370,10 @@ export async function generateResponseStream(
   const userTextFig = `${userText}${figNote}${drawingNote}`;
   contents.push({ role: 'user', parts: [{ text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
-  const jawaban = await lengkapiHargaAman(rapikanFormat(scrubLeaks(await callProxyStream({
+  const evidence = routeResult.type === 'rag_found' ? routeResult.evidence ?? evidenceBlocks(ragContent) : [];
+  const manualResponse = (dataLabel === RAG_LABEL.manual && !isPartsQuery(q)) || gsTechnical;
+  const output = measurementOutput(manualResponse ? guardMeasurements(evidence, model, trimmed, lang) : null, onChunk);
+  const generated = await callProxyStream({
     contents,
     ...systemFor(model, isCasual, {
       parts: dataLabel === RAG_LABEL.parts || hasServiceInterval || KATA_HARGA_RE.test(q) || PARTS_DATA_RE.test(ragContent),
@@ -361,7 +382,10 @@ export async function generateResponseStream(
       image: false,
     }),
     generationConfig:  { maxOutputTokens, temperature: 0.3, thinkingConfig: { thinkingLevel } },
-  }, onChunk, pakaiWeb))), ragContent, history);
+  }, output.chunk, pakaiWeb);
+  output.flush();
+  const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), ragContent, history));
+  const jawaban = verified.text;
   const figTelatMentah = figRes ? null : figPromise ? await figPromise : null;
   const figTelat = figTelatMentah
     ? sesuaikanKonteks(figTelatMentah, `${konteksFig} ; ${konteksGambar('', [{ role: 'assistant', content: jawaban }])}`, model)
@@ -389,11 +413,10 @@ export async function generateResponseStream(
   }
 
   if (ragContent && fullText && routeResult.type === 'rag_found') {
-    const evidence = routeResult.evidence ?? evidenceBlocks(ragContent);
     const audit = auditMeasurements(fullText, evidence, model);
-    deps().meta.groundingUnknown = audit.unknown;
-    if (audit.unknown) deps().meta.cacheable = false;
-    console.info('[grounding] checked=%d supported=%d unknown=%d', audit.checked, audit.supported, audit.unknown);
+    deps().meta.groundingUnknown = audit.unknown + verified.withheld;
+    if (deps().meta.groundingUnknown) deps().meta.cacheable = false;
+    console.info('[grounding] checked=%d supported=%d unknown=%d withheld=%d', audit.checked, audit.supported, audit.unknown, verified.withheld);
   }
 
   return fullText || FALLBACK_RESPONSE;
@@ -434,6 +457,7 @@ export async function generateResponse(
   if (imageParts.length === 0) return 'Maaf, gagal membaca file gambar.';
   let sendImageToModel = true;
   let dataFoto = '';
+  let photoEvidence: ReturnType<typeof evidenceBlocks> | null = null;
   let thinkFoto: ThinkingLevel = DIAGNOSIS_THINKING;
 
   try {
@@ -509,6 +533,7 @@ export async function generateResponse(
       }
 
       sendImageToModel = false;
+      photoEvidence = found.flatMap(f => evidenceBlocks(f.content));
       currentParts.push({ text: `${note}\n\n${injection}` });
     } else {
       emit({ type: 'thinking', message: 'Tidak ada fault code terbaca — menganalisa kondisi visual…' });
@@ -542,6 +567,7 @@ export async function generateResponse(
       }
       if (route?.type === 'rag_found' && partsAsk && (route.dataLabel === RAG_LABEL.parts || listMode)) thinkFoto = 'low';
       if (route?.type === 'rag_found') {
+        if (!partsAsk && route.dataLabel === RAG_LABEL.manual) photoEvidence = route.evidence ?? evidenceBlocks(route.content);
         deps().meta.confidence = route.confidence;
         const caveat = route.confidence !== 'high' && !ADA_HARGA_WEB_RE.test(route.content) ? MEDIUM_CAVEAT : '';
         ragBlock = `${caveat}\n\n[${route.dataLabel}]\n${route.content}`;
@@ -578,7 +604,15 @@ export async function generateResponse(
     },
   };
 
-  const streamed = await lengkapiHargaAman(rapikanFormat(scrubLeaks(await callProxyStream(body, onChunk))), dataFoto, history);
+  const output = measurementOutput(photoEvidence ? guardMeasurements(photoEvidence, model, userInput, lang) : null, onChunk);
+  const generated = await callProxyStream(body, output.chunk);
+  output.flush();
+  const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), dataFoto, history));
+  if (verified.withheld) {
+    deps().meta.groundingUnknown = verified.withheld;
+    console.info('[grounding] photo withheld=%d', verified.withheld);
+  }
+  const streamed = verified.text;
   if (TABEL_HARGA_RE.test(streamed)) deps().meta.confidence = undefined;
   return streamed || FALLBACK_RESPONSE;
 }
