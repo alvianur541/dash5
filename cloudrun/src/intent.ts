@@ -240,6 +240,9 @@ picture is wanted ("inner parts", "cross section", "potongan", "detail", "diagra
 Translate: pompa utama -> main pump,
 motor swing -> swing motor, EC motor / motor gas -> stepping motor, lampu depan/kerja -> work light, aki -> battery,
 kunci kontak -> key switch, sensor tekanan pompa -> pump delivery pressure sensor, N sensor -> engine speed sensor.
+Engine valve train (klep / katup / valve engine — NOT hydraulic valves): seat klep / dudukan klep / valve insert -> valve seat insert,
+kedalaman / ketinggian / tinggi klep terhadap cylinder head -> valve depression, lebar kontak klep -> valve contact width,
+skir klep / lapping -> valve seat insert (purpose tes). Never answer with the bare word "valve" for an engine question.
 Read a request for a component drawing in the context of the last technical question. "Kirim desain gambarnya" after a swing motor question asks for the motor cross-section. Reserve whole-machine photos for requests about the appearance of the unit.
 Keep the assembly if it distinguishes the part. "make up valve di swing" -> "swing make-up valve".
 Two components linked by a path ("dari X ke Y") -> "X + Y". Empty "" only for whole-machine photos or spec sheets.
@@ -257,6 +260,8 @@ Examples:
 "lokasi relay dimana" [context: starting circuit] -> {"show":"explicit","purpose":"letak","component":"starter relay","system":"listrik","partNumbers":[],"optional":false}
 "jalur dari ec motor ke ecu,,kirim detail gambarnya" -> {"show":"explicit","purpose":"wiring","component":"stepping motor + ECF","system":"listrik","partNumbers":[],"optional":false}
 "berapa torsi baut cylinder head" -> {"show":"helpful","purpose":"spesifikasi","component":"cylinder head bolt","system":"","partNumbers":[],"optional":false}
+"Carikan spek ketinggian valve engine buat pasang seatny" -> {"show":"helpful","purpose":"spesifikasi","component":"valve depression + valve seat insert","system":"","partNumbers":[],"optional":false}
+"Kirim gambarny" [context: "saat memasang valve insert di engine apa yg musti diperhatikan"] -> {"show":"explicit","purpose":"rakit","component":"valve seat insert","system":"","partNumbers":[],"optional":false}
 "mna gambarnya" [context: "berapa torsi baut cylinder head", AI cites "Major Part Fixing Nuts and Bolts"] -> {"show":"explicit","purpose":"spesifikasi","component":"cylinder head bolt","system":"","partNumbers":[],"optional":false}
 "cara kerja starting circuit" ->{"show":"helpful","purpose":"cara_kerja","component":"starting circuit","system":"listrik","partNumbers":[],"optional":false}
 "Cek cara bongkar travel motor" -> {"show":"helpful","purpose":"bongkar","component":"travel motor","system":"hidrolik","partNumbers":[],"optional":false}

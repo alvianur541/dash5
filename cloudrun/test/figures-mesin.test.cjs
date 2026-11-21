@@ -46,6 +46,20 @@ module.exports = async function () {
   t(sesuaikanKonteks(awal, '').figures === awal.figures, 'konteks kosong: hasil tidak diubah');
   t(/fixing nuts and bolts/.test(pilih(I('spesifikasi', 'cylinder head bolt'))[0] ?? ''), 'torsi baut cylinder head (spesifikasi) → gambar Major parts fixing nuts and bolts');
   {
+    const seat = [
+      fig('Mesin 6BG1: Valve depression — langkah 1: Install the valve 1 to the cylinder head 2', EM, [...MESIN, 'valve depression', 'valve seat insert', 'klep']),
+      fig('Mesin 6BG1: Valve seat insert removal — langkah 1: Arc weld the entire inside circumference 1of the valve seat insert 2', EM, [...MESIN, 'valve seat insert', 'seat insert']),
+      fig('Mesin 6BG1: Valve seat insert installation — langkah 1: Carefully place the attachment 1', EM, [...MESIN, 'valve seat insert', 'seat insert', 'press']),
+      fig('Mesin 6BG1: Valve seat insert correction — langkah 3: Apply abrasive compound to the valve seat insert surface', EM, [...MESIN, 'valve seat insert', 'lapping']),
+      fig('Mesin 6BG1: Valve guide — langkah 1: Measure the valve stem outside diameter', EM, [...MESIN, 'klep', 'valve']),
+    ];
+    const ambil = it => selectFigures(it, seat, 'ZX200-5G').figures.map(f => f.title);
+    t(/insert installation/.test(ambil(I('rakit', 'valve seat insert'))[0] ?? ''), 'pasang valve seat insert → gambar pemasangan (attachment/press) di depan', ambil(I('rakit', 'valve seat insert')).join(' | '));
+    t(/insert removal/.test(ambil(I('bongkar', 'valve seat insert'))[0] ?? ''), 'lepas valve seat insert → gambar arc weld');
+    t(/Valve depression/.test(ambil(I('tes', 'valve depression'))[0] ?? ''), 'ukur valve depression → gambar pengukuran depression');
+    t(/Valve depression/.test(ambil(I('spesifikasi', 'valve depression + valve seat insert'))[0] ?? ''), 'spek ketinggian valve buat pasang seat → gambar valve depression');
+  }
+  {
     const starter = [
       fig('Mesin 6BG1: Compression pressure measurement — langkah 4: Crank the engine with the starter motor', EM, [...MESIN, 'kompresi']),
       fig('Mesin 6BG1 troubleshooting: Starter inoperative (Hard Starting)', EM, [...MESIN, 'starter', 'motor starter']),

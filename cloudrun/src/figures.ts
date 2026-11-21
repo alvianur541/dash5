@@ -71,9 +71,9 @@ function bobotMesin(p: FigurePurpose, t: string): number {
     case 'bongkar': return /disassembl|remov/i.test(t) ? 6 : 3;
     case 'rakit': return /reassembl|install/i.test(t) ? 6 : 3;
     case 'lepas_pasang': return /troubleshooting/i.test(t) ? -4 : /remov|install|disassembl|reassembl/i.test(t) ? 6 : 0;
-    case 'tes': return /measur|adjust|inspect|timing|clearance|test|compression/i.test(t) ? 5 : 1;
+    case 'tes': return /measur|adjust|inspect|timing|clearance|test|compression|depression|contact width|correction/i.test(t) ? 5 : 1;
     case 'troubleshooting': return /troubleshooting/i.test(t) ? 6 : 1;
-    case 'spesifikasi': return /standard|specification|torque|fixing nuts and bolts/i.test(t) ? 5 : 0;
+    case 'spesifikasi': return /standard|specification|torque|fixing nuts and bolts|depression|contact width/i.test(t) ? 5 : 0;
     case 'perawatan': return /clearance|timing|fuel system|strainer|filter/i.test(t) ? 3 : 0;
     case 'letak': return /external view|major components/i.test(t) ? 3 : -2;
     case 'cara_kerja': return /fuel system|lubricat|cooling/i.test(t) ? 2 : -1;
@@ -535,4 +535,4 @@ export function figurePromptNote(r: FigureResult | null): string {
   return '\n\n[GAMBAR TIDAK TERSEDIA DI INDEKS GAMBAR untuk permintaan ini. Jawab dengan teks saja dan katakan terus terang pencarian ini belum menemukan gambar yang cocok. JANGAN mendeskripsikan gambar seolah-olah terlampir.]';
 }
 
-export const CATATAN_GAMBAR_MENYUSUL = '\n\n[Gambar manual dicari terpisah oleh aplikasi dan, bila ada, tampil sendiri di dalam jawaban. JANGAN membahas status gambar sama sekali: jangan bilang gambar sedang diproses, menyusul, akan dilampirkan, terlampir, atau tidak tersedia. Langsung jawab isi teknisnya, dan JANGAN menulis link/URL.]';
+export const CATATAN_GAMBAR_MENYUSUL = '\n\n[Gambar manual dicari terpisah oleh aplikasi dan, bila ada, tampil sendiri di dalam jawaban. JANGAN membahas status gambar sama sekali: jangan bilang gambar sedang diproses, menyusul, akan dilampirkan, terlampir, atau tidak tersedia, dan JANGAN menggambarkan isi gambar/bagan seolah kamu melihatnya ("bagan menunjukkan…", "perhatikan posisi … pada gambar"). Langsung jawab isi teknisnya dari data, dan JANGAN menulis link/URL.]';
