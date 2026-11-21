@@ -55,11 +55,17 @@ Choose one searchType:
 - general: greetings, assistant/app/user questions, current time, translation or language switch. off_topic: unrelated topics including corporate management, news and rumors. For both use shouldSearch=false and optimizedQuery=""; otherwise shouldSearch=true.
 
 Write the search in English manual terms: host assembly + component + requested attribute/action/symptom. Keep literal PN/codes, named document, port/pump number, side, mode, stated unit, trigger and sequence when relevant. Never add a model name, unstated unit or unsupported component. Prefer 2–4 words for simple needs; keep enough words for complex conditions. Use prior turns only to resolve references, an accepted offer or a short follow-up. An acceptance searches for the offered item. If the topic changes, follow the new request.
+Never drop the measurement attribute: berat→weight, diameter, panjang→length, tekanan→pressure, torsi→torque, clearance, kapasitas→capacity, displacement ("diameter pin" → "pin" is wrong). Weight/dimension/clearance of a component is technical, not parts.
+A short reply that answers the AI's last question ("iya di gigi 2", "listrik dulu", "yang kiri") restates the whole topic: component + symptom + new detail.
+Symptoms use the manual's wording: ngedrop/anjlok → "speed drops"/"stalls", mati sendiri → "stops", lemah → "weak", lambat → "slow", tersendat → "hesitation", berisik → "abnormal noise", warning/lampu/buzzer nyala → "warning indicator lights" + "buzzer". Keep the operation that triggers it (travel, swing, boom raise).
+Fuels and grades (solar, Dexlite, B50), basic electrical concepts (ampere, CAN bus, relay) and calculations from unit specs (travel time from travel speed) are technical, never off_topic. Questions about the assistant, the user, the time or language are general, never off_topic.
 Examples:
 "berapa berat main pump" → "pump device weight"; "diameter pin bucket" → "bucket pin diameter"; "make up valve di swing" → "swing make-up valve".
 "handle travel digerakkan mesin ngedrop" → "engine speed drops when traveling"; "tidak bisa maju maupun mundur" → "machine does not move forward or reverse".
 "iya di gigi 2" after an intermittent HST warning above 13 km/h → "HST warning indicator buzzer 2nd speed above 13 km/h". "berapa standarnya" after checking reverse solenoid resistance → "reverse solenoid resistance standard".
-"harga seal kit swing" → "swing motor seal kit price"; a literal PN stays verbatim. Do not pad short queries or drop qualifiers to meet a word count.`;
+"harga seal kit swing" → "swing motor seal kit price"; a literal PN stays verbatim. Do not pad short queries or drop qualifiers to meet a word count.
+"warning transmisi & buzzer nyala sesekali" → "HST warning indicator buzzer lights intermittently"; "steering berat sebelah" → "steering heavy one side"; "parts yang diganti 1000 jam" → parts, "1000 hour service maintenance parts"; "solar Dexlite B50 itu apa" → technical, "biodiesel B50 fuel"; "kamu siapa" → general; "siapa presiden direktur Hexindo" → off_topic.
+Output exactly one line of JSON with these three fields only: {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}`;
 
   const prompt = `${ctx ? `Conversation context (AI turns describe conversation only, never evidence for numbers, wiring or applicability):\n${ctx}\n\n` : ''}Technician query: "${userInput}"`;
 
@@ -156,6 +162,8 @@ Examples (show / purpose / component):
 - "berapa torsi baut cylinder head" → helpful / spesifikasi / cylinder head bolt. "mna gambarnya" after that → explicit, same purpose and component. Engine valve height for fitting an insert → helpful / spesifikasi / valve depression + valve seat insert.
 - A relay location → explicit / letak / named relay. A swing failure → helpful / troubleshooting / swing. Asking for its inspection drawing → explicit / tes / swing.
 - Working range → spesifikasi / working range; side cab glass dimensions → spesifikasi / cab glass. A part photo by literal PN → explicit / urai, with the PN in partNumbers.
+- "Foto unitny" → explicit / foto_unit / "". "kirim diagram hidrolik lengkap" → explicit / wiring / "" with system hidrolik and fullSheet true.
+- No drawing helps → none / umum / "": "harga seal kit swing motor", "berapa berat travel device", "parts ps 2000 jam", "Hei gemini".
 
 Output ONE line of JSON with exactly: show, purpose, component, system, partNumbers, optional, fullSheet.`;
 
