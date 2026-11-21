@@ -163,6 +163,14 @@ module.exports = async function () {
   const swing = pilih(I('helpful', 'troubleshooting', 'swing', 'hidrolik'));
   t(saringDenganJawaban(swing, 'Cek fuse dan relay R6 dulu, lalu ukur tegangan di konektor.').figures.length === 0, 'gambar tidak-diminta yang tidak nyambung dengan isi jawaban dibuang');
   t(saringDenganJawaban(swing, 'Ikuti troubleshooting S-1: cek pilot pressure swing dulu.').figures.length === 1, 'gambar tidak-diminta yang nyambung dengan jawaban tetap tampil');
+  const asap = (title) => ({ intent: I('helpful', 'troubleshooting', 'exhaust smoke', ''), figures: [{ id: 'x', title, kind: 'component', kategori: 'ENGINE MANUAL', docName: 'EM', pageNum: 1, storagePath: title }], more: [] });
+  const jawabAsap = 'Kalau asap putih terus keluar sesudah warm-up, ikuti tabel white exhaust smoke: water in fuel, injection timing, compression pressure. Engine harus di-start dulu sampai suhu kerja.';
+  t(saringDenganJawaban(asap('Mesin 6BG1 troubleshooting: Engine turns over but does not start (Hard Starting)'), jawabAsap).figures.length === 0
+    && saringDenganJawaban(asap('Mesin 6BG1 troubleshooting: Dark exhaust smoke'), jawabAsap).figures.length === 0
+    && saringDenganJawaban(asap('Mesin 6BG1 troubleshooting: White exhaust smoke'), jawabAsap).figures.length === 1,
+    'kasus 21 Nov "unit ngasep putih": satu kata judul yang kebetulan ada (start) tidak cukup — gambar Hard Starting & Dark smoke dibuang, White smoke tetap');
+  t(selectFigures(I('helpful', 'troubleshooting', 'engine', ''), recall(['engine']), 'ZX200-5G').figures.length === 0,
+    'gambar tidak-diminta untuk komponen umum saja ("engine") tidak ditebak');
   const diminta = pilih(I('explicit', 'cara_kerja', 'center joint', 'hidrolik'));
   t(saringDenganJawaban(diminta, 'Teks lain.').figures.length === diminta.figures.length, 'gambar yang DIMINTA tidak dibuang oleh saringan jawaban');
   const dariRag = intentDariRag('Section: SWING DEVICE - Swing Motor\nModel: ZX200-5G', I('explicit', 'umum', 'swing'));

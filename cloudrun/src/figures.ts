@@ -93,7 +93,7 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
   const layout = c.keywords.includes('letak komponen');
   if (c.kind === 'photo') return p === 'foto_unit' ? 6 : p === 'perawatan' || p === 'spesifikasi' ? 0 : -6;
   if (c.kategori === 'ENGINE MANUAL') return bobotMesin(p, c.title);
-  if (layout && p !== 'letak') return -3;
+  if (layout && p !== 'letak') return p === 'spesifikasi' ? -4 : -3;
   switch (p) {
     case 'letak': return layout ? 5 : cd && c.kind === 'component' ? 1 : om ? 1 : ws || pc ? -2 : 0;
     case 'cara_kerja': return op && !layout ? 5 : cd ? 2 : ts ? 0 : layout ? -1 : -4;
@@ -104,7 +104,7 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
     case 'tes': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 3 : 5) : ws ? 0 : op ? 0 : -3;
     case 'troubleshooting': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 5 : 3) : op && !layout ? 2 : cd ? 1 : -4;
     case 'foto_unit': return -6;
-    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : -4;
+    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : ws && /^Removal and Installation\b/i.test(c.title) ? 1 : -4;
     case 'perawatan': case 'pengoperasian': return om ? 5 : -2;
     default: return op ? 2 : cd ? 1 : ws || pc ? -2 : 0;
   }
@@ -184,6 +184,7 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
   const bagian = it.component.split('+').map(kata).filter(b => b.length);
   const words = [...new Set(bagian.flat())];
   if (it.partNumbers.length && !words.length && grupPn.size > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: grupPn.size };
+  if (it.show === 'helpful' && !it.partNumbers.length && words.length > 0 && words.every(w => GENERIK.has(w))) return { ...base, reason: 'no_match' };
   const hay = konteks.trim() ? norm(konteks) : '';
   const nilai = (ws: string[]) => cands.map(c => nilaiKandidat(it, ws, c, model)).filter((n): n is Nilai => !!n)
     .map(n => hay ? { ...n, skor: n.skor + bonusKonteks(n.c, ws, hay) } : n).sort((a, b) => b.skor - a.skor);
@@ -514,10 +515,28 @@ export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | nul
   return null;
 }
 
+const BUKAN_SUBJEK = new Set(['mesin', 'engine', 'troubleshooting', 'disassembly', 'assembly', 'removal', 'installation', 'outline',
+  'operation', 'summary', 'measurement', 'preparation', 'inspection', 'test', 'component', 'components', 'machine', 'performance',
+  'operational', 'standard', 'optional', 'hal', 'not', 'does', 'but', 'over', 'when', 'while', 'into', 'from', 'with', 'used', 'langkah',
+  'halaman', 'brosur', 'specification', 'specifications', 'gambar', 'urai', 'konektor']);
+
+function subjekJudul(title: string): string[] {
+  let inti = judulRingkas(title).replace(/^(?:Mesin\s+[^:]{1,40}|Halaman brosur|Foto):\s*/i, '').replace(/\s+—\s+gambar urai.*$/i, '');
+  for (let lama = ''; lama !== inti;) { lama = inti; inti = inti.replace(/\([^()]*\)/g, ' '); }
+  const bagian = inti.split(/\s+—\s+/);
+  const pilih = bagian.find(b => kata(b).some(w => w.length >= 3 && !GENERIK.has(w) && !BUKAN_SUBJEK.has(w))) ?? bagian[0];
+  return [...new Set(kata(pilih).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !GENERIK.has(w) && !BUKAN_SUBJEK.has(w)))];
+}
+
+const adaDiJawaban = (w: string, teks: string) => ada(w, teks) || (w.length > 4 && w.endsWith('s') && ada(w.slice(0, -1), teks));
+
 export function saringDenganJawaban(res: FigureResult, jawaban: string): FigureResult {
   if (res.intent.show !== 'helpful' || !res.figures.length) return res;
   const teks = norm(jawaban);
-  const nyambung = (f: ManualFigureRef) => kata(judulRingkas(f.title)).some(w => !GENERIK.has(w) && w.length >= 3 && ada(w, teks));
+  const nyambung = (f: ManualFigureRef) => {
+    const subjek = subjekJudul(f.title);
+    return subjek.length > 0 && subjek.filter(w => adaDiJawaban(w, teks)).length / subjek.length >= 0.75;
+  };
   const figures = res.figures.filter(nyambung);
   const assembly = res.intent.assembly ?? singleManualAssembly(jawaban);
   const suggestions = (res.suggestions ?? []).filter(s => {

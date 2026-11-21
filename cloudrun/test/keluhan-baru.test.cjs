@@ -67,7 +67,7 @@ module.exports = async function () {
     let prompt;
     d.stream = async (body, model, cb) => {
       prompt = body.contents.at(-1).parts[0].text;
-      cb({ text: titles.includes(depression) ? 'Kedalaman klep diukur sesudah dudukan katup dipasang.' : titles[0] ?? 'Belum ditemukan.', finishReason: 'STOP' });
+      cb({ text: titles.includes(depression) ? 'Valve depression diukur sesudah valve seat insert dipasang.' : titles[0] ?? 'Belum ditemukan.', finishReason: 'STOP' });
     };
     await runWithDeps(d, () => generateResponseStream(metadata.Model, 'Teknisi', H(...history), request, () => {}));
     t(prompt.includes(heading) && JSON.stringify((d.meta.figures ?? []).map(f => f.title)) === JSON.stringify(titles),

@@ -75,8 +75,17 @@ async function lengkapiHargaAman(text: string, data = '', history: Message[] = [
   }
 }
 
+const groundingMask = () => process.env.GROUNDING_MASK === 'on';
+
 function measurementOutput(guard: ReturnType<typeof guardMeasurements> | null, send: (text: string) => void) {
   if (!guard) return { chunk: send, flush: () => {}, final: (text: string) => ({ text, withheld: 0 }) };
+  if (!groundingMask()) {
+    return {
+      chunk: send,
+      flush: () => {},
+      final: (text: string) => ({ text, withheld: text.split('\n').reduce((total, line) => total + guard(line).withheld, 0) }),
+    };
+  }
   let pending = '';
   const chunk = (text: string) => {
     const lines = (pending + text).split('\n');

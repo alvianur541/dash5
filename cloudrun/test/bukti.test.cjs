@@ -47,9 +47,27 @@ const blok = [
          send({text:'0 mm.\nSesuai manual, boom cylinder bore: 90 mm.', finishReason:'STOP'});
        },
      });
-     const answer = await b.runWithDeps(d, () => b.generateResponseStream('ZX48U-5A', 'Teknisi', [], 'berapa diameter bore boom cylinder', part => streamed.push(part)));
+     process.env.GROUNDING_MASK = 'on';
+     let answer;
+     try {
+       answer = await b.runWithDeps(d, () => b.generateResponseStream('ZX48U-5A', 'Teknisi', [], 'berapa diameter bore boom cylinder', part => streamed.push(part)));
+     } finally { delete process.env.GROUNDING_MASK; }
      t(streamed.join('')===answer && !answer.includes('80 mm') && answer.includes('90 mm') && d.meta.groundingUnknown>0 && d.meta.cacheable!==true,
-       'normal answer route keeps valid values, masks the conflicting value in SSE and final, and skips cache');
+       'GROUNDING_MASK=on: keeps valid values, masks the conflicting value in SSE and final, and skips cache');
+     const streamed2 = [];
+     const { d: d2 } = b.mockDeps([[]], {
+       supabase: { from: () => query, rpc: async name => ({ data: name === 'match_documents_keyword_ranked' ? [row] : [], error: null }) },
+       generate: async () => ({ candidates:[{ content:{ parts:[{text:'{"shouldSearch":true,"searchType":"technical","optimizedQuery":"boom cylinder bore diameter"}'}] } }] }),
+       rerank: async () => ({source:'google', results:[{index:0,score:0.95}]}),
+       stream: async (_body, _model, send) => {
+         send({text:'Boom cylinder bore: 8'});
+         t(streamed2.join('').includes('Boom cylinder bore: 8'), 'default: text streams immediately without waiting for the line to end');
+         send({text:'0 mm.\nSesuai manual, boom cylinder bore: 90 mm.', finishReason:'STOP'});
+       },
+     });
+     const answer2 = await b.runWithDeps(d2, () => b.generateResponseStream('ZX48U-5A', 'Teknisi', [], 'berapa diameter bore boom cylinder', part => streamed2.push(part)));
+     t(!answer2.includes('belum terverifikasi') && answer2.includes('80 mm') && d2.meta.groundingUnknown>0 && d2.meta.cacheable!==true,
+       'default: unverified value is only counted (no cache), the answer line is not replaced');
      return done();
     };
     return module.exports;
