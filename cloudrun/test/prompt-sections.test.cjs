@@ -11,6 +11,7 @@ module.exports = async function () {
     t(HEADS.every(h => full.includes(h)) && HEADS.every(h => !min.includes(h)), `${m}: default keeps all sections, minimal drops them`);
     t(full.startsWith(min) && min.includes('ATURAN MUTLAK — ANTI-HALU'), `${m}: minimal prompt is a prefix of the full one and keeps anti-halu`);
     t(min.length < full.length * 0.8, `${m}: minimal prompt is at least 20% shorter (${min.length}/${full.length})`);
+    t(min.length < 18_000, `${m}: shared instructions fit the manual prompt budget`);
   }
   t(SYSTEM_PROMPT('ZX200-5G', undefined, { ...NONE, parts: true }).includes('# PARTS & '), 'parts flag adds only the parts section');
   const base = SYSTEM_PROMPT('ZX200-5G', undefined, NONE);

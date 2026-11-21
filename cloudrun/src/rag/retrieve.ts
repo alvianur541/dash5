@@ -274,8 +274,14 @@ export async function rankAndSelect(
 
 export type HybridResult = { content: string; similarity?: number; match_type?: string; metadata?: any };
 
+const warmAfter = new Map<string, number>();
+const WARM_INTERVAL_MS = 30_000;
+
 export function hangatkanDb(model: string): void {
   if (!sb()) return;
+  const now = Date.now();
+  if (now < (warmAfter.get(model) ?? 0)) return;
+  warmAfter.set(model, now + WARM_INTERVAL_MS);
   void stage('db_search', async () => {
     const vektor = await getEmbedding(`${model} hydraulic excavator service manual`);
     await sb().rpc('match_documents', { query_embedding: vektor, match_count: 1, filter: { Model: model } });

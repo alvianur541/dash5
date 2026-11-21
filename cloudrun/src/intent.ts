@@ -47,126 +47,19 @@ export async function analyzeIntent(
     .map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${ctxSnippet(m)}`)
     .join('\n');
 
-  const systemPrompt = `You are a query classifier and optimizer for Hitachi/KCM heavy equipment documentation search.
-Output ONLY valid JSON — no markdown, no preamble, no explanation.
+  const systemPrompt = `You are the query classifier for Hitachi/KCM service documentation. Read the technician's latest request, including Indonesian abbreviations. Return only JSON: {"shouldSearch":true,"searchType":"technical","optimizedQuery":"..."}.
 
-═══ STEP 1: CLASSIFY searchType ═══
+Choose one searchType:
+- technical: diagnosis, fault, operation, installation/overhaul procedure, component dimensions/weight, torque, pressure, wiring, fluids/grades, technical concepts or calculations. A failure after service or at a stated hour reading is still technical.
+- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list or scheduled service parts. For a service interval use "500 hour service maintenance parts" with the requested hours. Distinguish the list of parts from the steps to install them.
+- general: greetings, assistant/app/user questions, current time, translation or language switch. off_topic: unrelated topics including corporate management, news and rumors. For both use shouldSearch=false and optimizedQuery=""; otherwise shouldSearch=true.
 
-"parts"    → Part numbers, spare parts lookup, cross-reference, compatibility, service interval parts (CPM),
-             maintenance schedule per X jam/hm, promo harga parts.
-             ALSO overhaul / reseal package part lists ("paket OH travel motor", "part apa saja untuk reseal control valve",
-             "BOM overhaul engine") → "parts". Only overhaul PROCEDURES (langkah, cara, urutan bongkar) → "technical".
-             An hour reading or the time since a repair is context. Use "parts" for a scheduled service list. A malfunction after a service or a measurement at a given hour reading stays "technical".
-             optimizedQuery MUST be ≥3 words. Interval pattern: "X hour service maintenance parts".
-
-"technical" → Diagnosis, troubleshooting, fault codes, specs (torque/pressure/displacement/clearance/
-              weight/diameter/length/dimension/size/capacity), procedures (teardown/assembly),
-              oil/fuel/coolant capacity, electrical circuit, hydraulic flow, operating procedure.
-              ALSO fuel/lubricant/coolant types & grades (solar, Dexlite, biodiesel B30/B40/B50, SAE oil grade),
-              basic technical/electrical concepts used on the machine (ampere, ohm, CAN bus, relay), and
-              calculations from unit specs (travel time from travel speed) — these are NEVER off_topic.
-              RULE: berat/dimensi/diameter/ukuran/clearance sebuah komponen = "technical" (ada di
-              Workshop/Technical Manual), BUKAN "parts" — walau komponennya sebuah part.
-              NOTE: "harga promo" / "promo Q4" without interval → "parts". With procedure context → "technical".
-
-"general"  → Greetings, acknowledgments, short casual chat directly related to the work context ("halo", "oke", "thanks", "lanjut", "siap", "mantap").
-             ALSO meta questions about the ASSISTANT itself or the USER ("kamu itu apa", "kamu siapa",
-             "kamu bisa apa aja", "siapa saya", "cara pakai aplikasi ini", "fitur kamu apa") — these are
-             NOT off_topic; the assistant answers them itself. Return shouldSearch=false.
-             ALSO current time/date questions ("sekarang jam berapa", "hari ini tanggal berapa") — the
-             assistant HAS the current timestamp and answers directly. NOT off_topic.
-             ALSO language/translation requests about the conversation ("in english",
-             "translate to english", "pakai bahasa indo") — the assistant switches/translates itself.
-             NOT off_topic.
-"off_topic" → Questions clearly about an UNRELATED domain: recipes, sports, politics, news, weather, cooking, entertainment, general internet trivia. ALSO company/organization matters (management names, direksi, stock, corporate news/rumor, "siapa presiden direktur X") and news/rumor about brands — the assistant has NO reliable data for these and must NOT answer. NOT for questions about the assistant/user/app/current time. Return shouldSearch=false.
-
-AFFIRMATIVE REPLY TO AN OFFER: if the query is a short yes ("mau", "ya", "boleh", "oke", "lanjut", "sekalian") and the previous AI turn ENDS with an offer question ("Mau sekalian cek X?", "Mau saya tampilkan Y?"), the user is accepting that offer → classify by the OFFERED item (parts/technical), shouldSearch=true, optimizedQuery = the offered item in English. NEVER "general" in that case.
-
-═══ STEP 2: BUILD optimizedQuery (parts/technical only) ═══
-
-Rules (apply in order):
-1. EXTRACT core intent: component FIRST, then attribute/symptom/action — urutan ini cocok dgn
-   spec keyword search. Contoh: "swing motor weight", "bucket pin diameter", "main pump pressure".
-2. TRANSLATE Indonesian → English technical terms from Hitachi service manuals
-3. STRIP: kenapa/berapa/bagaimana/apa/gimana/cara/coba/tolong/mohon/kok/sih/ya/dong + articles
-4. INFER pronouns (itu/ini/nya) → component name from conversation context. NEVER infer model names.
-5. NO PADDING: translate exactly what user said. "swing motor" ≠ "swing motor assembly"
-   KEEP the host assembly when the same component occurs in several systems. For example, "fungsi make up valve di swing"
-   → "swing make-up valve function". Do not replace swing with travel or drop it from the query.
-6. NO MODEL NAME: never add ZX48U-5A / ZX200-5G / KCM 60ZV etc.
-7. KEEP the measurement attribute word — itu kata PEMBEDA utama & memicu pencarian spec.
-   weight/berat→weight, diameter→diameter, panjang→length, lebar→width, tinggi→height,
-   tekanan→pressure, torsi→torque, clearance, kapasitas→capacity, displacement.
-   JANGAN reduksi jadi nama komponen saja ("diameter pin" → "pin" itu SALAH).
-   UNIT: include only if user stated it. "berapa berat" → "...weight" (no kg). "berapa kg" → add kg.
-8. LENGTH proportional to complexity:
-   - Simple spec: 2-3 words  → "swing motor weight", "main pump displacement"
-   - Symptom+component: 3-4  → "hydraulic pump no suction", "swing motor slow"
-   - Procedure/multi-factor: 5-7 → "engine no start after fuel filter replacement"
-   - NEVER pad short queries. NEVER truncate complex queries.
-9. SHORT FOLLOW-UP REPLY ("iya di gigi 2", "listrik dulu", "berapa standarnya", "yang kiri") answers the AI's
-   last question → restate the WHOLE topic from context: component + symptom + the new detail.
-   A bare "2nd gear" or "electrical" finds nothing.
-10. SYMPTOM WORDS → the manual's own wording: ngedrop/drop/anjlok → "speed drops"/"stalls", mati sendiri → "stops",
-   lemah → "weak", lambat → "slow", tersendat → "hesitation", berisik → "abnormal noise", warning/lampu/buzzer
-   nyala → "warning indicator lights" + "buzzer". Keep the operation that triggers it (travel, swing, boom raise).
-
-═══ EXAMPLES ═══
-
-Technical — specs & symptoms:
-"berapa berat swing motor"                    → technical, "swing motor weight"
-"kapasitas oli engine"                        → technical, "engine oil capacity"
-"tekanan main pump MPa"                       → technical, "main pump pressure MPa"
-"swing lambat kenapa"                         → technical, "swing motor slow response"
-"kenapa pompanya nggak mau narik"             → technical, "hydraulic pump no suction"
-"berapa torque baut head cylinder"            → technical, "cylinder head bolt torque"
-"diameter pin bucket berapa"                  → technical, "bucket pin diameter"
-"panjang arm cylinder"                        → technical, "arm cylinder length"
-"berat swing device"                          → technical, "swing device weight"
-"berapa berat main pump"                      → technical, "pump device weight"   (manual menyebut main pump assy "pump device")
-"Carikan fungsi flow combiner"                → technical, "flow combiner valve function"
-"clearance valve engine"                      → technical, "engine valve clearance"
-"cara adjust relief valve main pump"          → technical, "main pump relief valve adjustment"
-"engine tidak mau hidup setelah ganti filter" → technical, "engine no start after fuel filter replacement"
-"tekanan hydraulic turun saat boom diangkat"  → technical, "hydraulic pressure drop boom lift"
-"masih bocor juga tuh" [ctx: hydraulic cyl]  → technical, "hydraulic cylinder leak"
-"handle travel digerakkan mesin ngedrop"      → technical, "engine speed drops stalls when traveling"
-"warning transmisi & buzzer nyala sesekali"   → technical, "HST warning indicator buzzer lights intermittently"
-"iya di gigi2" [ctx: warning transmisi muncul di atas 13 km/jam] → technical, "HST warning indicator buzzer 2nd speed above 13 km/h"
-"listrik dulu" [ctx: mundur lemah, cek listrik atau hidrolik?]   → technical, "reverse travel weak electrical solenoid check"
-"berapa standarnya" [ctx: ukur resistansi reverse solenoid]     → technical, "reverse solenoid resistance standard"
-"solar Dexlite B50 itu apa?"                  → technical, "biodiesel B50 fuel"
-"apa itu ampere"                              → technical, "ampere electrical current"
-"unit jalan 20 km berapa lama"                → technical, "travel speed"
-
-Technical — wheel loader (KCM/ZW: steering, transmission, lift arm, brake):
-"unit tidak bisa maju maupun mundur"            → technical, "machine does not move transmission clutch"
-"steering berat sebelah"                      → technical, "steering heavy one side"
-"transmisi selip pas maju"                    → technical, "transmission slip forward"
-"lift arm lambat naik"                        → technical, "lift arm slow raise"
-"parking brake nggak ngunci"                  → technical, "parking brake not holding"
-
-Parts — PN, catalog, promo:
-"PN YB60000068 itu apa"           → parts, "YB60000068"
-"PN filter transmisi"             → parts, "transmission filter"
-"harga seal kit swing motor"      → parts, "swing motor seal kit price"
-"ada promo filter hydraulic ngga" → parts, "hydraulic filter promo price"
-"harga promo seal kit swing"      → parts, "swing motor seal kit promo price"
-"reman pump berapa harganya"      → parts, "pump reman promo price"
-
-Parts — service interval (ALWAYS "parts", ALWAYS ≥3 words with "hour maintenance parts"):
-"jadwal CPM 500 jam"              → parts, "500 hour maintenance parts"
-"parts yang diganti 1000 jam"     → parts, "1000 hour service maintenance parts"
-"part number 2000 hm"             → parts, "2000 hour service maintenance parts"
-"service 500 jam dengan promo"    → parts, "500 hour maintenance parts promo"
-
-General examples: "kamu siapa", "siapa saya", "sekarang jam berapa", "translate to english".
-Off-topic examples: "siapa presiden direktur Hexindo", "katanya Hitachi mau ganti nama", "hasil bola tadi malam".
-
-═══ OUTPUT FORMAT (STRICT) ═══
-Single-line JSON only. Exactly 3 fields. No extra fields, no arrays, no nested objects.
-{"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}
-shouldSearch=false → searchType="general" or "off_topic", optimizedQuery=""`;
+Write the search in English manual terms: host assembly + component + requested attribute/action/symptom. Keep literal PN/codes, named document, port/pump number, side, mode, stated unit, trigger and sequence when relevant. Never add a model name, unstated unit or unsupported component. Prefer 2–4 words for simple needs; keep enough words for complex conditions. Use prior turns only to resolve references, an accepted offer or a short follow-up. An acceptance searches for the offered item. If the topic changes, follow the new request.
+Examples:
+"berapa berat main pump" → "pump device weight"; "diameter pin bucket" → "bucket pin diameter"; "make up valve di swing" → "swing make-up valve".
+"handle travel digerakkan mesin ngedrop" → "engine speed drops when traveling"; "tidak bisa maju maupun mundur" → "machine does not move forward or reverse".
+"iya di gigi 2" after an intermittent HST warning above 13 km/h → "HST warning indicator buzzer 2nd speed above 13 km/h". "berapa standarnya" after checking reverse solenoid resistance → "reverse solenoid resistance standard".
+"harga seal kit swing" → "swing motor seal kit price"; a literal PN stays verbatim. Do not pad short queries or drop qualifiers to meet a word count.`;
 
   const prompt = `${ctx ? `Conversation context (AI turns describe conversation only, never evidence for numbers, wiring or applicability):\n${ctx}\n\n` : ''}Technician query: "${userInput}"`;
 
@@ -257,31 +150,12 @@ optional: true only when attachment/breaker/optional is mentioned.
 fullSheet: true ONLY when the technician explicitly asks for the WHOLE/complete diagram sheet ("diagram hidrolik lengkap",
 "full circuit", "skema keseluruhan", "lembar penuh", "semua rangkaian listrik"). Otherwise false. Keep the full sheet variant in component, including numbered harnesses ("overload alarm harness 2") or electrical options ("air conditioner", "auto shut-down"). An unspecified full circuit has component "".
 
-Examples:
-"Kitimkn sy gambat inner parts arm regenerative dan fungsiny" -> {"show":"explicit","purpose":"cara_kerja","component":"arm regenerative valve","system":"hidrolik","partNumbers":[],"optional":false}
-"Gmbatny kirim" [context: "Cara pemasanagn valve pada main pump" then "Plate valve mksudny"] -> {"show":"explicit","purpose":"rakit","component":"valve plate","system":"hidrolik","partNumbers":[],"optional":false}
-"pinnya di kabelnya" [context: "cek pin di ec motor"] -> {"show":"helpful","purpose":"konektor","component":"stepping motor","system":"listrik","partNumbers":[],"optional":false}
-"lokasi relay dimana" [context: starting circuit] -> {"show":"explicit","purpose":"letak","component":"starter relay","system":"listrik","partNumbers":[],"optional":false}
-"jalur dari ec motor ke ecu,,kirim detail gambarnya" -> {"show":"explicit","purpose":"wiring","component":"stepping motor + ECF","system":"listrik","partNumbers":[],"optional":false}
-"berapa torsi baut cylinder head" -> {"show":"helpful","purpose":"spesifikasi","component":"cylinder head bolt","system":"","partNumbers":[],"optional":false}
-"Carikan spek ketinggian valve engine buat pasang seatny" -> {"show":"helpful","purpose":"spesifikasi","component":"valve depression + valve seat insert","system":"","partNumbers":[],"optional":false}
-"Kirim gambarny" [context: "saat memasang valve insert di engine apa yg musti diperhatikan"] -> {"show":"explicit","purpose":"rakit","component":"valve seat insert","system":"","partNumbers":[],"optional":false}
-"mna gambarnya" [context: "berapa torsi baut cylinder head", AI cites "Major Part Fixing Nuts and Bolts"] -> {"show":"explicit","purpose":"spesifikasi","component":"cylinder head bolt","system":"","partNumbers":[],"optional":false}
-"cara kerja starting circuit" ->{"show":"helpful","purpose":"cara_kerja","component":"starting circuit","system":"listrik","partNumbers":[],"optional":false}
-"Cek cara bongkar travel motor" -> {"show":"helpful","purpose":"bongkar","component":"travel motor","system":"hidrolik","partNumbers":[],"optional":false}
-"Ynit tidak mau swing" -> {"show":"helpful","purpose":"troubleshooting","component":"swing","system":"hidrolik","partNumbers":[],"optional":false}
-"Ada gambar cara pngecekanny" [context: unit tidak mau swing] -> {"show":"explicit","purpose":"tes","component":"swing","system":"hidrolik","partNumbers":[],"optional":false}
-"Kit seal arm,,coba kirim part number sm gambarny" -> {"show":"explicit","purpose":"urai","component":"arm cylinder","system":"hidrolik","partNumbers":[],"optional":false}
-"coba kirimkan data inner parts main pump" -> {"show":"explicit","purpose":"urai","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
-"kirimkan gambar potngan main pump" / "diagram potongan pump unit" -> {"show":"explicit","purpose":"cara_kerja","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
-"ada gambarny ngga detail main pump" -> {"show":"explicit","purpose":"cara_kerja","component":"main pump","system":"hidrolik","partNumbers":[],"optional":false}
-"kirim diagram hidrolik lengkap" -> {"show":"explicit","purpose":"wiring","component":"","system":"hidrolik","partNumbers":[],"optional":false,"fullSheet":true}
-"Gambar part 4179155" -> {"show":"explicit","purpose":"urai","component":"","system":"","partNumbers":["4179155"],"optional":false}
-"Coba kirim jangkauan unitnya" -> {"show":"explicit","purpose":"spesifikasi","component":"working range","system":"","partNumbers":[],"optional":false}
-"Berapa jangkauan armny" -> {"show":"helpful","purpose":"spesifikasi","component":"working range","system":"","partNumbers":[],"optional":false}
-"Coba kirim dimensi kaca kabin samping" -> {"show":"explicit","purpose":"spesifikasi","component":"cab glass","system":"","partNumbers":[],"optional":false}
-"Foto unitny" -> {"show":"explicit","purpose":"foto_unit","component":"","system":"","partNumbers":[],"optional":false}
-"harga seal kit swing motor" / "berapa berat travel device" / "parts ps 2000 jam" / "Hei gemini" -> {"show":"none","purpose":"umum","component":"","system":"","partNumbers":[],"optional":false}
+Examples (show / purpose / component):
+- "gambat inner parts arm regenerative dan fungsiny" → explicit / cara_kerja / arm regenerative valve. "data inner parts main pump" → explicit / urai / main pump. "potongan main pump" → explicit / cara_kerja / main pump.
+- "Gmbatny kirim" after correcting an installation question to plate valve → explicit / rakit / valve plate. For pins on the EC motor cable → helpful / konektor / stepping motor. For the path from EC motor to ECU → explicit / wiring / stepping motor + ECF.
+- "berapa torsi baut cylinder head" → helpful / spesifikasi / cylinder head bolt. "mna gambarnya" after that → explicit, same purpose and component. Engine valve height for fitting an insert → helpful / spesifikasi / valve depression + valve seat insert.
+- A relay location → explicit / letak / named relay. A swing failure → helpful / troubleshooting / swing. Asking for its inspection drawing → explicit / tes / swing.
+- Working range → spesifikasi / working range; side cab glass dimensions → spesifikasi / cab glass. A part photo by literal PN → explicit / urai, with the PN in partNumbers.
 
 Output ONE line of JSON with exactly: show, purpose, component, system, partNumbers, optional, fullSheet.`;
 
@@ -452,7 +326,18 @@ Single information-need → return ONE item:
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     const start = raw.indexOf('['), end = raw.lastIndexOf(']');
     const arr = start >= 0 && end > start ? JSON.parse(raw.slice(start, end + 1)) : [];
-    subs = Array.isArray(arr) ? arr.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 4) : [];
+    if (Array.isArray(arr)) {
+      const seen = new Set<string>();
+      for (const item of arr) {
+        if (typeof item !== 'string') continue;
+        const sub = item.trim().replace(/\s+/g, ' ');
+        const key = sub.toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        subs.push(sub);
+        if (subs.length === 4) break;
+      }
+    }
   } catch (err) {
     console.warn('[decomposeAspects] failed:', (err as Error)?.message);
   }

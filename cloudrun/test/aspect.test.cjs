@@ -23,7 +23,7 @@ module.exports = async function () {
   const { d } = mockDeps([], {
     supabase:{from:()=>q,rpc:async(name,args)=>({data:name==='match_documents_keyword_ranked' && args.p_terms.some(x=>/voltage/.test(x)) ? [{id:7705,content:'Section: ELECTRICAL\nModel: ZX48U-5A\nBATTERY Voltage 12 V',metadata:{Model:'ZX48U-5A',Kategori:'OPERATOR MANUAL'}}] : [],error:null})}, embed:async()=>[.1],
     rerank:async(_q,docs)=>({results:docs.map((_,index)=>({index,score:.057})),source:'google'}),
-    generate:async()=>({candidates:[{content:{parts:[{text:'["battery capacity ampere","battery voltage"]'}]}}]}),
+    generate:async()=>({candidates:[{content:{parts:[{text:'["battery capacity ampere"," BATTERY  capacity ampere ","battery voltage"]'}]}}]}),
   });
   const multi = await runWithDeps(d, () => resolveMultiAspectQuery('battery capacity dan battery voltage', [], 'ZX48U-5A'));
   t(multi.type === 'rag_found' && /Capacity 72 Ah/.test(multi.content), 'multi-aspect technical route keeps literal spec rescue');
@@ -34,6 +34,6 @@ module.exports = async function () {
     return originalRpc(name, args);
   };
   await runWithDeps(d, () => resolveMultiAspectQuery('Menurut operator manual, battery capacity dan battery voltage', [], 'ZX48U-5A'));
-  t(filters.length >= 2 && filters.every(f => f.Model === 'ZX48U-5A' && f.Kategori === 'OPERATOR MANUAL'), 'dua pencarian aspek mempertahankan manual dan unit yang diminta');
+  t(filters.length === 2 && filters.every(f => f.Model === 'ZX48U-5A' && f.Kategori === 'OPERATOR MANUAL'), 'dua pencarian aspek mempertahankan manual dan unit yang diminta');
   return done();
 };
