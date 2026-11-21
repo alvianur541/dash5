@@ -169,6 +169,11 @@ module.exports = async function () {
     && saringDenganJawaban(asap('Mesin 6BG1 troubleshooting: Dark exhaust smoke'), jawabAsap).figures.length === 0
     && saringDenganJawaban(asap('Mesin 6BG1 troubleshooting: White exhaust smoke'), jawabAsap).figures.length === 1,
     'kasus 21 Nov "unit ngasep putih": satu kata judul yang kebetulan ada (start) tidak cukup — gambar Hard Starting & Dark smoke dibuang, White smoke tetap');
+  const gearbox = intentDariRag('Section: TRAVEL DEVICE - GEARBOX ASSEMBLY (Part 1)\nModel: ZX200-5G', I('explicit', 'urai', ''));
+  t(gearbox?.component === 'TRAVEL DEVICE',
+    'kasus 21 Nov "kirim detail gambarnya" sesudah berat travel device: komponen kosong diisi assembly dari judul section, bukan "GEARBOX ASSEMBLY"', gearbox?.component);
+  t(intentDariRag('Section: ENGINE INSPECTION - CYLINDER HEAD\nModel: ZX200-5G', I('explicit', 'tes', ''))?.component === 'CYLINDER HEAD',
+    'judul section berawalan kategori (ENGINE INSPECTION) tetap memakai bagian komponennya');
   t(selectFigures(I('helpful', 'troubleshooting', 'engine', ''), recall(['engine']), 'ZX200-5G').figures.length === 0,
     'gambar tidak-diminta untuk komponen umum saja ("engine") tidak ditebak');
   const diminta = pilih(I('explicit', 'cara_kerja', 'center joint', 'hidrolik'));

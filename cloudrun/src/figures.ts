@@ -26,7 +26,18 @@ export interface FigureResult {
 export const MAX_FIGURES = 2;
 export const MAX_PHOTO_FIGURES = 30;
 export const MAX_SUGGESTIONS = 3;
-export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 1500;
+export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 3000;
+
+const hangatSampai = new Map<string, number>();
+export function hangatkanGambar(model: string): void {
+  const sb = deps().supabase;
+  if (!sb) return;
+  const now = Date.now();
+  if (now < (hangatSampai.get(model) ?? 0)) return;
+  hangatSampai.set(model, now + 30_000);
+  void Promise.resolve(sb.rpc('match_manual_figures', { p_model: model, p_terms: ['engine', 'valve', 'gambar urai'], p_part_numbers: [], p_query_embedding: null, p_limit: 1 }))
+    .catch(() => {});
+}
 export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 250;
 const KOLOM = 'id, kind, title, fig_code, doc_name, kategori, page_num, storage_path, part_numbers, keywords, caption, width, height, focus, legend';
 
@@ -498,6 +509,8 @@ export function intentCadangan(text: string): FigureIntent | null {
   };
 }
 
+const JUDUL_KATEGORI_RE = /^(?:ENGINE (?:INSPECTION|ASSEMBLY|DISASSEMBLY|REPAIR)|GENERAL|TROUBLESHOOTING\w*|COMPONENT SPECS|SECTION|MAINTENANCE|OPERATION|OPERATOR|SYSTEM|SPECIFICATIONS?)\b/i;
+
 export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | null {
   if (it.fullSheet || it.partNumbers.length || it.component.includes('+')) return null;
   const words = kata(it.component);
@@ -506,7 +519,9 @@ export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | nul
   for (const [, judul] of rag.matchAll(/^Section:\s*([^\n]+)/gim)) {
     const assemblies = manualAssemblies(judul);
     if (it.assembly && assemblies.length && !assemblies.includes(it.assembly)) continue;
-    const komponen = judul.split(/\s+-\s+/).pop()!.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 5).join(' ');
+    const segmen = judul.split(/\s+-\s+/).map(s => s.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
+    const pokok = !words.length && segmen.length > 1 && !JUDUL_KATEGORI_RE.test(segmen[0]) ? segmen[0] : segmen.at(-1) ?? '';
+    const komponen = pokok.split(/\s+/).slice(0, 5).join(' ');
     if (!komponen || komponen.toLowerCase() === it.component.toLowerCase()) continue;
     const hay = norm(komponen);
     if (!required.every(w => ada(w, hay))) continue;
