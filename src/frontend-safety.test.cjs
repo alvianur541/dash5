@@ -30,9 +30,18 @@ test('CSP allows no inline script and index.html carries none', () => {
 test('logout clears the stored Supabase session even when the network sign-out fails', () => {
   const src = read('components/AuthProvider.tsx');
   const logout = src.slice(src.indexOf('const logout'), src.indexOf('setUser(null);', src.indexOf('const logout')));
-  assert.match(logout, /signOut\(\)\.catch/);
-  assert.match(logout, /localStorage\.removeItem/);
-  assert.match(logout, /sb-\.\+-auth-token/);
+  const end = src.slice(src.indexOf('async function endSession'), src.indexOf('\n}\n', src.indexOf('async function endSession')));
+  assert.match(logout, /await endSession\(\)/);
+  assert.match(end, /signOut\(\)\.catch/);
+  assert.match(end, /localStorage\.removeItem/);
+  assert.match(end, /sb-\.\+-auth-token/);
+});
+
+test('auto logout after 1 hour idle uses the same full sign-out and tells the user why', () => {
+  const src = read('components/AuthProvider.tsx');
+  assert.match(src, /watchIdle\(\(\) => \{\s*void endSession\(\)/);
+  assert.match(src, /idleExpired\(\)\)\s*\{\s*await endSession\(\)/);
+  assert.match(src, /1 jam tidak ada aktivitas/);
 });
 
 test('login does not publish shared demo credentials or autofill', () => {
