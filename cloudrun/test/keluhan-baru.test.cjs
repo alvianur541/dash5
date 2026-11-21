@@ -36,6 +36,47 @@ module.exports = async function () {
   t(resolveQuestion('fungsi swing motor', H('harga bucket'), 'ZX200-5G').changedOperation,
     'tanya fungsi komponen lain sesudah topik komponen berbeda tetap memulai topik baru');
 
+  const seatSpec = 'Carikan spek keyinggian valve engine buat pasang seatny';
+  const depression = 'Mesin 6BG1: Valve depression — langkah 1: Install the valve to the cylinder head';
+  const seating = 'Mesin 6BG1: Valve seat insert installation — langkah 1: Carefully place the attachment';
+  const glass = 'Dimensions of Cab Glass · WDAA-03-01-002';
+  const shaft = 'Mesin 6BG1: Crankshaft — langkah 1: Use a micrometer to measure the crankshaft journal';
+  const runout = 'Mesin 6BG1: Crankshaft — langkah 3: Read the dial indicator (TIR)';
+  const candidates = [depression, seating, glass, shaft, 'Mesin 6BG1: Injection timing — langkah 2: Turn the crankshaft pulley', 'CAB (2) — gambar urai']
+    .map((title, i) => ({ id: String(i), storage_path: title, title, kind: 'component', kategori: i === 2 ? 'WORKSHOP MANUAL' : i === 5 ? 'PARTS CATALOG' : 'ENGINE MANUAL',
+      keywords: ['crankshaft', 'valve depression', 'valve seat insert installation', 'cab glass'], part_numbers: [], lex_rank: 1, cos_sim: 0.95 }));
+  const head = 'ENGINE INSPECTION - CYLINDER HEAD (Valve Guide, Valve Seat, Depression)';
+  for (const [history, request, heading, titles] of [
+    [[], seatSpec, head, [depression, seating]],
+    [[seatSpec], 'Kirim gambarny', head, [depression, seating]],
+    [[seatSpec, 'Kirim gambarny'], 'Cek lagi', head, [depression, seating]],
+    [[seatSpec, 'Kirim gambarny', 'cek lagi', 'mana gambarnya', 'coba periksa ulang'], 'mana gambarnya', head, [depression, seating]],
+    [[], 'gambar valve seat cylinder head', head, [depression, seating]],
+    [['gambar valve seat cylinder head'], 'coba periksa ulang', head, [depression, seating]],
+    [['Dimensi kaca bagian kabin coba carikan'], 'Coba cari gambar ny ada itu dworkshop kanual', 'CAB GLASS - DIMENSIONS', [glass]],
+    [[], 'kirimkan gambar penegecekan crankshaft', 'ENGINE INSPECTION - CRANKSHAFT (Journal', [shaft]],
+    [[], 'gambar cek run-out crankshaft', 'ENGINE INSPECTION - CRANKSHAFT (Journal', [runout]],
+    [[], 'gambar ukuran kaca kabin belakang', 'CAB GLASS - DIMENSIONS', []],
+  ]) {
+    const metadata = { Model: 'ZX200-5G', Kategori: heading.startsWith('CAB') ? 'WORKSHOP MANUAL' : 'ENGINE MANUAL' };
+    const headings = heading.includes('CRANKSHAFT') ? [heading, 'ENGINE INSPECTION - CRANKSHAFT BEARING CLEARANCE'] : [heading];
+    const db = caSupabase(headings.map((h, i) => ({ id: i + 1, content: 'Section: ' + h, metadata })));
+    const rows = request.includes('run-out') ? [...candidates, { ...candidates[3], id: 'runout', title: runout, storage_path: runout }] : candidates;
+    db.rpc = async name => ({ data: name === 'match_manual_figures' ? rows : [], error: null });
+    const { d } = mockDeps([[]], { supabase: db, figures: { enabled: true, auto: true } });
+    let prompt;
+    d.stream = async (body, model, cb) => {
+      prompt = body.contents.at(-1).parts[0].text;
+      cb({ text: titles.includes(depression) ? 'Kedalaman klep diukur sesudah dudukan katup dipasang.' : titles[0] ?? 'Belum ditemukan.', finishReason: 'STOP' });
+    };
+    await runWithDeps(d, () => generateResponseStream(metadata.Model, 'Teknisi', H(...history), request, () => {}));
+    t(prompt.includes(heading) && JSON.stringify((d.meta.figures ?? []).map(f => f.title)) === JSON.stringify(titles),
+      `${request} mengirim bagian manual dan ilustrasi pekerjaan yang sesuai`);
+  }
+  for (const q of ['harga valve seat cylinder head', 'berapa ukuran sensor crankshaft', 'gambar hydraulic relief valve seat', 'kirim gambar engine']) {
+    t(!resolveQuestion(q, H(seatSpec), 'ZX200-5G').manualTopic?.matchFigureHeading, `topik berbeda tetap mengikuti permintaan baru: ${q}`);
+  }
+
   for (const [before, request, section] of [
     ['Cek harga bucket', 'Jelaskn cr kerja travel motor', 'TRAVEL DEVICE - Travel Motor'],
     ['detail panjang boomnya dan beratnya berapa', 'fungsi unload valve jelaskan dengan detail', 'CONTROL VALVE - Unload Valve'],

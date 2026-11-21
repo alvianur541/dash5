@@ -205,6 +205,9 @@ export interface FigureIntent {
   purpose: FigurePurpose;
   component: string;
   assembly?: ManualAssembly;
+  source?: string;
+  matchHeading?: boolean;
+  detail?: RegExp;
   system: 'hidrolik' | 'listrik' | '';
   partNumbers: string[];
   optional: boolean;

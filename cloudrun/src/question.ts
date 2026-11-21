@@ -8,10 +8,12 @@ const kataIsi = (s: string): string[] => (s.toLowerCase().match(/[a-z0-9]{3,}/g)
 export interface ManualTopic {
   component: string;
   query: string;
-  purpose: 'cara_kerja' | 'tes' | 'foto_unit' | 'lepas_pasang' | 'urai';
+  purpose: 'cara_kerja' | 'tes' | 'foto_unit' | 'lepas_pasang' | 'urai' | 'rakit' | 'spesifikasi';
   kategori: string;
   heading?: string;
   relatedHeading?: string;
+  matchFigureHeading?: boolean;
+  figureDetail?: RegExp;
 }
 
 export interface ResolvedQuestion {
@@ -58,7 +60,36 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
   const visualOnly = (s: string) => /\b(?:gamb[ar]+\w*|gmbr\w*|gbr\w*|foto\w*)\b/.test(s)
     && !s.replace(/\b(?:gamb[ar]+\w*|gmbr\w*|gbr\w*|foto\w*|nga?k?|nggak|belum|blm|ada?|mana|mna|kirim\w*|tolong|dong|kok|yg|yang|tadi|nya|nih)\b/g, '').trim();
   const current = normalize(raw);
-  const topic = visualOnly(current) ? [...context].reverse().map(normalize).find(t => !visualOnly(t)) ?? '' : current;
+  const previous = [...context].reverse().map(normalize);
+  const visualFollowup = (s: string) => drawingOnlyRequest(s) || visualOnly(s);
+  const retry = repeatingDrawing(current, context);
+  const topic = visualFollowup(current) || retry ? previous.find(t => !visualFollowup(t) && !RETRY_REQUEST.test(t)) ?? '' : current;
+  if (!isPartsQuery(topic) && !/\b(?:harga|stok|pn|part number|bandingkan|dan|sekalian|serta|vs)\b/.test(topic)) {
+    const seat = /\b(?:valve seat|seat (?:klep|katup)|dudukan (?:klep|katup)|valve insert|(?:valve|klep|katup)\b.*\bseat(?:nya|ny)?)\b/.test(topic);
+    const height = /\b(?:ketinggian|keyinggian|tinggi|kedalaman|depression)\b/.test(topic);
+    const install = /(?:pasang|masang|mangsang|install)/.test(topic);
+    const engineValve = /\b(?:engine|mesin|6bg1t?|cylinder head|kepala silinder|klep)\b/.test(topic);
+    if (seat && engineValve && (height || install || /\b(?:gambar\w*|diagram)\b/.test(topic))
+      && !/\b(?:bongkar|lepas|remov\w*|skir|lapping|guide|hidrolik|relief)\b/.test(topic)) {
+      const showBoth = (height && install) || (!height && !install);
+      const component = showBoth ? 'valve depression + valve seat insert installation' : height ? 'valve depression' : 'valve seat insert installation';
+      return { component, query: 'cylinder head valve depression and valve seat insert installation', purpose: height ? 'spesifikasi' : 'rakit',
+        kategori: 'ENGINE MANUAL', heading: 'ENGINE INSPECTION - CYLINDER HEAD (Valve Guide, Valve Seat, Depression)', matchFigureHeading: true };
+    }
+    if (/\b(?:kaca\b.*\b(?:kabin|cab)|cab glass)\b/.test(topic) && /\b(?:dimensi|ukuran|dimensions?|panjang|lebar|tebal)\b/.test(topic)) {
+      const panel = /\b(?:depan|front)\b/.test(topic) ? /\bfront\b/i : /\b(?:belakang|rear)\b/.test(topic) ? /\brear\b/i
+        : /\b(?:pintu|door)\b/.test(topic) ? /\bdoor\b/i : /\b(?:kiri|left)\b/.test(topic) ? /\bleft\b/i : /\b(?:kanan|right)\b/.test(topic) ? /\bright\b/i : undefined;
+      return { component: 'dimensions of cab glass', query: 'cab glass dimensions', purpose: 'spesifikasi',
+        kategori: 'WORKSHOP MANUAL', heading: 'CAB GLASS - DIMENSIONS', matchFigureHeading: true, figureDetail: panel };
+    }
+    if (/\b(?:crankshaft|poros engkol)\b/.test(topic) && /\b(?:pene?ge?cekan|pengecekan|cek|periksa\w*|pemeriksaan|ukur\w*|inspection|run.?out)\b/.test(topic)
+        && !/\b(?:sensor|pulley|seal|timing|position)\b/.test(topic)) {
+      const detail = /\b(?:run.?out|kelurusan|kebengkokan)\b/.test(topic) ? /v.blocks|dial indicator|run.out/i
+        : /\b(?:diameter|keovalan)\b/.test(topic) ? /micrometer|outside diameter/i : /\bplastigage\b/.test(topic) ? /plastigage/i : undefined;
+      return { component: 'crankshaft', query: 'crankshaft inspection journal measurement run-out', purpose: 'tes', kategori: 'ENGINE MANUAL',
+        heading: 'ENGINE INSPECTION - CRANKSHAFT (Journal', relatedHeading: 'ENGINE INSPECTION - CRANKSHAFT BEARING CLEARANCE', matchFigureHeading: true, figureDetail: detail };
+    }
+  }
   if (/^(?:cara\s+)?(?:mengganti|ganti|penggantian|lepas pasang)\s+(?:fip|fuel injection pump|pompa injeksi)(?:\s+(?:mesin|engine|6bg1t?))*$/.test(topic)) {
     return { component: 'injection pump', query: 'fuel injection pump removal installation', purpose: 'lepas_pasang', kategori: 'ENGINE MANUAL',
       heading: 'ENGINE DISASSEMBLY - EXTERNAL PARTS DISASSEMBLY STEPS', relatedHeading: 'ENGINE REASSEMBLY - FLYWHEEL HOUSING, FLYWHEEL & CRANKSHAFT PULLEY' };
@@ -72,9 +103,10 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
       && !topic.replace(/\b(?:foto\w*|gambar\w*|gbr|gmbr|ciri\w*|beda\w*|perbedaan|identifikasi|membedakan|kyb|hengli|dan|dengan|vs|silinder|cylinder|cara|apa|yang|yg|tolong|kirim\w*|tampil\w*|lihat|tipe|merk|merek)\b|[&/\s]/g, '')) {
     return { component: brands.join(' + '), query: `identifikasi hydraulic cylinder ${brands.join(' ')} stamping`, purpose: 'foto_unit', kategori: 'TECHNICAL NEWS', heading: 'Identifikasi Hydraulic Cylinder HENGLI vs KYB' };
   }
-  const operation = /^(?:apa\s+)?(?:fungsi(?:nya)?|cara\s+(?:kerja|krja)|prinsip\s+kerja)\s+(.+)$/.exec(topic);
+  const operation = /^(?:(?:cek|tolong|coba)\s+)*(?:apa\s+)?(?:fungsi(?:nya)?|cara\s+(?:kerja|krja)|prinsip\s+kerja)\s+(.+)$/.exec(topic);
   if (!operation) return;
-  const name = operation[1].replace(/-/g, ' ');
+  const name = operation[1].replace(/-/g, ' ').replace(/\bmake valve(?=\s+(?:(?:di|pada)\s+)?swing\b)/, 'make up valve')
+    .replace(/\bmake up valve\s+(?:(?:di|pada)\s+)?swing(?: motor)?$/, 'make up valve di swing');
   if (manualAssemblies(name).length > 1) return;
   const valve = /^(?:(?:swing|travel|control valve)\s+)?make\s?up valve(?:\s+(?:di|pada)\s+(?:swing|travel|control valve))?$/.test(name)
     ? 'make-up valve' : /^(?:arm regenerative|digging regenerative|flow combiner|anti drift)(?: valve)?$/.test(name)
@@ -88,10 +120,19 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
 }
 
 export function drawingOnlyRequest(text: string): boolean {
-  const words = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/);
+  const words = text.toLowerCase().replace(/\b(?:d?workshop|shop|engine|operator|technical)\s+(?:manual|kanual)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/);
   const picture = /^(?:g+ambar(?:nya|ny)?|gbr|gmbr|diagram)$/;
   return words.some(w => picture.test(w)) && words.every(w => picture.test(w)
-    || /^(?:tolong|coba|kirim(?:kan)?|tampilkan|mana|mna|detail(?:nya|ny)?|desain|dong|donk|ya|itu|yang|tadi)$/.test(w));
+    || /^(?:tolong|coba|cari|kirim(?:kan)?|tampilkan|mana|mna|detail(?:nya|ny)?|desain|dong|donk|ya|itu|yang|tadi|ko[kq]|ngga?k?|nggak|belum|blm|ada|nya?|di)$/.test(w));
+}
+
+const RETRY_REQUEST = /^(?:coba )?(?:cek|cari|periksa) (?:lagi|ulang)[.!?]*$/i;
+
+export function repeatingDrawing(raw: string, context: readonly string[]): boolean {
+  if (!RETRY_REQUEST.test(raw)) return false;
+  const last = [...context].reverse().find(s => !RETRY_REQUEST.test(s)) ?? '';
+  return drawingOnlyRequest(last) || /\b(?:g+ambar\w*|gbr|gmbr|foto\w*|diagram)\b/i.test(last);
 }
 
 function zx48ManualTopic(operation: string | undefined, raw: string, context: readonly string[]): ManualTopic | undefined {
@@ -110,14 +151,15 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const explicit = COMPONENT_RE.exec(raw)?.[0] ?? null;
   const operation = functionComponent(raw, explicit);
   const keluhanBaru = SYMPTOM_RE.test(raw) && !isPartsQuery(raw);
-  const allPrior = history.filter(m => m.role === 'user' && m.content?.trim()).slice(-3).map(m => m.content);
+  const lookingBack = drawingOnlyRequest(raw) || RETRY_REQUEST.test(raw);
+  const allPrior = history.filter(m => m.role === 'user' && m.content?.trim()).slice(lookingBack ? -12 : -3).map(m => m.content);
   const picked: string[] = [];
   for (let i = allPrior.length - 1; i >= 0; i--) {
     const p = allPrior[i];
     if (keluhanBaru && isPartsQuery(p)) continue;
     picked.unshift(p);
     const pShortFollowup = p.trim().split(/\s+/).length <= 4 && !COMPONENT_RE.test(p) && !SYMPTOM_RE.test(p);
-    if (!pShortFollowup && (COMPONENT_RE.test(p) || SYMPTOM_RE.test(p) || kataIsi(p).filter(w => !KATA_TINDAKAN.has(w)).length >= 2)) break;
+    if (!drawingOnlyRequest(p) && !pShortFollowup && (COMPONENT_RE.test(p) || SYMPTOM_RE.test(p) || kataIsi(p).filter(w => !KATA_TINDAKAN.has(w)).length >= 2)) break;
   }
   const prior = picked;
   const refers = /\b(?:itu|ini|nya|tadi|tersebut|fokus|diputus|dilepas|masih|standarnya|yang|lanjut|jadi|berarti|brarti|terus|trus|nih|bukan|bkn|dll|dsb|list|daftar|lagi|lg|ulang)\b|\b\w+(?:nya|ny)\b/i.test(raw);
@@ -134,7 +176,7 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const currentAssemblies = manualAssemblies(raw);
   const priorAssemblies = manualAssemblies(prior.join(' '));
   const changedAssembly = currentAssemblies.length === 1 && priorAssemblies.length > 0 && !priorAssemblies.includes(currentAssemblies[0]);
-  const userContext = !operation && !newComponent && !changedAssembly && !topikBaru && (refers || short || acceptedOffer) ? prior : [];
+  const userContext = drawingOnlyRequest(raw) || (!operation && !newComponent && !changedAssembly && !topikBaru && (refers || short || acceptedOffer)) ? prior : [];
   const text = [...userContext, acceptedOffer ? `Permintaan diterima: ${acceptedOffer}` : '', raw].filter(Boolean).join('\nLanjutan teknisi: ');
   const assemblies = currentAssemblies.length ? currentAssemblies : manualAssemblies([acceptedOffer, ...userContext].join(' '));
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);

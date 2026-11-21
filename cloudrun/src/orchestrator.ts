@@ -3,7 +3,7 @@ import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, salamWaktu, type Prom
 import { UnitModel, Message, InlineImage } from './types';
 import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
 import { deps } from './deps';
-import { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest } from './question';
+import { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest, repeatingDrawing } from './question';
 import { auditMeasurements } from './grounding';
 import { evidenceBlocks } from './evidence';
 import { stage } from './telemetry';
@@ -17,7 +17,7 @@ import { lookupFigures, konteksGambar, sesuaikanKonteks, figurePromptNote, inten
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
 import { isFrontAttachmentPinSpec, stripOtherManualAssemblies } from './rag/terms';
-import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, REDO_RE, type RagRouteResult } from './routes';
+import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, docKategoriFor, REDO_RE, type RagRouteResult } from './routes';
 
 const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya sebagian cocok dengan pertanyaan. Jawab dari bagian yang relevan saja; kalau inti pertanyaan (angka/nilai/prosedur yang ditanya) TIDAK ada di data, katakan terus terang di kalimat PERTAMA bahwa bagian itu belum ketemu di data ini (jangan simpulkan manualnya tidak memuat), jangan menjawab hal lain seolah itu jawabannya. Jangan ngarang detail.]`;
 
@@ -197,13 +197,20 @@ export async function generateResponseStream(
   if (!casualExact && !isFaultCode && !extractPartNumber(q)) hangatkanDb(model);
   const figCfg = deps().figures;
   const drawingOnly = drawingOnlyRequest(trimmed);
+  const repeatDrawing = repeatingDrawing(trimmed, resolved.userContext);
+  const explicitFigure = wantsFigure(trimmed) || drawingOnly || repeatDrawing;
+  const sourceName = q.match(/\b(?:d?workshop|engine|operator|technical|sales|shop)\s+(?:manual|kanual|news)\b|\b(?:operational principle|circuit diagram|brosur)\b/gi)?.at(-1);
+  const namedSource = sourceName && docKategoriFor(sourceName, model)?.kategori;
+  const figureSource = namedSource === 'BROSUR MANUAL' ? 'BROCHURE' : namedSource ?? (resolved.manualTopic?.matchFigureHeading ? resolved.manualTopic.kategori : undefined);
   const figPromise = figCfg?.enabled && !casualExact ? stage('figures', async () => {
     const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
     const boomLength = model === 'ZX48U-5A' && /\b(?:panjang\s+boom(?:nya|ny)?|boom(?:nya|ny)?\s+(?:length|panjang))\b/i.test(trimmed)
       && !/\b(?:cylinder|silinder|pin|hose|selang|wiring|pn|part number)\b/i.test(trimmed);
     const topic = resolved.manualTopic;
     const dibaca: FigureIntent | null = topic
-      ? { show: wantsFigure(trimmed) || drawingOnly ? 'explicit' : 'helpful', purpose: topic.purpose, component: topic.component,
+      ? { show: explicitFigure ? 'explicit' : 'helpful', purpose: topic.purpose, component: topic.component,
+          matchHeading: topic.matchFigureHeading && figureSource === topic.kategori,
+          detail: topic.figureDetail,
           system: topic.purpose === 'cara_kerja' ? 'hidrolik' : '', partNumbers: [], optional: false, fullSheet: false }
       : pinSpec || boomLength
       ? { show: wantsFigure(trimmed) ? 'explicit' : 'helpful', purpose: 'spesifikasi', component: pinSpec ? 'pin and bushing' : 'working range',
@@ -211,11 +218,11 @@ export async function generateResponseStream(
       : resolved.functionComponent
         ? { show: 'helpful', purpose: 'cara_kerja', component: resolved.functionComponent,
             system: '', partNumbers: [], optional: false, fullSheet: false }
-        : (await analyzeFigureIntent(q, history)) ?? intentCadangan(q);
+        : (await analyzeFigureIntent(q, resolved.userContext.length || offer ? history : [])) ?? intentCadangan(q);
     if (!dibaca) return null;
     const judulGenerik = /^(?:daftar\s+(?:parts?|suku cadang)|data\s+parts?|parts?\s+catalog|katalog(?:\s+parts?)?|manual)(?:\s+khusus)?$/i;
     const topik = resolved.userContext.at(-1);
-    const componentDrawing = drawingOnly && dibaca.purpose === 'foto_unit' && !dibaca.fullSheet
+    const componentDrawing = drawingOnly && (dibaca.purpose === 'foto_unit' || dibaca.show === 'none') && !dibaca.fullSheet
       && !dibaca.partNumbers.length && !/\b(?:foto\w*|photo\w*)\b/i.test(q);
     const pulih: FigureIntent = componentDrawing && resolved.component
       ? { ...dibaca, show: 'explicit', purpose: isPartsQuery(q) ? 'urai' : 'cara_kerja', component: resolved.component }
@@ -230,7 +237,7 @@ export async function generateResponseStream(
     const it: FigureIntent = scoped.show === 'none' && figCfg.autoOnPn && scoped.partNumbers.length ? { ...scoped, show: 'helpful', purpose: 'urai' } : scoped;
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !(figCfg.autoOnPn && it.partNumbers.length))) return { intent: it, figures: [], more: [] };
     const emb = it.component && !it.partNumbers.length ? () => getEmbedding(it.component) : null;
-    return lookupFigures(model, it, emb);
+    return lookupFigures(model, { ...it, source: figureSource }, emb);
   }) : null;
 
   const hasServiceInterval = !isFaultCode && SERVICE_INTERVAL_RE.test(q);
@@ -239,7 +246,7 @@ export async function generateResponseStream(
     ? await resolveFaultCodeQuery(faultQuery, model, emit, lang)
     : !resolved.manualTopic && isMultiAspectQuery(q)
       ? await resolveMultiAspectQuery(q, history, model, emit)
-      : (isPartsQuery(q) || hasServiceInterval)
+      : ((!resolved.manualTopic?.matchFigureHeading && isPartsQuery(q)) || hasServiceInterval)
         ? await resolvePartsQuery(q, history, model, emit)
         : await resolveNaturalLanguageQuery(q, history, model, emit);
 
@@ -293,8 +300,9 @@ export async function generateResponseStream(
   if (rerankDegraded) console.warn('[rerank] gagal — jawaban ditandai degraded ke teknisi');
   const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]` : trimmed;
   const kasus = !hypothetical && dataLabel === RAG_LABEL.manual && (diagnostic || laporan) ? blokKasus(history, trimmed) : '';
-  const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit');
-  const katalog = figCfg?.enabled && ragContent ? potonganKatalog(ragContent) : [];
+  const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit'
+    || (drawingOnly && r.intent.show === 'explicit' && resolved.userContext.length > 0));
+  const katalog = figCfg?.enabled && ragContent && (!figureSource || /PARTS CATALOG/.test(figureSource)) ? potonganKatalog(ragContent) : [];
   const petaPromise = katalog.length ? stage('figures', () => petaGambarKatalog(model, katalog)) : null;
   const batasGambar = Date.now() + FIGURE_GRACE_MS;
   const tenggat = async <T,>(p: Promise<T> | null) => {
@@ -312,7 +320,7 @@ export async function generateResponseStream(
   const konteksFig = konteksGambar(ragContent, resolved.userContext.length || offer ? history : []);
   let figRes = bolehGambar(figAwal) && figAwal ? sesuaikanKonteks(figAwal, konteksFig, model) : null;
   const cariDariRag = (r: FigureResult | null): Promise<FigureResult> | null => {
-    if (!r || !bolehGambar(r) || r.intent.show !== 'explicit' || r.reason !== 'no_match' || !ragContent) return null;
+    if (!r || r.intent.matchHeading || !bolehGambar(r) || r.intent.show !== 'explicit' || r.reason !== 'no_match' || !ragContent) return null;
     const dariRag = intentDariRag(ragContent, r.intent);
     return dariRag ? stage('figures', () => lookupFigures(model, dariRag)) : null;
   };
@@ -323,7 +331,7 @@ export async function generateResponseStream(
   const notaKatalog = petaCepat ? catatanKatalog(petaCepat) : petaPromise ? CATATAN_KATALOG_MENYUSUL : '';
   const notaGambar = cadanganAwal && !figCadanganCepat ? CATATAN_GAMBAR_MENYUSUL
     : figRes ? (figRes.intent.show === 'explicit' ? figurePromptNote(figRes) : '')
-    : figPromise && wantsFigure(trimmed) ? CATATAN_GAMBAR_MENYUSUL : '';
+    : figPromise && explicitFigure ? CATATAN_GAMBAR_MENYUSUL : '';
   const figNote = figCfg?.enabled
     ? notaKatalog && !figRes?.figures.length
       ? notaKatalog
@@ -338,7 +346,8 @@ export async function generateResponseStream(
       : `${shownQuery || 'Halo'}${followUpNote}`;
 
   const bahasa = langDirective(lang);
-  const drawingNote = drawingOnly && figCfg?.enabled ? '\n[Teknisi hanya meminta gambar. Cukup identifikasi subjek dalam satu atau dua kalimat. Jangan menyalin daftar komponen atau prosedur.]' : '';
+  const drawingNote = (drawingOnly || repeatDrawing || (resolved.manualTopic?.matchFigureHeading && /^\s*(?:kirim(?:kan)?\s+)?gambar\b/i.test(trimmed) && !/\b(?:dan|serta|berapa|jelaskan|sekalian)\b/i.test(trimmed))) && figCfg?.enabled
+    ? '\n[Teknisi hanya meminta gambar. Cukup identifikasi subjek dalam satu atau dua kalimat. Jangan menyalin daftar komponen atau prosedur.]' : '';
   const userTextFig = `${userText}${figNote}${drawingNote}`;
   contents.push({ role: 'user', parts: [{ text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 

@@ -424,7 +424,7 @@ function normalizeCasual(s: string): string {
 const DOC_KATEGORI: Array<[RegExp, string[]]> = [
   [/\bbro(?:s|a|ch)?u?re?\b/i, ['BROSUR MANUAL']],
   [/\boperator'?s?\s*manual\b|buku\s+operator/i, ['OPERATOR MANUAL']],
-  [/\b(?:workshop|shop)\s*manual\b/i, ['WORKSHOP MANUAL']],
+  [/\b(?:d[i ]*)?(?:workshop|shop)\s*(?:manual|kanual)\b/i, ['WORKSHOP MANUAL']],
   [/\bengine\s*manual\b/i, ['ENGINE MANUAL']],
   [/operational\s*principle|prinsip\s*kerja/i, ['OPERATIONAL PRINCIPLE']],
   [/circuit\s*diagram|wiring\s*diagram|diagram\s*kelistrikan/i, ['Circuit Diagram', 'HYDRAULIC CIRCUIT DIAGRAM']],
@@ -490,6 +490,17 @@ export async function resolveNaturalLanguageQuery(
   emit({ type: 'tool_call', tool: 'search_technical_manual' });
   const prevUser = trimmed.split(/\s+/).length < 4 ? (resolved.userContext.at(-1) ?? '') : '';
   const complaint = resolved.text;
+  const requestedDoc = docKategoriFor(trimmed, model);
+  const preferred = topic?.kategori ?? (UNIT_FEATURE_RE.test(trimmed) ? 'BROSUR MANUAL' : null);
+  const doc = requestedDoc ?? (preferred ? { kategori: preferred, available: modelHasSource(model, preferred) } : null);
+  const exactTopic = topic && doc?.kategori === topic.kategori ? findManualTopic(topic, model) : null;
+  if (topic?.matchFigureHeading && exactTopic) {
+    const exact = await exactTopic;
+    if (exact?.confidence === 'high' && exact.evidence?.length) {
+      emit({ type: 'tool_result', tool: 'search_technical_manual', found: true });
+      return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: assembleEvidence(exact.evidence), evidence: exact.evidence, confidence: exact.confidence };
+    }
+  }
   const symptomPromise = findSymptomSections(model, [query, complaint], complaint, `${trimmed} ${query} ${prevUser}`);
   const extrasPromise = Promise.all([
     findPerformanceStandard(model, `${trimmed} ${query} ${prevUser}`, ''),
@@ -497,10 +508,7 @@ export async function resolveNaturalLanguageQuery(
     findSpecLines(model, `${trimmed} ${query}`, ''),
     findCheckAdjustment(model, `${trimmed} ${query} ${prevUser}`, ''),
   ]);
-  const requestedDoc = docKategoriFor(trimmed, model);
-  const preferred = topic?.kategori ?? (UNIT_FEATURE_RE.test(trimmed) ? 'BROSUR MANUAL' : null);
-  const doc = requestedDoc ?? (preferred ? { kategori: preferred, available: modelHasSource(model, preferred) } : null);
-  let ragResult = topic && doc?.kategori === topic.kategori ? await findManualTopic(topic, model) : null;
+  let ragResult = await exactTopic;
   if (!ragResult && doc?.available) ragResult = await searchTechnicalManualMulti([query], model, 4, doc.kategori);
   let docNote = '';
   if (doc && (!ragResult || !ragResult.hasResults || ragResult.confidence === 'low')) {

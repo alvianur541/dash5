@@ -167,6 +167,8 @@ module.exports = async function () {
   t(/TIDAK TERSEDIA/.test(figurePromptNote({ intent: I('explicit', 'umum', 'x'), figures: [], more: [], reason: 'no_match' })), 'diminta tapi tidak ada → model diminta jujur');
   t(figurePromptNote({ intent: I('helpful', 'umum', 'x'), figures: [], more: [], reason: 'no_match' }) === '' && figurePromptNote({ intent: I('explicit', 'umum', 'x'), figures: [], more: [], reason: 'timeout' }) === '', 'tidak diminta / timeout → diam');
   t(/menyebut nama komponen/.test(figurePromptNote(pnSemua)), 'PN ambigu → model meminta nama komponen');
+  const note = figurePromptNote({ ...diminta, suggestions: [{ ...diminta.figures[0], title: 'Usulan di tombol', storagePath: 'suggestion' }] });
+  t(!note.includes('Usulan di tombol') && note.includes(diminta.figures[0].title), 'prompt menyebut gambar terlampir saja, tanpa mengklaim saran sudah ditampilkan');
 
   const rpcCalls = [];
   const supabase = {
@@ -230,6 +232,10 @@ module.exports = async function () {
     const r = await jalankan(request, FUSE, undefined, undefined, [], 'Make-up valve pada swing motor.');
     t(r.d.meta.figures?.[0]?.title === 'Make-Up Valve (Swing Device)', `susunan kata dan singkatan teknisi: ${request}`);
   }
+  const make = await jalankan('koq ngga kirim gambarny', FUSE, undefined, undefined,
+    [{ role: 'user', content: 'cek cara kerja make valve di swing motor' }, { role: 'assistant', content: 'Katup mencegah kavitasi.' }], 'Diagram katup swing.');
+  t(make.d.meta.figures?.[0]?.title === 'Make-Up Valve (Swing Device)' && !make.d.meta.figureSuggestions?.length,
+    'susulan dengan ejaan koq/ngga mengikuti make-up valve pada swing');
   const beforeFuse = figCalls().length;
   const a = await jalankan('tolong tampilkan gambar fuse box', FUSE);
   t(figCalls().length - beforeFuse >= 1 && figCalls().length - beforeFuse <= 3 && figCalls().slice(beforeFuse).every(c => c.args.p_model === 'ZX200-5G' && c.args.p_query_embedding === null) && figCalls().some(c => c.args.p_terms.includes('fuse')), 'orkestrator: intent → RPC gambar (dengan/tanpa tag/frasa, paralel, tanpa embedding), terfilter model', String(figCalls().length));

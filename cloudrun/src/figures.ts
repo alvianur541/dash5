@@ -41,6 +41,7 @@ const GENERIK = new Set(['valve', 'motor', 'sensor', 'switch', 'relay', 'pump', 
   'light', 'control', 'pilot', 'main', 'engine', 'circuit', 'system', 'device', 'unit', 'harness', 'connector', 'assembly', 'kit', 'seal']);
 const SINONIM: Record<string, string[]> = {
   clearance: ['celah', 'kerenggangan'], fuse: ['sekring', 'sekering'], adjustment: ['setel', 'stel', 'penyetelan'],
+  crankshaft: ['poros engkol'], glass: ['kaca'], depression: ['kedalaman klep', 'kedalaman katup', 'kedalaman valve'], seat: ['dudukan klep', 'dudukan katup'],
   pump: ['pompa'], cylinder: ['silinder'], pressure: ['tekanan', 'press'], battery: ['aki', 'baterai'], light: ['lampu'],
   switch: ['saklar', 'sw'], ecf: ['ecu', 'ecm'], ecu: ['ecf', 'ecm'], ecm: ['ecf', 'ecu'], ground: ['gnd', 'earth'], hour: ['hm'],
 };
@@ -111,6 +112,8 @@ interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
   if (unitLain(c.title, model)) return null;
+  if (it.source && c.kategori !== it.source) return null;
+  if (it.detail && !it.detail.test(`${c.title} ${c.caption ?? ''}`)) return null;
   if (it.purpose === 'cara_kerja' && !c.pn_hit && /\b(?:adjustment|inspection|test) procedure\b/i.test(c.title)) return null;
   if (it.purpose === 'cara_kerja' && /\bflow combiner\b/i.test(it.component) && /\bauxiliary flow combiner\b/i.test(c.title)
       && !/\baux(?:iliary)?\b/i.test(it.component) && !it.optional) return null;
@@ -140,11 +143,14 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   }
   const hay = norm(`${c.title} ${kw.join(' ')} ${c.fig_code ?? ''}${legend}`);
   const judul = norm(judulRingkas(c.title));
+  if (it.matchHeading && !it.component.split('+').some(subject => judul.includes(norm(subject)))) return null;
   const hit = words.filter(x => ada(x, hay));
   const inti = words.filter(x => !GENERIK.has(x));
   if (c.kategori === 'ENGINE MANUAL' && !c.pn_hit && inti.length) {
     const subjek = norm(`${judulRingkas(c.title)} ${kw.join(' ')}`);
     if (!inti.some(x => ada(x, subjek))) return null;
+    if (it.purpose === 'tes' && /— langkah/i.test(c.title) && !inti.some(x => ada(x, judul))
+      && inti.some(x => ada(x, norm(c.title.split(/— langkah/i)[1])))) return null;
   }
   const cov = words.length ? hit.length / words.length : 0;
   const cocok = c.pn_hit || (words.length > 0 && cov === 1) || (words.length >= 3 && cov >= 0.66 && inti.every(x => hit.includes(x)))
@@ -176,7 +182,8 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
     .map(n => hay ? { ...n, skor: n.skor + bonusKonteks(n.c, ws, hay) } : n).sort((a, b) => b.skor - a.skor);
   let urut = nilai(words);
   if (bagian.length >= 2) {
-    const perBagian = bagian.map(b => nilai(b)[0]).filter((n): n is Nilai => !!n);
+    const subjects = it.component.split('+').map(norm);
+    const perBagian = bagian.map((b, i) => nilai(b).find(n => !it.matchHeading || norm(judulRingkas(n.c.title)).includes(subjects[i]))).filter((n): n is Nilai => !!n);
     if (perBagian.length >= 2) {
       const seen = new Set<string>();
       urut = [...perBagian, ...urut].filter(n => !seen.has(n.c.storage_path) && !!seen.add(n.c.storage_path));
@@ -189,7 +196,7 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
     if (foto.length) return { ...base, figures: foto.map(n => toRef(n.c)) };
   }
   const top = urut[0].skor;
-  const maks = it.show === 'explicit' ? MAX_FIGURES : 1;
+  const maks = it.show === 'explicit' || (it.matchHeading && bagian.length > 1) ? MAX_FIGURES : 1;
   const dipilih: Nilai[] = [];
   const usul: Nilai[] = [];
   for (const n of urut) {
@@ -292,6 +299,7 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   const base: FigureResult = { intent: it, figures: [], more: [] };
   if (it.show === 'none' && !it.partNumbers.length) return base;
   if (it.fullSheet) {
+    if (it.source && it.source !== 'Circuit Diagram') return { ...base, reason: 'no_match' };
     const lembar = await ambilLembar(model, it);
     if (lembar === 'timeout' || lembar === 'error') return { ...base, reason: lembar };
     return lembar ? { ...base, figures: [toRef(lembar)] } : { ...base, reason: 'no_match' };
@@ -302,7 +310,9 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   const tag = new Set(RPC_TAG[it.purpose] ?? []);
   const tanpaTag = terms.filter(t => !tag.has(t));
   const frasa = tanpaTag.filter(t => t.includes(' '));
-  const kueri = [terms, tanpaTag, frasa].filter((t, i, all) => t.length && all.findIndex(x => x.join('|') === t.join('|')) === i);
+  const perSubject = it.matchHeading ? it.component.split('+').map(s => [s.trim()]) : [];
+  const searches = perSubject.length ? perSubject : [terms, tanpaTag, frasa];
+  const kueri = searches.filter((t, i, all) => t.length && all.findIndex(x => x.join('|') === t.join('|')) === i);
   if (!kueri.length) kueri.push([]);
   let data = await Promise.all(kueri.map(t => cariKandidat(model, it, t, null))).then(hasil => {
     const ok = hasil.filter((h): h is FigureCandidate[] => Array.isArray(h));
@@ -513,7 +523,7 @@ export function saringDenganJawaban(res: FigureResult, jawaban: string): FigureR
 export function figurePromptNote(r: FigureResult | null): string {
   if (!r) return '';
   const asked = r.intent.show === 'explicit';
-  const semua = [...r.figures, ...(r.suggestions ?? []).filter(s => !r.figures.some(f => f.storagePath === s.storagePath))];
+  const semua = r.figures;
   if (semua.length) {
     const lines = semua.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}, hal. ${f.pageNum}`);
     let sisa = 2400;
