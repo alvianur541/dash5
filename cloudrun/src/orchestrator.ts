@@ -13,11 +13,11 @@ import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, nam
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate } from './templates';
-import { lookupFigures, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
+import { lookupFigures, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
 import { isFrontAttachmentPinSpec, stripOtherManualAssemblies } from './rag/terms';
-import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, SERVICE_INTERVAL_RE, streamCanned, resolveFaultCodeQuery, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, docKategoriFor, REDO_RE, type RagRouteResult } from './routes';
+import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, serviceIntervalHours, asksManualTask, streamCanned, faultBatchLimit, resolveFaultCodes, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, namedManualCategory, REDO_RE, type RagRouteResult } from './routes';
 
 const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya sebagian cocok dengan pertanyaan. Jawab dari bagian yang relevan saja; kalau inti pertanyaan (angka/nilai/prosedur yang ditanya) TIDAK ada di data, katakan terus terang di kalimat PERTAMA bahwa bagian itu belum ketemu di data ini (jangan simpulkan manualnya tidak memuat), jangan menjawab hal lain seolah itu jawabannya. Jangan ngarang detail.]`;
 
@@ -193,14 +193,14 @@ export async function generateResponseStream(
   }
 
   const casualExact = isCasualExact(q);
-  const { isFaultCode, faultQuery } = detectFaultCodeInQuery(q);
+  const { isFaultCode, codes } = detectFaultCodeInQuery(q);
   if (!casualExact && !isFaultCode && !extractPartNumber(q)) hangatkanDb(model);
-  const figCfg = deps().figures;
+  const omitFigures = declinesFigures(trimmed);
+  const figCfg = omitFigures ? undefined : deps().figures;
   const drawingOnly = drawingOnlyRequest(trimmed);
   const repeatDrawing = repeatingDrawing(trimmed, resolved.userContext);
   const explicitFigure = wantsFigure(trimmed) || drawingOnly || repeatDrawing;
-  const sourceName = q.match(/\b(?:d?workshop|engine|operator|technical|sales|shop)\s+(?:manual|kanual|news)\b|\b(?:operational principle|circuit diagram|brosur)\b/gi)?.at(-1);
-  const namedSource = sourceName && docKategoriFor(sourceName, model)?.kategori;
+  const namedSource = namedManualCategory(q);
   const figureSource = namedSource === 'BROSUR MANUAL' ? 'BROCHURE' : namedSource ?? (resolved.manualTopic?.matchFigureHeading ? resolved.manualTopic.kategori : undefined);
   const figPromise = figCfg?.enabled && !casualExact ? stage('figures', async () => {
     const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
@@ -240,10 +240,10 @@ export async function generateResponseStream(
     return lookupFigures(model, { ...it, source: figureSource }, emb);
   }) : null;
 
-  const hasServiceInterval = !isFaultCode && SERVICE_INTERVAL_RE.test(q);
+  const hasServiceInterval = !isFaultCode && serviceIntervalHours(q) !== null;
 
   const routeResult = isFaultCode
-    ? await resolveFaultCodeQuery(faultQuery, model, emit, lang)
+    ? await resolveFaultCodes(codes, model, emit, lang)
     : !resolved.manualTopic && isMultiAspectQuery(q)
       ? await resolveMultiAspectQuery(q, history, model, emit)
       : ((!resolved.manualTopic?.matchFigureHeading && isPartsQuery(q)) || hasServiceInterval)
@@ -302,7 +302,8 @@ export async function generateResponseStream(
   const kasus = !hypothetical && dataLabel === RAG_LABEL.manual && (diagnostic || laporan) ? blokKasus(history, trimmed) : '';
   const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit'
     || (drawingOnly && r.intent.show === 'explicit' && resolved.userContext.length > 0));
-  const katalog = figCfg?.enabled && ragContent && (!figureSource || /PARTS CATALOG/.test(figureSource)) ? potonganKatalog(ragContent) : [];
+  const wantsCatalog = dataLabel === RAG_LABEL.parts || isPartsQuery(q) || hasServiceInterval || /\b(?:exploded|gambar urai|inner parts)\b/i.test(q);
+  const katalog = figCfg?.enabled && ragContent && wantsCatalog && (!figureSource || /PARTS CATALOG/.test(figureSource)) ? potonganKatalog(ragContent) : [];
   const petaPromise = katalog.length ? stage('figures', () => petaGambarKatalog(model, katalog)) : null;
   const batasGambar = Date.now() + FIGURE_GRACE_MS;
   const tenggat = async <T,>(p: Promise<T> | null) => {
@@ -336,7 +337,7 @@ export async function generateResponseStream(
     ? notaKatalog && !figRes?.figures.length
       ? notaKatalog
       : `${notaGambar}${notaKatalog}`
-    : wantsFigure(trimmed)
+    : !omitFigures && wantsFigure(trimmed)
       ? '\n\n[MODE SUARA: lampiran gambar tidak ditampilkan di layar pada mode suara — jelaskan isi atau komponennya secara lisan dan sarankan tanya lewat chat teks bila butuh melihat gambarnya; JANGAN katakan gambarnya "belum tersedia di arsip".]'
       : '';
   const userText         = ragContent
@@ -414,10 +415,16 @@ export async function generateResponse(
   const userInput = sanitize(rawInput);
   deps().resolvedQuestion = resolveQuestion(userInput, history, model);
   let fotoParts = isPartsQuery(userInput);
-  let fotoFault = detectFaultCodeInQuery(userInput).isFaultCode;
+  const captionFaults = detectFaultCodeInQuery(userInput).codes;
+  let fotoFault = captionFaults.length > 0;
   const contents: VContent[] = historyToContents(history);
   const currentParts: Part[] = [];
   const lang = sessionLang(userInput, history, deps().langHint);
+  const foreignModel = detectForeignModel(userInput, model);
+  if (foreignModel) {
+    deps().meta.route = 'foreign_model';
+    return streamCanned(foreignModelTemplate(foreignModel, model, lang), onChunk);
+  }
 
   emit({ type: 'thinking', message: 'Membaca foto…' });
   deps().meta.route = 'image';
@@ -430,9 +437,12 @@ export async function generateResponse(
   let thinkFoto: ThinkingLevel = DIAGNOSIS_THINKING;
 
   try {
-    emit({ type: 'thinking', message: 'Memindai layar monitor untuk fault code…' });
-    const imageScan = stage('ocr', () => extractImageFacts(imageParts), { lane: 'image_facts' }).catch(() => ({ pns: [] as string[], component: '' }));
-    const faultCodes = await stage('ocr', () => extractFaultCodes(imageParts), { lane: 'fault_codes' });
+    emit({ type: 'thinking', message: fotoParts ? 'Membaca label komponen…' : 'Mencocokkan informasi pada foto…' });
+    const limit = faultBatchLimit(captionFaults.length, lang);
+    if (limit) return streamCanned(limit, onChunk);
+    const imageScan = !captionFaults.length ? stage('ocr', () => extractImageFacts(imageParts), { lane: 'image_facts' }).catch(() => ({ pns: [] as string[], component: '' })) : null;
+    const faultCodes = captionFaults.length ? captionFaults : fotoParts ? []
+      : await stage('ocr', () => extractFaultCodes(imageParts), { lane: 'fault_codes' }).catch(() => []);
 
     if (faultCodes.length > 0) {
       fotoFault = true;
@@ -486,16 +496,16 @@ export async function generateResponse(
       }
 
       const noteBase = userInput || 'Analisa fault code ini dan berikan diagnosis lengkap.';
-      const note = `Fault code terdeteksi dari gambar: **${faultCodes.join(', ')}**\n\n` +
+      const note = `Fault code ${captionFaults.length ? 'yang disebut teknisi' : 'terdeteksi dari gambar'}: **${faultCodes.join(', ')}**\n\n` +
         `INSTRUKSI: Jelaskan SETIAP fault code di atas dalam heading terpisah (## Kode X). ` +
         `Jangan jadikan satu kode sebagai catatan/footnote kode lain. ` +
-        `Kalau beberapa kode muncul di timestamp yang sama, analisa hubungannya setelah penjelasan masing-masing. ` +
+        `Jelaskan hubungan antarkode hanya bila didukung data manual dan kondisi yang dilaporkan teknisi. ` +
         noteBase;
 
       let injection = `[DATA MANUAL TERSEDIA]\n${found.map(f => `[Fault Code: ${f.code}]\n${f.content}`).join('\n\n===\n\n')}`;
 
       if (notFound.length > 0) {
-        injection += `\n\n[KODE TIDAK DITEMUKAN]\nKode berikut TIDAK ada di manual ${model}: ${notFound.join(', ')}.\nJANGAN karang detail/diagnosis untuk kode-kode ini.`;
+        injection += `\n\n[KODE TIDAK DITEMUKAN]\nPencarian manual ${model} belum menemukan kode berikut: ${notFound.join(', ')}.\nJANGAN karang detail/diagnosis untuk kode-kode ini.`;
       }
 
       sendImageToModel = false;
@@ -504,8 +514,9 @@ export async function generateResponse(
       emit({ type: 'thinking', message: 'Tidak ada fault code terbaca — menganalisa kondisi visual…' });
       const q = userInput.trim();
       let ragBlock = '';
-      const scan = await imageScan;
-      const codes = extractPartNumber(q) ? [] : scan.pns;
+      const scan = await imageScan ?? { pns: [], component: '' };
+      const technicalCaption = !fotoParts && (asksManualTask(q) || isSymptomQuery(q));
+      const codes = extractPartNumber(q) || technicalCaption ? [] : scan.pns;
       const listMode = codes.length >= 2 || (codes.length === 1 && extractPartNumber(codes[0]) !== codes[0]);
       const imagePN = listMode ? null : codes[0] ?? null;
       const hargaFoto = KATA_HARGA_RE.test(q);

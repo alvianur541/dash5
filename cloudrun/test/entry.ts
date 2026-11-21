@@ -20,7 +20,8 @@ export { findSymptomSections, isSymptomQuery, resetSymptomIndex } from '../src/r
 export { extractCatalogCode } from '../src/rag';
 export { computeConfidence, rerankDocs, mmrSelect } from '../src/rag/rerank';
 export { wantsNumeric, rankAndSelect } from '../src/rag/retrieve';
-export { unitFeatureIntent } from '../src/routes';
+export { unitFeatureIntent, serviceIntervalHours, namedManualCategory, resolveFaultCodes } from '../src/routes';
+export { analyzeIntent } from '../src/intent';
 export { promoAktif, tanpaHargaDb, hargaPromo, PROMO_BERAKHIR, PROMO_KATEGORI } from '../src/promo';
 export { fetchHexParts, hargaWeb, blokHargaWeb, resetHargaWebCache, pilihPnHarga, MINTA_HARGA_RE, lengkapiHarga } from '../src/rag';
 export { resolveQuestion, lengkapiRiwayatFoto } from '../src/question';

@@ -30,8 +30,10 @@ export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) |
 export const FIGURE_GRACE_MS = Number(process.env.MANUAL_FIGURES_GRACE_MS) || 250;
 const KOLOM = 'id, kind, title, fig_code, doc_name, kategori, page_num, storage_path, part_numbers, keywords, caption, width, height, focus, legend';
 
-const VISUAL_RE = /\b(?:gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|photo\w*|skema\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|dmna|urai\w*|exploded)\b/i;
-export const wantsFigure = (text: string): boolean => VISUAL_RE.test(text);
+const VISUAL_RE = /\b(?:gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|photo\w*|pictures?|images?|drawings?|schematics?|skema\w*|diagram\w*|wiring\w*|circuit\w*|rangkaian\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|dmna|urai\w*|exploded)\b/i;
+export const wantsFigure = (text: string): boolean => VISUAL_RE.test(text.replace(/\b(?:monitor|layar|lcd|screen|display)\b[^.!?,\n]{0,50}?\b(?:(?:tidak|nggak|ngga|gak)\s+(?:ada|muncul)|no)\s+(?:gambar\w*|image|picture)\b/gi, ' '));
+export const declinesFigures = (text: string): boolean =>
+  /\b(?:(?:tanpa|tidak perlu|nggak perlu|ga usah|jangan(?:\s+(?:kirim\w*|tampil\w*|pakai))?|without|no)\s+(?:gambar\w*|foto\w*|diagram\w*|pictures?|images?|photos?)|(?:teks|text)\s+(?:saja|aja|only))\b/i.test(text);
 
 const KECIL = new Set(['the', 'of', 'and', 'a', 'an', 'for', 'to', 'in', 'on', 'with', 'unit', 'machine', 'zaxis', 'hitachi',
   'inner', 'internal', 'parts', 'part', 'cross', 'section', 'sectional', 'detail', 'details', 'diagram', 'drawing', 'picture', 'image',
@@ -112,7 +114,7 @@ interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
   if (unitLain(c.title, model)) return null;
-  if (it.source && c.kategori !== it.source) return null;
+  if (it.source && c.kategori !== it.source && !(it.source === 'TECHNICAL MANUAL' && ['OPERATIONAL PRINCIPLE', 'TROUBLESHOOTING'].includes(c.kategori))) return null;
   if (it.detail && !it.detail.test(`${c.title} ${c.caption ?? ''}`)) return null;
   if (it.purpose === 'cara_kerja' && !c.pn_hit && /\b(?:adjustment|inspection|test) procedure\b/i.test(c.title)) return null;
   if (it.purpose === 'cara_kerja' && /\bflow combiner\b/i.test(it.component) && /\bauxiliary flow combiner\b/i.test(c.title)
@@ -143,6 +145,10 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   }
   const hay = norm(`${c.title} ${kw.join(' ')} ${c.fig_code ?? ''}${legend}`);
   const judul = norm(judulRingkas(c.title));
+  if (it.purpose === 'troubleshooting' && /\((?:component|machine performance|operational performance) test\)/i.test(c.title)) {
+    const subject = kata(c.title.split(/\s+(?:—|\()/)[0]);
+    if (!subject.length || !subject.every(word => ada(word, norm(it.component)))) return null;
+  }
   if (it.matchHeading && !it.component.split('+').some(subject => judul.includes(norm(subject)))) return null;
   const hit = words.filter(x => ada(x, hay));
   const inti = words.filter(x => !GENERIK.has(x));
@@ -153,8 +159,9 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
       && inti.some(x => ada(x, norm(c.title.split(/— langkah/i)[1])))) return null;
   }
   const cov = words.length ? hit.length / words.length : 0;
+  const semanticMatch = (c.cos_sim ?? 0) >= 0.72 && inti.length > 0 && inti.every(x => ada(x, hay));
   const cocok = c.pn_hit || (words.length > 0 && cov === 1) || (words.length >= 3 && cov >= 0.66 && inti.every(x => hit.includes(x)))
-    || (c.cos_sim ?? 0) >= 0.72 || (!words.length && w > 0 && (it.purpose === 'foto_unit' || it.purpose === 'spesifikasi'));
+    || semanticMatch || (!words.length && w > 0 && (it.purpose === 'foto_unit' || it.purpose === 'spesifikasi'));
   if (!cocok) return null;
   const frasa = words.length >= 2 && judul.includes(` ${words.join(' ')} `) ? 2 : 0;
   const diJudul = words.filter(x => ada(x, judul)).length;
@@ -472,7 +479,7 @@ const TUJUAN_RE: Array<[RegExp, FigurePurpose]> = [
   [/\b(?:urai\w*|exploded|part\s*number|dalaman|inner)\b/i, 'urai'], [/\b(?:cara\s+kerja|fungsi\w*|prinsip)\b/i, 'cara_kerja'],
   [/\b(?:foto\w*|photo\w*)\b/i, 'foto_unit'],
 ];
-const BUANG_RE = /\b(?:gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|skema\w*|diagram\w*|wiring|circuit\w*|rangkaian|konektor\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|tolong|coba|kirim\w*|tampilkan|lihat|minta|cek|cara|kerja|fungsi\w*|detail|dong|ya|nya|di|ke|dan|yang|yg|untuk|utk|ada|mana|mna|saya|sy)\b/gi;
+const BUANG_RE = /\b(?:gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|pictures?|images?|drawings?|schematics?|photos?|send|show|please|the|of|me|skema\w*|diagram\w*|wiring|circuit\w*|rangkaian|konektor\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|tolong|coba|kirim\w*|tampilkan|lihat|minta|cek|cara|kerja|fungsi\w*|detail|dong|ya|nya|di|ke|dan|yang|yg|untuk|utk|ada|mana|mna|saya|sy)\b/gi;
 
 export function intentCadangan(text: string): FigureIntent | null {
   if (!wantsFigure(text)) return null;

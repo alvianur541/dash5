@@ -8,9 +8,9 @@ import { analyzeIntent, decomposeAspects, classifyAspect } from './intent';
 import { ragErrorTemplate, faultCodeNotFoundTemplate, partsNotFoundTemplate, offTopicTemplate, sessionLang, KIT_HINT, KIT_QUERY_RE, RAG_LABEL, webPelengkap } from './templates';
 import type { Lang } from './templates';
 import { deps, type RerankSource } from './deps';
-import { evidenceBlocks, assembleEvidence, type EvidenceDocument, type Confidence, weakestConfidence } from './evidence';
+import { evidenceBlocks, evidenceFor, assembleEvidence, type EvidenceDocument, type Confidence, weakestConfidence } from './evidence';
 import { questionFor } from './question';
-import { manualAssemblies } from './rag/terms';
+import { manualAssemblies, manualTestPoints } from './rag/terms';
 
 export type AgentEventEmit = (event: AgentEvent) => void;
 
@@ -127,7 +127,7 @@ export function extractRelatedPCodes(content: string, searchTerms: string[]): st
 
 const isRerankError = (msg?: string): boolean => !!msg && msg.toLowerCase().includes('rerank');
 
-const OTHER_MODEL_RE = /\b(?:ZX|ZW|EX|PC|SK|CAT|WA|D|ZAXIS[\s-]?)\s?\d{2,4}\s?[A-Z]{0,4}(?:-\d[A-Z]?)?\b/i;
+const OTHER_MODEL_RE = /\b(?:ZX|ZW|EX|PC|SK|CAT|WA|D|KCM|ZAXIS[\s-]?)\s?\d{2,4}(?:[A-Z]{1,4}|\s+(?:USB|MF|LC|ZV|U)\b)?(?:-\d[A-Z]?)?\b/i;
 
 export function detectForeignModel(query: string, activeModel: string): string | null {
   const norm = (s: string) => s.toUpperCase().replace(/[\s-]/g, '').replace(/^ZAXIS/, 'ZX');
@@ -135,7 +135,7 @@ export function detectForeignModel(query: string, activeModel: string): string |
   for (const m of query.matchAll(new RegExp(OTHER_MODEL_RE.source, 'gi'))) {
     const hit = m[0].trim();
     const n = norm(hit);
-    if (n === active || active.includes(n) || n.includes(active)) continue;
+    if (active === n || (active.startsWith(n) && hit.match(/\d+/)?.[0] === activeModel.match(/\d+/)?.[0])) continue;
     if (UNIT_MODELS.some(s => norm(s) === n)) return hit;
     if (/\d{2,}/.test(n)) return hit;
   }
@@ -157,11 +157,27 @@ export function streamCanned(text: string, onChunk: (text: string) => void): str
 
 const EMBEDDED_FAULT_CODE_RE = /\b([A-Z]{1,3}\s*:?\s*(?:(?=[0-9A-F]*\d)[0-9A-F]{4,6}-[0-9A-F]{1,4}|\d{2,6}-[0-9A-F]{1,4}|\d{4,6})|\d{3,6}-[0-9A-F]{1,4})\b/gi;
 
-export function detectFaultCodeInQuery(trimmed: string): { isFaultCode: boolean; faultQuery: string } {
-  if (/\b(?:s\/?n|serial(?:\s*n(?:umber|o)\w*)?|no\.?\s*seri|nomor\s*seri)\b/i.test(trimmed)) return { isFaultCode: false, faultQuery: trimmed };
-  if (isFaultCode(trimmed)) return { isFaultCode: true, faultQuery: trimmed };
-  const embedded = [...trimmed.matchAll(EMBEDDED_FAULT_CODE_RE)].map(m => m[1].trim()).find(isFaultCode);
-  return { isFaultCode: !!embedded, faultQuery: embedded ?? trimmed };
+export function detectFaultCodeInQuery(trimmed: string) {
+  const turns = trimmed.split('\nLanjutan teknisi: ');
+  for (const turn of turns.reverse()) {
+    const text = turn.replace(/\b(?:s\/?n|serial(?:\s*(?:number|no)(?:nya|ny)?)?|no\.?\s*seri|nomor\s*seri)\b\s*[:#.-]?\s*[\w-]+/gi, ' ');
+    const matches = isFaultCode(text) ? [text.trim()] : [...text.matchAll(EMBEDDED_FAULT_CODE_RE)]
+      .map(m => {
+        const code = m[1].trim();
+        const prose = /^(?:dan|and|cek|ada|the|dgn|di)\s+(\d[\da-f-]*)$/i.exec(code);
+        return prose ? (prose[1].includes('-') ? prose[1] : '') : code;
+      })
+      .filter(isFaultCode);
+    const seen = new Set<string>();
+    const codes = matches.filter(code => {
+      const key = code.toUpperCase().replace(/[\s:]/g, '');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (codes.length) return { isFaultCode: true, faultQuery: codes[0], codes };
+  }
+  return { isFaultCode: false, faultQuery: trimmed, codes: [] as string[] };
 }
 
 async function augmentWithEngineManual(
@@ -190,7 +206,7 @@ export async function resolveFaultCodeQuery(
   model: UnitModel,
   emit: AgentEventEmit = () => {},
   lang: Lang = 'id',
-): Promise<RagRouteResult> {
+): Promise<Exclude<RagRouteResult, { type: 'google_search' }>> {
   emit({ type: 'tool_call', tool: 'search_technical_manual' });
   const ragResult = await searchTechnicalManualMulti(extractSearchTerms(faultQuery), model);
   emit({ type: 'tool_result', tool: 'search_technical_manual', found: ragResult.hasResults });
@@ -211,7 +227,44 @@ export async function resolveFaultCodeQuery(
   };
 }
 
+export function faultBatchLimit(count: number, lang: Lang): string | null {
+  if (count <= 15) return null;
+  return lang === 'en' ? 'Please send up to 15 fault codes at a time so each one can be checked in the manual.' : 'Kirim maksimal 15 fault code per pesan agar setiap kode bisa dicek di manual.';
+}
+
+export async function resolveFaultCodes(codes: string[], model: UnitModel, emit: AgentEventEmit, lang: Lang): Promise<RagRouteResult> {
+  if (codes.length === 1) return resolveFaultCodeQuery(codes[0], model, emit, lang);
+  const limit = faultBatchLimit(codes.length, lang);
+  if (limit) return { type: 'rag_canned', text: limit };
+  const results: Awaited<ReturnType<typeof resolveFaultCodeQuery>>[] = [];
+  for (let i = 0; i < codes.length; i += 3) {
+    results.push(...await Promise.all(codes.slice(i, i + 3).map(code => resolveFaultCodeQuery(code, model, emit, lang)
+      .catch(() => ({ type: 'rag_canned' as const, text: lang === 'en' ? `Could not complete the manual search for ${code}.` : `Pencarian manual untuk ${code} belum berhasil.` })))));
+  }
+  const found = results.filter(r => r.type === 'rag_found');
+  const blocks = results.map((r, i) => `[Fault Code: ${codes[i]}]\n${r.type === 'rag_found' ? r.content : r.text}`);
+  if (!found.length) return { type: 'rag_canned', text: results.map(r => r.type === 'rag_canned' ? r.text : '').join('\n\n') };
+  return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: blocks.join('\n\n'),
+    evidence: found.flatMap(r => r.evidence ?? evidenceBlocks(r.content)), rerankDegraded: found.some(r => r.rerankDegraded) };
+}
+
 export const SERVICE_INTERVAL_RE = /\b(\d{3,5})\s*(?:jam|hm|h(?:our)?r?|hours?)\b|\b(?:servis|service|maintenance|perawatan|pm|ps|pms|paket|pket|pkt)\s*(\d{3,5})\b/i;
+
+export function serviceIntervalHours(query: string): string | null {
+  const turns = query.split('\nLanjutan teknisi: ');
+  for (const turn of turns.reverse()) {
+    const interval = turn.match(SERVICE_INTERVAL_RE);
+    if (isSymptomQuery(turn) || asksManualTask(turn)) return null;
+    if (!interval) continue;
+    const schedule = /\b(?:cpm|jadwal|schedule|servis|service|maintenance|perawatan|parts?|ganti|diganti|replace\w*|paket|pket|pkt|ps|pm|pms)\b/i.test(turn);
+    if (interval[2] || schedule || turn.trim() === interval[0]) return interval[1] ?? interval[2];
+    return null;
+  }
+  return null;
+}
+
+export const asksManualTask = (query: string): boolean =>
+  /\b(?:cara\s+(?:kerja|cek|ukur|pasang|bongkar)|how\s+(?:to|do|does)|fungsi\w*|prosedur|procedure|diagnos\w*|pengecekan|pemeriksaan|tekanan|pressure|torque|torsi|clearance|kapasitas|capacity|diameter|voltage|tegangan|wiring|pinout)\b/i.test(query);
 
 export function extractCpmPartsForInterval(content: string, hours: number): string {
   const lines = content.split('\n');
@@ -298,8 +351,8 @@ export async function resolvePartsQuery(
   let searchQuery    = hasLiteralPN ? latestTurn : trimmed;
   let usedOptimized  = false;
 
-  const intervalOf = (s?: string) => { const m = s?.match(SERVICE_INTERVAL_RE); return m ? (m[1] ?? m[2]) : null; };
-  const intervalHours = hasLiteralPN ? null : (intervalOf(trimmed) ?? intervalOf(precomputedOpt));
+  const intervalHours = hasLiteralPN ? null : serviceIntervalHours(trimmed)
+    ?? (!SERVICE_INTERVAL_RE.test(trimmed) && precomputedOpt ? serviceIntervalHours(precomputedOpt) : null);
   if (intervalHours) {
     searchQuery = `${intervalHours} hour service maintenance schedule parts`;
   } else if (!hasLiteralPN && (precomputedOpt !== undefined || isLongQuery)) {
@@ -421,29 +474,41 @@ function normalizeCasual(s: string): string {
     .trim();
 }
 
-const DOC_KATEGORI: Array<[RegExp, string[]]> = [
-  [/\bbro(?:s|a|ch)?u?re?\b/i, ['BROSUR MANUAL']],
-  [/\boperator'?s?\s*manual\b|buku\s+operator/i, ['OPERATOR MANUAL']],
-  [/\b(?:d[i ]*)?(?:workshop|shop)\s*(?:manual|kanual)\b/i, ['WORKSHOP MANUAL']],
-  [/\bengine\s*manual\b/i, ['ENGINE MANUAL']],
-  [/operational\s*principle|prinsip\s*kerja/i, ['OPERATIONAL PRINCIPLE']],
-  [/circuit\s*diagram|wiring\s*diagram|diagram\s*kelistrikan/i, ['Circuit Diagram', 'HYDRAULIC CIRCUIT DIAGRAM']],
-  [/technical\s*news|service\s*bulletin|\bbuletin\b/i, ['TECHNICAL NEWS']],
-  [/konsumsi\s*(?:bahan\s*bakar|solar|bbm)|pemakaian\s*(?:solar|bbm|bahan\s*bakar)|fuel\s*consumption|\bliter\s*per\s*jam\b|\bl\/(?:jam|hour|h)\b/i, ['FUEL CONSUMPTION']],
-  [/\bsales\s*manual\b/i, ['SALES MANUAL']],
+const MANUAL_NAMES: Array<[RegExp, string]> = [
+  [/\bbro(?:s|a|ch)?u?re?\b/i, 'BROSUR MANUAL'],
+  [/\boperator'?s?\s*manual\b|buku\s+operator/i, 'OPERATOR MANUAL'],
+  [/\b(?:d[i ]*)?(?:workshop|shop)\s*(?:manual|kanual)\b/i, 'WORKSHOP MANUAL'],
+  [/\bengine\s*manual\b/i, 'ENGINE MANUAL'],
+  [/operational\s*principle/i, 'OPERATIONAL PRINCIPLE'],
+  [/circuit\s*diagram|wiring\s*diagram|diagram\s*kelistrikan/i, 'Circuit Diagram'],
+  [/technical\s*news|service\s*bulletin|\bbuletin\b/i, 'TECHNICAL NEWS'],
+  [/\bsales\s*manual\b/i, 'SALES MANUAL'],
+  [/\b(?:troubleshooting\s+manual|manual\s+troubleshooting)\b/i, 'TROUBLESHOOTING'],
+  [/\btechnical\s+manual\b/i, 'TECHNICAL MANUAL'],
+  [/\bengine parts? [ck]atalog\b/i, 'ENGINE PARTS CATALOG'],
+  [/\b(?:parts? [ck]atalog|katalog parts?)\b/i, 'PARTS CATALOG'],
 ];
 
+export function namedManualCategory(text: string): string | undefined {
+  for (const turn of text.split('\nLanjutan teknisi: ').reverse()) {
+    const hit = MANUAL_NAMES.find(([pattern]) => pattern.test(turn));
+    if (hit) return hit[1];
+  }
+}
+
 export function docKategoriFor(text: string, model: UnitModel): { kategori: string; available: boolean } | null {
-  const hit = DOC_KATEGORI.find(([re]) => re.test(text));
-  if (!hit) return null;
-  const kategori = hit[1].find(k => modelHasSource(model, k)) ?? hit[1][0];
+  let kategori = namedManualCategory(text);
+  if (!kategori && /prinsip\s*kerja/i.test(text)) kategori = 'OPERATIONAL PRINCIPLE';
+  if (!kategori && /konsumsi\s*(?:bahan\s*bakar|solar|bbm)|pemakaian\s*(?:solar|bbm|bahan\s*bakar)|fuel\s*consumption|\bliter\s*per\s*jam\b|\bl\/(?:jam|hour|h)\b/i.test(text)) kategori = 'FUEL CONSUMPTION';
+  if (!kategori) return null;
+  if ((kategori === 'OPERATIONAL PRINCIPLE' || kategori === 'TROUBLESHOOTING') && !modelHasSource(model, kategori) && modelHasSource(model, 'TECHNICAL MANUAL')) kategori = 'TECHNICAL MANUAL';
   return { kategori, available: modelHasSource(model, kategori) };
 }
 
 const UNIT_FEATURE_RE = /\b(?:kelebihan\w*|keunggulan\w*|unggulan|advantages?|strengths?|selling\s+points?|(?:foto|penampakan|desain|bentuk)\s+(?:unit\w*|excavator\w*|alat\s+berat|zx\d[\w-]*))\b/i;
 export function unitFeatureIntent<T extends { searchType: string; shouldSearch: boolean; optimizedQuery: string }>(text: string, intent: T): T {
   if (intent.shouldSearch || !UNIT_FEATURE_RE.test(text)) return intent;
-  return { ...intent, searchType: 'technical', shouldSearch: true, optimizedQuery: 'ZAXIS-5G excavator features advantages design brochure' };
+  return { ...intent, searchType: 'technical', shouldSearch: true, optimizedQuery: 'features advantages design brochure' };
 }
 
 export async function resolveNaturalLanguageQuery(
@@ -470,7 +535,7 @@ export async function resolveNaturalLanguageQuery(
     ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: `${resolved.functionComponent} function` }
     : await analyzeIntent(resolved.text, intentHistory);
   const coercedIntent = topikTeknisBaru && rawIntent.searchType === 'parts'
-    ? { ...rawIntent, searchType: 'technical' as const, shouldSearch: true }
+    ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: resolved.text }
     : rawIntent;
   const intent = unitFeatureIntent(resolved.text, coercedIntent);
   if (intent.searchType === 'off_topic') return { type: 'rag_canned', text: offTopicTemplate(trimmed, history, deps().langHint) };
@@ -484,13 +549,17 @@ export async function resolveNaturalLanguageQuery(
   const rewrittenAssemblies = manualAssemblies(optimized);
   const wrongAssembly = resolved.assembly && rewrittenAssemblies.some(a => a !== resolved.assembly);
   const original = manualAssemblies(resolved.raw).length ? resolved.raw : [...resolved.userContext, resolved.raw].join(' ');
-  const baseQuery = wrongAssembly || optimized.split(/\s+/).length < 2 ? stripModelFromQuery(original) : optimized;
-  const query = resolved.assembly && !manualAssemblies(baseQuery).includes(resolved.assembly)
+  const explicitPoints = manualTestPoints(resolved.raw);
+  const points = explicitPoints.length ? explicitPoints : manualTestPoints(resolved.userContext.at(-1) ?? '');
+  const wrongPoint = manualTestPoints(optimized).some(p => !points.includes(p) && points.some(w => w.split(' ')[0] === p.split(' ')[0]));
+  const baseQuery = wrongAssembly || wrongPoint || optimized.split(/\s+/).length < 2 ? stripModelFromQuery(original) : optimized;
+  const scopedQuery = resolved.assembly && !manualAssemblies(baseQuery).includes(resolved.assembly)
     ? `${resolved.assembly} ${baseQuery}` : baseQuery;
+  const query = [...points.filter(p => !manualTestPoints(scopedQuery).includes(p)), scopedQuery].join(' ');
   emit({ type: 'tool_call', tool: 'search_technical_manual' });
   const prevUser = trimmed.split(/\s+/).length < 4 ? (resolved.userContext.at(-1) ?? '') : '';
   const complaint = resolved.text;
-  const requestedDoc = docKategoriFor(trimmed, model);
+  const requestedDoc = docKategoriFor(trimmed, model) ?? (namedManualCategory(resolved.text) ? docKategoriFor(resolved.text, model) : null);
   const preferred = topic?.kategori ?? (UNIT_FEATURE_RE.test(trimmed) ? 'BROSUR MANUAL' : null);
   const doc = requestedDoc ?? (preferred ? { kategori: preferred, available: modelHasSource(model, preferred) } : null);
   const exactTopic = topic && doc?.kategori === topic.kategori ? findManualTopic(topic, model) : null;
@@ -518,8 +587,11 @@ export async function resolveNaturalLanguageQuery(
     if (topic && !requestedDoc) docNote = '';
     ragResult = null;
   }
+  const matchedSource = requestedDoc && ragResult?.hasResults ? requestedDoc.kategori : null;
+  const inRequestedSource = (content: string) => !matchedSource || evidenceFor(content).source === matchedSource;
   if (!ragResult) ragResult = await searchTechnicalManualMulti([query], model, REDO_RE.test(trimmed) ? 7 : 4);
-  const [[perfRaw, beratRaw, nilai, caRaw], simtom] = await Promise.all([extrasPromise, symptomPromise]);
+  const [[perfRaw, beratRaw, nilai, caRaw], symptoms] = await Promise.all([extrasPromise, symptomPromise]);
+  const simtom = symptoms.filter(inRequestedSource);
   const separator = '\n\n---\n\n';
   const have = new Set(ragResult.content.split(separator).map(c => c.trim()));
   const simtomNote = simtom.length
@@ -527,7 +599,7 @@ export async function resolveNaturalLanguageQuery(
     : '';
   const extraParts = [...new Set([perfRaw, beratRaw, nilai, caRaw, ...simtom]
     .flatMap(c => c ? c.split(separator).map(part => part.trim()) : []))]
-    .filter(c => c && !have.has(c));
+    .filter(c => c && !have.has(c) && inRequestedSource(c));
   const extra = extraParts.join(separator);
   if (extra) {
     ragResult = {
@@ -576,22 +648,27 @@ export async function resolveMultiAspectQuery(
   emit({ type: 'thinking', message: `Mencari ${subs.length} aspek paralel…` });
 
   const empty: RAGResult = { content: '', hasResults: false };
+  const leadingScope = /^([^,;\n]{1,90})[,;]/.exec(trimmed)?.[1] ?? '';
+  const namesOnly = MANUAL_NAMES.some(([pattern]) => pattern.test(leadingScope) &&
+    /^(?:(?:cek|lihat|di|dari|menurut|berdasarkan|in|from|the|according to)\s*)*$/i.test(leadingScope.replace(pattern, '').trim()));
+  const sharedDoc = namesOnly ? docKategoriFor(leadingScope, model) : null;
   const perAspect = await Promise.all(subs.map(async sub => {
     const kind  = classifyAspect(sub);
     const clean = stripModelFromQuery(sub);
+    const doc = docKategoriFor(sub, model) ?? sharedDoc;
     const wantTm    = kind !== 'parts';
     const wantParts = kind !== 'spec';
     const [tm, parts] = await Promise.all([
-      wantTm ? (async () => {
+      wantTm && (!doc || doc.available) ? (async () => {
         emit({ type: 'tool_call', tool: 'search_technical_manual' });
         const [r, spec, standard] = await Promise.all([
-          searchTechnicalManualMulti([clean], model, MULTI_ASPECT_TM_TOP).catch(() => empty),
+          searchTechnicalManualMulti([clean], model, MULTI_ASPECT_TM_TOP, doc?.kategori).catch(() => empty),
           findSpecLines(model, clean, '').catch(() => null),
           findPerformanceStandard(model, clean, ''),
         ]);
         const separator = '\n\n---\n\n';
         const literalSpec = [...new Set([standard, spec].flatMap(c => c?.split(separator) ?? []))]
-          .filter(c => c && !r.content.includes(c)).join(separator);
+          .filter(c => c && !r.content.includes(c) && (!doc || evidenceFor(c).source === doc.kategori)).join(separator);
         const merged = literalSpec
           ? { ...r, content: [literalSpec, r.content].filter(Boolean).join('\n\n---\n\n'), hasResults: true,
               evidence: [...evidenceBlocks(literalSpec), ...(r.evidence ?? evidenceBlocks(r.content))], confidence: r.confidence ?? 'medium' as Confidence }

@@ -227,3 +227,9 @@ export function manualTerms(q: string): string {
     ? q.replace(/\bmain\s+pump\b/gi, 'pump device')
     : q;
 }
+
+export function manualTestPoints(text: string): string[] {
+  const names: Record<string, string> = { pompa: 'pump', sekring: 'fuse', sekering: 'fuse', konektor: 'connector' };
+  const points = [...text.toLowerCase().matchAll(/\b(pompa|pump|pin|port|terminal|sekring|sekering|fuse|connector|konektor)\s+(?:(?:no\.?|nomor|number)\s*)?#?([a-z]\d{0,2}|\d{1,3})\b(?![.,]\d|\s*(?:mm|cm|mpa|kpa|bar|volts?|v|amps?|liters?|kg)\b)/g)];
+  return [...new Set(points.map(([, name, id]) => `${names[name] ?? name} ${id}`))];
+}

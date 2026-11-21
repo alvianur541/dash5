@@ -41,11 +41,10 @@ export function langDirective(lang: Lang): string {
 }
 
 export function imageCodesNotFoundTemplate(codes: string[], model: string, lang: Lang = 'id'): string {
-  const list = codes.join(', ');
-  const lines = (f: (c: string) => string) => codes.map(f).join('\n');
+  const list = codes.map(c => `\`${c}\``).join(', ');
   return pick(lang, {
-    id: `Fault code terdeteksi dari gambar: **${list}**\n\n${lines(c => `- Kode \`${c}\` tidak ada di manual **${model}** yang saya akses.`)}\n\nPastikan pembacaan kode benar dan model unit sesuai (saat ini di-set ke ${model}).`,
-    en: `Fault codes read from the photo: **${list}**\n\n${lines(c => `- Code \`${c}\` is not in the **${model}** manual I can access.`)}\n\nCheck that the codes were read correctly and that the unit model is right (this chat is set to ${model}).`,
+    id: `Pencarian di manual **${model}** belum menemukan ${list}. Cocokkan huruf, angka, dan akhiran kode dengan yang tampil di monitor.`,
+    en: `The **${model}** manual search found no match for ${list}. Check the letters, digits and suffix against the monitor display.`,
   });
 }
 
@@ -150,7 +149,7 @@ export const RAG_LABEL = {
 export const FALLBACK_RESPONSE = 'Maaf, AI tidak berhasil menyusun jawaban kali ini (respons server terlalu lama). Kirim ulang pertanyaanmu.';
 
 export const EXTERNAL_DIRECTIVE = (model: string): string =>
-  `[SUMBER EKSTERNAL] Manual internal ${model} tidak memuat data spesifik untuk pertanyaan ini. Jawab profesional memakai prinsip teknik umum + hasil penelusuran web. ATURAN WAJIB:
+  `[SUMBER EKSTERNAL] Pencarian kali ini belum menemukan bukti manual ${model} yang cukup untuk pertanyaan ini. Jawab profesional memakai prinsip teknik umum + hasil penelusuran web. ATURAN WAJIB:
 - Sampaikan sekali di awal, natural: jawaban ini rujukan umum industri, bukan dari manual resmi ${model}.
 - Angka eksekusi-kritis (torque, tekanan, PN, clearance, fault code) DILARANG diklaim sebagai spec resmi unit. Nilai ukur komponen (resistansi, tegangan, arus, tekanan setel, clearance) JANGAN ditulis angkanya sama sekali — beri metode pembanding dengan komponen kembaran di unit yang sama + arahkan ke Technical Support Department.
 - Fokus: prinsip kerja, alur diagnosa sistematis, penyebab probable, praktik standar industri.

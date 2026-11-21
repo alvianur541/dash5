@@ -3,7 +3,7 @@ import { stage } from '../telemetry';
 import { evidenceFor, registerEvidence, type EvidenceDocument } from '../evidence';
 import { getEmbedding } from './embed';
 import { RERANK_RETURN_N, capRerankPayload, computeConfidence, mmrSelect, rerankDocs } from './rerank';
-import { NUMERIC_INTENT_RE, SHARED_SUBCOMPONENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, manualAssemblies, singleManualAssembly, stripModelFromQuery } from './terms';
+import { NUMERIC_INTENT_RE, SHARED_SUBCOMPONENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, manualAssemblies, manualTestPoints, singleManualAssembly, stripModelFromQuery } from './terms';
 
 export const sb = () => deps().supabase as any;
 
@@ -80,7 +80,7 @@ export async function gatherCandidates(
     const frasaPenuh = primaryQuery.toLowerCase().trim().split(/\s+/).map(batangKata).join(' ');
     const phraseVariants = [...primaryQuery.toLowerCase().matchAll(/\b(make[- ]up|anti[- ]drift|shut[- ]off)(\s+valves?\b)?/g)]
       .flatMap(([, phrase, suffix = '']) => [phrase.replace('-', ' ') + suffix, phrase.replace(' ', '-') + suffix]);
-    const terms = [...new Set([frasaPenuh, ...phraseVariants, ...bigrams, ...stems])].slice(0, 7);
+    const terms = [...new Set([frasaPenuh, ...manualTestPoints(primaryQuery), ...phraseVariants, ...bigrams, ...stems])].slice(0, 7);
 
     const { data, error } = await stage('db_search', async () => sb().rpc('match_documents_keyword_ranked', {
       p_terms: terms, p_filter: strictFilter, p_numeric: wantsNumericAnswer, p_match_count: 10,

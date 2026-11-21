@@ -42,6 +42,18 @@ module.exports = async function () {
   { const { texts } = await photo('', HIST_EN, reads('NONE'));
     t(texts.at(-1) === EN, 'no caption in an English session: English directive'); }
 
+  {
+    const { prompt } = await photo('how to measure the pressure?', [], async body => {
+      const sys = body.systemInstruction.parts[0].text;
+      const answer = sys.includes('TEPAT 2 baris') ? 'PN: YA00001400\nCOMPONENT: pilot pump'
+        : sys.includes('query classifier') ? '{"searchType":"technical","optimizedQuery":"pilot pump pressure measurement"}' : 'NONE';
+      return { candidates: [{ content: { parts: [{ text: answer }] } }] };
+    });
+    t(!prompt.includes('# PARTS & '), 'caption pengukuran tetap dijawab dengan manual meski label foto memuat PN');
+    const other = await photo('check the KCM 60ZV pump', [], reads('NONE'));
+    t(other.out.includes('60ZV') && !other.prompt, 'foto dengan model lain memakai pembatas unit sebelum inferensi');
+  }
+
   { const { texts } = await photo('cek tolong', HIST_EN, reads('NONE'));
     t(!texts.some(x => x.startsWith('[LANGUAGE')), 'ID caption switches back: no English directive'); }
 
@@ -49,11 +61,11 @@ module.exports = async function () {
     t(texts.at(-1) === EN, 'OCR failure branch: English directive still added'); }
 
   { const { out } = await photo('Can u check posiible cause of this error', [], reads('13004-02, 13005-02'));
-    t(/is not in the \*\*ZX200-5G\*\* manual/.test(out) && !hasID(out), 'codes not in manual (real caption, session a7d048eb): full English reply');
+    t(/\*\*ZX200-5G\*\* manual search found no match/.test(out) && !hasID(out), 'English photo reply reports the search outcome for this unit');
     t(out.includes('`13004-02`') && out.includes('`13005-02`'), 'codes kept verbatim in the English reply'); }
 
   { const { out } = await photo('tolong cek kode ini', [], reads('13004-02'));
-    t(/tidak ada di manual \*\*/.test(out), 'ID caption: Indonesian not-found reply unchanged'); }
+    t(/manual \*\*ZX200-5G\*\* belum menemukan/.test(out), 'caption Indonesia membedakan hasil pencarian kosong dari ketersediaan manual'); }
 
   t(/bahasa Indonesia/.test(langDirective('id')), 'ID directive pins Indonesian even after an English reply in history');
   return done();

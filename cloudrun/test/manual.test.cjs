@@ -74,6 +74,10 @@ module.exports = async function () {
       return { terms, prompt, confidence: d.meta.confidence, classified: d.meta.stages.some(s => s.stage === 'intent') };
     };
     const direct = await run('', rows, 'Fungsi make up valve di swing');
+    const wrongPort = await run('pump 1 port B pressure', rows, 'berapa tekanan pompa 2 di port A');
+    t(wrongPort.terms.includes('pump 2') && wrongPort.terms.includes('port a') && !wrongPort.terms.includes('pump 1'), 'titik ukur literal mengalahkan nomor pompa dan port keliru dari klasifikasi');
+    const omittedPort = await run('pilot pressure', rows, 'berapa tekanan di port B3');
+    t(omittedPort.terms.includes('port b3') && omittedPort.terms[0].includes('pilot'), 'port yang terlewat dipulihkan sambil mempertahankan terjemahan teknis');
     t(!direct.classified && direct.terms[0].startsWith('swing ') && direct.prompt.includes('SWING DEVICE - VALVE UNIT'), 'pertanyaan fungsi satu komponen langsung mencari manual sesuai rakitan');
     const polite = await run('', rows, 'Tolong jelaskan fungsi make up valve di swing');
     t(!polite.classified && polite.prompt.includes('SWING DEVICE - VALVE UNIT'), 'pembuka sopan tetap memilih bukti untuk rakitan swing');

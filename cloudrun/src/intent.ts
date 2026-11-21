@@ -29,7 +29,7 @@ function cleanOptimizedQuery(query: string): string {
   for (const word of words) {
     const lower = word.toLowerCase();
     const canonical = SYNONYMS[lower] ?? lower;
-    if (lower.length < 2 || seen.has(canonical) || STOPWORDS.has(lower)) continue;
+    if ((lower.length < 2 && !/^[0-9ab]$/i.test(word)) || seen.has(canonical) || STOPWORDS.has(lower)) continue;
     seen.add(canonical);
     clean.push(word);
     if (clean.length >= 10) break;
@@ -56,7 +56,7 @@ Output ONLY valid JSON — no markdown, no preamble, no explanation.
              maintenance schedule per X jam/hm, promo harga parts.
              ALSO overhaul / reseal package part lists ("paket OH travel motor", "part apa saja untuk reseal control valve",
              "BOM overhaul engine") → "parts". Only overhaul PROCEDURES (langkah, cara, urutan bongkar) → "technical".
-             RULE: ANY query mentioning interval (500/1000/2000 jam/hm/hr) → "parts".
+             An hour reading or the time since a repair is context. Use "parts" for a scheduled service list. A malfunction after a service or a measurement at a given hour reading stays "technical".
              optimizedQuery MUST be ≥3 words. Interval pattern: "X hour service maintenance parts".
 
 "technical" → Diagnosis, troubleshooting, fault codes, specs (torque/pressure/displacement/clearance/
@@ -186,7 +186,7 @@ shouldSearch=false → searchType="general" or "off_topic", optimizedQuery=""`;
     const searchType = validTypes.includes(parsed.searchType) ? parsed.searchType : 'technical';
     const rawQuery = parsed.optimizedQuery?.trim() || userInput;
     return {
-      shouldSearch: Boolean(parsed.shouldSearch),
+      shouldSearch: searchType === 'technical' || searchType === 'parts',
       searchType,
       optimizedQuery: cleanOptimizedQuery(rawQuery),
     };
@@ -219,6 +219,7 @@ Messages are Indonesian chat full of typos/abbreviations: gmbr/gbr/gmbat/gambat/
 mksd/mksudny = maksud, sklian = sekalian, dmn/dmna = dimana, pngecekan = pengecekan, ynit = unit. Read the INTENT, not the spelling.
 Short follow-ups ("gambarnya kirim", "mana gambarnya", "cek lagi", "maksudnya plate valve", "pinnya di kabelnya") refer to the component
 and purpose of the conversation — resolve them from the context.
+A blank screen ("monitor on cuma tidak ada gambarnya", "display has no picture") describes a symptom. A diagram can be helpful for troubleshooting the display. Classify as explicit only if the technician also asks to see a figure.
 
 show:
 - "explicit": the technician asks to SEE something — gambar/foto/skema/diagram/wiring/circuit/pinout/kirim gambar/tampilkan,
@@ -354,11 +355,11 @@ export function resolveAffirmative(trimmed: string, history: Message[]): string 
 }
 
 const MULTI_CONNECTOR_RE =
-  /\b(?:dan|plus|sambil|bersamaan|juga|sekaligus|sekalian|lalu|kemudian|serta|beserta|trus|terus)\b|[+&]|(?<!\b(?:yang|yg)\s+)\b(?:sama|ama|sm)\b(?!\s+(?:dengan|dgn|persis|kaya|kyk|seperti))/i;
+  /\b(?:dan|and|plus|sambil|bersamaan|juga|sekaligus|sekalian|lalu|kemudian|serta|beserta|trus|terus)\b|[+&]|(?<!\b(?:yang|yg)\s+)\b(?:sama|ama|sm)\b(?!\s+(?:dengan|dgn|persis|kaya|kyk|seperti))/i;
 const MULTI_TECH_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|ukuran|size|tekanan|pressure|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|spec|stroke|bore|pn|part\s*number|partnumber|harga|price|promo|motor|pump|valve|cylinder|silinder|filter|seal|gasket|bearing|rotor|stator|pin|bushing|shaft|swing|boom|arm|bucket|blade|track|engine|mesin|hydraulic|hidrolik|sensor|relay|solenoid|controller|alternator|starter|nozzle|injector|turbo|radiator|coupling|reduction|gear)\w*/i;
 const MULTI_ATTR_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|tekanan|pressure|torque|torsi|clearance|displacement|kapasitas|capacity|rpm|harga|price|part\s*number|partnumber|pn|spec|ukuran|size)\w*/gi;
 
-const VISUAL_ONLY_CLAUSE_RE = /(?:,|\b(?:dan|sama|ama|sm|plus|sekalian|beserta|&)\b)\s*(?:coba\s+|tolong\s+|minta\s+)?(?:kirim\w*|tampil\w*|lihat\w*|kasih)?\s*\b(?:gambar\w*|g[bm]r|gbar|gmbr|foto\w*|ilustrasi\w*)\b/gi;
+const VISUAL_ONLY_CLAUSE_RE = /(?:,|&|\b(?:dan|and|sama|ama|sm|plus|sekalian|beserta)\b)\s*(?:coba\s+|tolong\s+|minta\s+|please\s+)?(?:kirim\w*|tampil\w*|lihat\w*|kasih|show|send)?\s*(?:(?:a|the|its)\s+)?\b(?:gambar\w*|g[bm]r|gbar|gmbr|foto\w*|ilustrasi\w*|pictures?|photos?|images?)\b/gi;
 
 export function isMultiAspectQuery(q: string): boolean {
   const cleaned = q.replace(VISUAL_ONLY_CLAUSE_RE, ' ').replace(/\s+/g, ' ').trim();
@@ -392,6 +393,11 @@ const ATTR_EN: Record<string, string> = {
 };
 
 export function fallbackDecompose(query: string): string[] {
+  const clauses = query.split(MULTI_CONNECTOR_RE).map(s => s.trim()).filter(Boolean);
+  if (clauses.length > 1 && clauses.every(s => (s.match(MULTI_ATTR_RE) ?? []).length
+    && /[a-z]{2}/i.test(s.replace(MULTI_ATTR_RE, '').replace(/\b(?:berapa|what|is|the|its|and|dan|sama|nya)\b/gi, '')))) {
+    return clauses.slice(0, 4);
+  }
   const attrs = [...new Set((query.match(MULTI_ATTR_RE) ?? []).map(a => {
     const k = a.toLowerCase().replace(/\s+/g, ' ').replace(/(nya|ny|s)$/, '');
     return ATTR_EN[k] ?? ATTR_EN[a.toLowerCase()] ?? k;
@@ -416,6 +422,7 @@ A procedure request is ALWAYS its own sub-query — it lives in a different manu
 Indonesian connectors include: dan, sama, ama, plus, trus, terus, sekalian, beserta, serta, juga, "+".
 
 RESOLVE references (itu/ini/nya/tadi/tersebut) to the concrete component from the conversation context.
+Preserve the requested document name, assembly, measurement point and operating condition on each sub-query they apply to. A source named for one clause applies to that clause.
 
 Examples:
 "carikan part number valve swing motor sama cara pasangnya" -> ["swing valve part number","swing device removal installation procedure"]

@@ -116,6 +116,10 @@ module.exports = async function () {
     t((d.meta.figures ?? []).some(f => /^REGULATOR;PUMP/.test(f.title)) && /katalog\d/.test(d.meta.figureTrigger ?? ''),
       'orkestrator: tanya PN → chunk katalog dipakai jawaban → gambar urai terkirim walau teknisi tidak minta gambar', `${d.meta.figureTrigger} ${(d.meta.figures ?? []).map(f => f.title).join(' | ')}`);
     t(/GAMBAR URAI PARTS CATALOG/.test(kirim.join('')), 'orkestrator: catatan gambar katalog ikut ke model');
+    d.meta = {};
+    kirim.length = 0;
+    await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', [], 'harga 4455719 tanpa gambar', () => {}));
+    t(!d.meta.figures?.length && !/GAMBAR URAI PARTS CATALOG|MODE SUARA/.test(kirim.join('')), 'permintaan teks saja juga berlaku untuk gambar katalog otomatis');
   }
 
   return done();

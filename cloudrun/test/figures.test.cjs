@@ -48,6 +48,8 @@ module.exports = async function () {
   t(c1?.show === 'explicit' && /fuse box/.test(c1.component), 'cadangan tanpa LLM: salah ketik "Gmbatny" tetap dikenali sebagai permintaan gambar', JSON.stringify(c1));
   t(intentCadangan('berapa harga seal kit') === null && intentCadangan('kenapa engine tidak mau start') === null, 'cadangan: bukan permintaan gambar → null');
   t(intentCadangan('dimana letak relay starter')?.purpose === 'letak' && intentCadangan('wiring wiper motor')?.purpose === 'wiring', 'cadangan menebak tujuan sederhana');
+  t(!intentCadangan('Monitor on cuma tidak ada gambarnya') && intentCadangan('monitor on tapi tidak ada gambarnya, kirim wiring monitor')?.purpose === 'wiring', 'laporan LCD kosong dan permintaan wiring dapat dibedakan');
+  t(intentCadangan('please send the drawing of starter relay')?.component === 'starter relay', 'permintaan gambar Inggris tetap mengirim nama komponen saat klasifikasi tidak tersedia');
 
   const kasus = [
     [I('explicit', 'cara_kerja', 'arm regenerative valve', 'hidrolik'), /^Arm Regenerative Valve/, 'inner parts + fungsi arm regenerative → prinsip kerja (OP)'],
@@ -67,6 +69,13 @@ module.exports = async function () {
   const starting = pilih(I('explicit', 'cara_kerja', 'starting circuit', 'listrik'));
   t(![...starting.figures, ...(starting.suggestions ?? [])].some(f => f.kategori === 'OPERATOR MANUAL'), 'cara kerja: Operator Manual tidak ikut (gambar maupun tombol)');
   const makeUp = recall(['make up valve']);
+  const wiperIntent = I('explicit', 'wiring', 'wiper motor', 'listrik');
+  const semanticCandidates = ['Blower Motor', 'Wiper Circuit'].map((title, i) => ({ ...ROWS[0], title, kategori: 'Circuit Diagram', kind: 'component', keywords: [], cos_sim: 0.91, lex_rank: 0, pn_hit: false, storage_path: String(i) }));
+  const semantic = selectFigures(wiperIntent, semanticCandidates, 'ZX48U-5A');
+  t(semantic.figures.length === 1 && semantic.figures[0].title === 'Wiper Circuit' && !semantic.suggestions?.length, 'kemiripan tinggi dengan blower tidak cukup, wiper tetap ditemukan dari bukti subjek');
+  const drainage = { ...semanticCandidates[0], title: 'Swing Motor Drainage — Summary (Component Test)', kategori: 'TROUBLESHOOTING' };
+  const diagnosis = I('helpful', 'troubleshooting', 'swing', 'hidrolik');
+  t(!selectFigures(diagnosis, [drainage], 'ZX48U-5A').figures.length && selectFigures({ ...diagnosis, component: 'swing motor drainage' }, [drainage], 'ZX48U-5A').figures.length === 1, 'keluhan swing umum tidak memilih uji drainase sebelum pekerjaan itu teridentifikasi');
   for (const show of ['explicit', 'helpful']) {
     const scoped = selectFigures({ ...I(show, 'cara_kerja', 'make up valve', 'hidrolik'), assembly: 'swing' }, makeUp, 'ZX200-5G');
     t(scoped.figures[0]?.title === 'Make-Up Valve (Swing Device)' && !scoped.suggestions?.length,

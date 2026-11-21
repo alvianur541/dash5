@@ -1,4 +1,4 @@
-const { SERVICE_INTERVAL_RE, extractCpmPartsForInterval, suite } = require('./helpers.cjs');
+const { SERVICE_INTERVAL_RE, serviceIntervalHours, extractCpmPartsForInterval, suite } = require('./helpers.cjs');
 
 const CPM_FIXTURE = `Section: CPM MAINTENANCE SCHEDULE - TEST
 Model: TEST
@@ -31,6 +31,11 @@ module.exports = async function () {
     t(got === exp, `regex hits "${q}" -> ${got}`);
   }
   for (const q of jangan) t(!SERVICE_INTERVAL_RE.test(q), `regex ignores "${q}"`);
+  for (const [q, h] of harus) t(serviceIntervalHours(q) === h, `jadwal servis tetap ke CPM: ${q}`);
+  for (const q of ['engine panas setelah service 2000 jam', 'pump pressure at 500 hours', 'swing motor bocor 1000 jam', 'unit sudah 8500 jam']) {
+    t(serviceIntervalHours(q) === null, `jam operasi sebagai konteks: ${q}`);
+  }
+  t(serviceIntervalHours('PS 500\nLanjutan teknisi: cek untuk PS 1000') === '1000', 'interval terbaru yang dipakai');
 
   const pn = (h) => extractCpmPartsForInterval(CPM_FIXTURE, h).split('\n').filter(Boolean).map(l => l.split('|')[0].trim());
   const p500 = pn(500), p2000 = pn(2000), p4000 = pn(4000);
