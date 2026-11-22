@@ -24,13 +24,14 @@ function renderApp(hostname, user = null, dismissed = false, loading = false) {
     const localRequire = id => {
       if (id.endsWith('/AuthProvider')) return { useAuth: () => ({ user, loading, login() {}, authError: null }) };
       if (id.includes('/hooks/')) return hooks;
-      if (id === 'motion/react') return { m: new Proxy({}, { get: (_, tag) => tag }), AnimatePresence: ({ children }) => React.createElement(React.Fragment, null, children) };
+      if (id === 'motion/react') return { m: new Proxy({}, { get: (_, tag) => tag }), useReducedMotion: () => false, AnimatePresence: ({ children }) => React.createElement(React.Fragment, null, children) };
       if (id.startsWith('.')) {
         const name = path.basename(id);
         if (id.includes('components/') && name !== 'LoginPage') {
           return { [name]: () => null };
         }
-        return load(path.resolve(path.dirname(file), id + (id.endsWith('/types') ? '.ts' : name === 'utils' ? '.ts' : '.tsx')));
+        const base = path.resolve(path.dirname(file), id);
+        return load(require('fs').existsSync(`${base}.ts`) ? `${base}.ts` : `${base}.tsx`);
       }
       return require(id);
     };

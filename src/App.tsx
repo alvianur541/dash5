@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
@@ -10,7 +10,9 @@ import { ModelSheet } from './components/ModelSheet';
 import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown } from 'lucide-react';
-import { m, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
+import { ExcavatorIcon, WheelLoaderIcon } from './components/UnitIcons';
+import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
 import { useTheme } from './hooks/useTheme';
@@ -23,6 +25,27 @@ import { useModelSwitch } from './hooks/useModelSwitch';
 import { useLiveVoice } from './hooks/useLiveVoice';
 
 const SCREEN_EASE = [0.22, 1, 0.36, 1] as const;
+const REVEAL_EASE = [0.65, 0, 0.35, 1] as const;
+type Arah = RevealOrigin | null;
+
+const appLayer: Variants = {
+  hidden: (o: Arah): TargetAndTransition => o ? { clipPath: lingkaran(o, 0) } : { opacity: 0, scale: 0.985, filter: 'blur(6px)' },
+  show: (o: Arah): TargetAndTransition => o
+    ? { clipPath: lingkaran(o, o.r), transition: { duration: 0.72, ease: REVEAL_EASE }, transitionEnd: { clipPath: 'none' } }
+    : { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.5, ease: SCREEN_EASE }, transitionEnd: { filter: 'none' } },
+  exit: (o: Arah): TargetAndTransition => o
+    ? { clipPath: [lingkaran(o, o.r), lingkaran(o, 0)], transition: { duration: 0.62, ease: REVEAL_EASE } }
+    : { opacity: 0, scale: 0.97, filter: 'blur(8px)', transition: { duration: 0.34, ease: SCREEN_EASE } },
+};
+
+const loginLayer: Variants = {
+  exit: (o: Arah): TargetAndTransition => o
+    ? { opacity: 0, transition: { delay: 0.62, duration: 0.12 } }
+    : { opacity: 0, scale: 1.04, filter: 'blur(10px)', transition: { duration: 0.36, ease: SCREEN_EASE } },
+};
+
+const UNIT_FLASH_MS = 1500;
+const isLoader = (model: string) => /^(?:KCM|ZW)/i.test(model);
 
 const LIVE_ENABLED = import.meta.env?.VITE_LIVE_VOICE_ENABLED === 'true';
 
@@ -48,10 +71,18 @@ export default function App() {
   const selectSession = useCallback((id: string) => { liveStop(); return handleSelectSession(id); }, [liveStop, handleSelectSession]);
   useEffect(() => () => liveStop(), [user?.uid, liveStop]);
 
+  const [unitFlash, setUnitFlash] = useState<{ model: UnitModel; n: number } | null>(null);
+  useEffect(() => {
+    if (!unitFlash) return;
+    const t = setTimeout(() => setUnitFlash(null), UNIT_FLASH_MS);
+    return () => clearTimeout(t);
+  }, [unitFlash]);
+
   const onSwitchUnit = useCallback((model: UnitModel) => {
     liveStop();
     setSelectedModel(model);
     startNewSession();
+    setUnitFlash({ model, n: Date.now() });
   }, [liveStop, setSelectedModel, startNewSession]);
 
   const { modelSheet, setModelSheet, switchConfirm, setSwitchConfirm, handleSelectModel, confirmSwitch } =
@@ -69,29 +100,33 @@ export default function App() {
   useInputBarHeight(inputBarRef, mainRef, user);
 
   const screen = authLoading ? 'loading' : user ? 'app' : 'login';
+  const reduceMotion = useReducedMotion();
+  const arah = useMemo<Arah>(
+    () => (reduceMotion || screen === 'loading' ? null : revealOrigin(window.innerWidth, window.innerHeight)),
+    [screen, reduceMotion],
+  );
+  useEffect(() => { clearRevealOrigin(); }, [screen]);
 
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      {screen === 'loading' ? (
-        <m.div key="loading" className="relative h-full flex items-center justify-center bg-[var(--bg-app)]"
-          exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-          <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
-        </m.div>
-      ) : !user ? (
-        <m.div key="login" className="h-full w-full bg-[var(--bg-app)]"
-          exit={{ opacity: 0, scale: 1.04, filter: 'blur(10px)', transition: { duration: 0.36, ease: SCREEN_EASE } }}>
-          <LoginPage theme={theme} onThemeToggle={toggleTheme} />
-        </m.div>
-      ) : (
-        <m.div key={`app-${user.uid}`} className="screen-app h-full w-full"
-          initial={{ opacity: 0, scale: 0.985, filter: 'blur(6px)' }}
-          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
-          exit={{ opacity: 0, scale: 0.97, filter: 'blur(8px)', transition: { duration: 0.34, ease: SCREEN_EASE } }}
-          transition={{ duration: 0.5, ease: SCREEN_EASE }}>
-          {renderApp(user.uid, (user.displayName || 'Operator').split(' ')[0])}
-        </m.div>
-      )}
-    </AnimatePresence>
+    <div className="screen-stage">
+      <AnimatePresence initial={false} custom={arah}>
+        {screen === 'loading' ? (
+          <m.div key="loading" className="screen-layer flex items-center justify-center bg-[var(--bg-app)]"
+            exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+            <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
+          </m.div>
+        ) : !user ? (
+          <m.div key="login" className="screen-layer is-login bg-[var(--bg-app)]" variants={loginLayer} exit="exit">
+            <LoginPage theme={theme} onThemeToggle={toggleTheme} />
+          </m.div>
+        ) : (
+          <m.div key={`app-${user.uid}`} className="screen-layer is-app screen-app"
+            custom={arah} variants={appLayer} initial="hidden" animate="show" exit="exit">
+            {renderApp(user.uid, (user.displayName || 'Operator').split(' ')[0])}
+          </m.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 
   function renderApp(userUid: string, userName: string) {
@@ -136,7 +171,15 @@ export default function App() {
                 </button>
               </div>
               <button className="topbar-center" onClick={() => setModelSheet(true)} aria-label="Ganti unit">
-                <span className="topbar-model-name">{selectedModel}</span>
+                <span className="topbar-model-slot">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    <m.span key={selectedModel} className="topbar-model-name"
+                      initial={{ y: '90%', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '-90%', opacity: 0 }}
+                      transition={{ type: 'spring', stiffness: 520, damping: 38 }}>
+                      {selectedModel}
+                    </m.span>
+                  </AnimatePresence>
+                </span>
                 <ChevronDown size={14} className="text-[var(--text-muted)]" />
               </button>
               <div className="flex items-center gap-2">
@@ -151,6 +194,27 @@ export default function App() {
           )}
         </AnimatePresence>
         {isSidebarCollapsed && <div className="topbar-spacer" aria-hidden="true" />}
+
+        <AnimatePresence>
+          {unitFlash && (
+            <m.div key={unitFlash.n} role="status" aria-live="polite"
+              className={`unit-flash${isSidebarCollapsed ? ' has-topbar' : ''}`}
+              initial={{ opacity: 0, y: -14, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.97, transition: { duration: 0.22, ease: SCREEN_EASE } }}
+              transition={{ type: 'spring', stiffness: 460, damping: 30 }}>
+              <m.span className="unit-flash-icon"
+                initial={{ rotate: -12, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 380, damping: 14, delay: 0.06 }}>
+                {isLoader(unitFlash.model) ? <WheelLoaderIcon size={16} /> : <ExcavatorIcon size={16} />}
+              </m.span>
+              <span className="unit-flash-text">
+                <span className="unit-flash-label">Unit aktif</span>
+                <strong className="unit-flash-model">{unitFlash.model}</strong>
+              </span>
+            </m.div>
+          )}
+        </AnimatePresence>
 
         <StatusBanner id="offline" show={showOffline} tone="warn" icon={<WifiOff size={13} />}
           action={<span className="status-pulse w-2 h-2 rounded-full bg-amber-400 shrink-0" />}>

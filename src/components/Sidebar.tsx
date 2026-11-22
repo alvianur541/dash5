@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
 import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History as HistoryIcon, LayoutGrid, Search, WifiOff } from 'lucide-react';
+import { setRevealOrigin } from '../lib/revealOrigin';
 import { ExcavatorIcon, WheelLoaderIcon } from './UnitIcons';
 import { relativeTime } from '../lib/relativeTime';
 import { PocketItem } from '../services/storage';
@@ -432,7 +433,7 @@ export function Sidebar({
                       <span>Hapus Semua Riwayat</span>
                     </button>
                     <button
-                      onClick={() => { setShowUserMenu(false); logout(); }}
+                      onClick={e => { setRevealOrigin(e.currentTarget); setShowUserMenu(false); logout(); }}
                       className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors"
                     >
                       <LogOut size={14} className="text-[var(--text-muted)]" />

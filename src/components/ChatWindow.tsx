@@ -481,13 +481,13 @@ export function ChatWindow({
       ref={scrollRef}
       onScroll={handleScroll}
     >
-      <AnimatePresence initial={false}>
+      <AnimatePresence initial={false} mode="wait">
         {isWelcome && (
           <m.div
-            key="welcome"
+            key={`welcome-${selectedModel}`}
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
+            exit={{ opacity: 0, y: -10, transition: { duration: 0.16 } }}
             transition={{ duration: 0.3 }}
             className="welcome-screen"
           >

@@ -26,6 +26,18 @@ const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 const thumbRatio = (f: ManualFigureRef) =>
   f.width > 0 && f.height > 0 ? Math.min(1.9, Math.max(0.8, f.width / f.height)) : 4 / 3;
 
+function FigureCaption({ label }: { label: string }) {
+  const [name, ...rest] = label.split(' · ');
+  const meta = rest.join(' · ');
+  const caps = /[A-Z]/.test(name) && name === name.toUpperCase();
+  return (
+    <span className="figure-caption">
+      <span className={caps ? 'figure-caption-name is-caps' : 'figure-caption-name'}>{name}</span>
+      {meta && <span className="figure-caption-meta">{meta}</span>}
+    </span>
+  );
+}
+
 function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () => void }) {
   const { url, error } = useFigureUrl(figure.storagePath);
   return (
@@ -41,7 +53,7 @@ function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () =>
           </span>
         )}
       </span>
-      <span className="figure-caption">{figureCardLabel(figure)}</span>
+      <FigureCaption label={figureCardLabel(figure)} />
     </button>
   );
 }

@@ -3,6 +3,7 @@ import { AlertCircle, LogIn, Loader2, Sun, Moon, Eye, EyeOff } from 'lucide-reac
 import { m, AnimatePresence, type Variants } from 'motion/react';
 import { cn } from '../lib/utils';
 import { useAuth } from './AuthProvider';
+import { setRevealOrigin } from '../lib/revealOrigin';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -53,8 +54,10 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const tombol = formRef.current?.querySelector('button[type="submit"]');
+    setRevealOrigin(tombol);
     setLoginLoading(true);
-    try { await login(username, password); } finally { setLoginLoading(false); }
+    try { await login(username, password); setRevealOrigin(tombol); } finally { setLoginLoading(false); }
   };
 
   const inputClass = cn(
