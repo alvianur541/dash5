@@ -88,7 +88,7 @@ export function tidyTranscript(text: string): string {
     .replace(/\b(year|january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d),(\d{3})\b/gi, '$1 $2$3');
 }
 
-const TOOL_ECHO_RE = /\s*\[(?:HASIL|STATUS) ALAT[\s\S]*$/i;
+const TOOL_ECHO_RE = /\s*\[(?:(?:HASIL|STATUS) ALAT|PANDUAN SUARA|STATUS SESI)[\s\S]*$/i;
 
 export function createLiveTranscript(newId: () => string = () => crypto.randomUUID(), now: () => number = Date.now) {
   let open: Message | null = null;

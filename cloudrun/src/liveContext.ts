@@ -55,3 +55,14 @@ export function ringkasUntukSuara(text: string, max = 2400): string {
   const missing = warnings.split('\n').filter(w => w && !head.includes(w)).join('\n');
   return [head, missing, tail].filter(Boolean).join('\n');
 }
+
+const LAPORAN_RE = /\barti hasil\b|\blangkah berikutnya\b|\bpenyebab (?:yang )?(?:gugur|menguat)\b/i;
+const LANGKAH_RE = /^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:\d{1,2}[.)]\s+\S|langkah\s+\d+|step\s+\d+)/i;
+const CEK_RE = /\b(?:cara cek|kondisi:|hasil & artinya|inspection|langkah cek)\b/i;
+
+export function panduanSuara(text: string): string {
+  if (LAPORAN_RE.test(text)) return '[PANDUAN SUARA] Ini tanggapan atas hasil cek teknisi: sampaikan dulu arti hasilnya (penyebab yang gugur atau menguat), lalu HANYA satu langkah berikutnya beserta cara cek dan nilai standarnya bila ada. Akhiri dengan meminta teknisi melaporkan hasil langkah itu.';
+  const langkah = text.split(/\r?\n/).filter(l => LANGKAH_RE.test(l)).length;
+  if (langkah >= 2 || CEK_RE.test(text)) return '[PANDUAN SUARA] Ini prosedur bertahap: sebut singkat penyebab yang paling mungkin, lalu bacakan HANYA langkah pertama (persiapan keselamatan, titik cek, cara cek, nilai standar bila ada). Minta teknisi mengerjakannya dan melaporkan hasilnya; jangan bacakan langkah berikutnya sebelum hasil dilaporkan, kecuali teknisi minta semua langkah.';
+  return '';
+}
