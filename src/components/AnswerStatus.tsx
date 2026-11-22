@@ -48,37 +48,15 @@ function activity(events: AgentEvent[], photo: boolean): Activity {
   return view;
 }
 
-function ActivityMark({ phase, still }: { phase: Phase; still: boolean }) {
-  const loop = { duration: 1.6, repeat: Infinity, repeatDelay: 0.25, ease: 'easeInOut' as const };
+function ActivityMark({ still }: { still: boolean }) {
   return (
-    <svg viewBox="0 0 28 22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      {phase === 'read' && [5, 11, 17, 23].map((x, i) => (
-        <m.circle key={x} cx={x} cy={12} r={1.7} fill="currentColor" stroke="none"
-          animate={still ? undefined : { y: [0, -5, 0, 0], opacity: [0.6, 1, 0.6, 0.6] }}
-          transition={{ ...loop, duration: 1.1, delay: i * 0.12, times: [0, 0.28, 0.58, 1] }} />
+    <svg viewBox="0 0 24 12" fill="currentColor">
+      {[4, 12, 20].map((x, i) => (
+        <m.circle key={x} cx={x} cy={6.5} r={2.3}
+          opacity={still ? [0.55, 0.8, 1][i] : undefined}
+          animate={still ? undefined : { y: [0, -2.6, 0, 0], opacity: [0.45, 1, 0.45, 0.45] }}
+          transition={{ duration: 1.25, repeat: Infinity, ease: 'easeInOut', delay: i * 0.16, times: [0, 0.3, 0.62, 1] }} />
       ))}
-      {phase === 'lookup' && <>
-        <path d="M14 6Q10 3 3 4v13q7-1 11 2 4-3 11-2V4q-7-1-11 2v13" opacity=".7" />
-        <m.path d="M14 6Q19 2 24 4V16Q19 15 14 19Z" fill="currentColor" fillOpacity=".22"
-          animate={still ? undefined : { d: [
-            'M14 6Q19 2 24 4V16Q19 15 14 19Z',
-            'M14 6Q15 1 16 1V14Q15 15 14 19Z',
-            'M14 6Q9 2 4 4V16Q9 15 14 19Z',
-          ], opacity: [0.95, 1, 0] }} transition={loop} />
-      </>}
-      {phase === 'scan' && <>
-        <path d="M4 8V4h5m10 0h5v4M4 14v4h5m10 0h5v-4" opacity=".7" />
-        <m.path d="M6 11h16" animate={still ? undefined : { y: [-6, 6, -6] }} transition={loop} />
-      </>}
-      {phase === 'write' && <>
-        <path d="M3 7h12M3 11h8" opacity=".55" />
-        <m.path d="M3 16h16" animate={still ? undefined : { pathLength: [0.08, 1, 1], opacity: [1, 1, 0] }}
-          transition={{ ...loop, times: [0, 0.75, 1] }} />
-        <m.path d="m4 16 1-4 7-7 3 3-7 7-4 1Z" fill="var(--bg-app)"
-          transform={still ? 'translate(10 0)' : undefined}
-          animate={still ? undefined : { x: [0, 15, 14], y: [0, 0, -3], opacity: [1, 1, 0] }}
-          transition={{ ...loop, times: [0, 0.75, 1] }} />
-      </>}
     </svg>
   );
 }
@@ -102,15 +80,15 @@ export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { even
 
   return (
     <div className="markdown-body answer-status" role="status" aria-atomic="true">
-      <m.span key={shown.text} className="activity-label"
-        initial={still ? false : { opacity: 0.7 }}
-        animate={still ? undefined : { opacity: 1, backgroundPositionX: ['100%', '0%'] }}
-        transition={{ opacity: { duration: 0.18 }, backgroundPositionX: { duration: 1.65, repeat: Infinity, repeatDelay: 1.4, ease: 'linear' } }}>
-        {shown.text}
-      </m.span>{'\u2060'}
       <span className={`activity-mark activity-${shown.phase}`} aria-hidden="true">
-        <ActivityMark key={shown.phase} phase={shown.phase} still={still} />
+        <ActivityMark still={still} />
       </span>
+      <m.span key={shown.text} className="activity-label"
+        initial={still ? false : { opacity: 0.6 }}
+        animate={still ? undefined : { opacity: 1, backgroundPositionX: ['100%', '0%'] }}
+        transition={{ opacity: { duration: 0.2 }, backgroundPositionX: { duration: 2, repeat: Infinity, repeatDelay: 0.35, ease: 'linear' } }}>
+        {shown.text}
+      </m.span>
     </div>
   );
 });
