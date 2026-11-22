@@ -11,7 +11,8 @@ import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
-import { UnitIcon } from './components/UnitIcons';
+import { getGreeting } from './lib/greeting';
+import { UnitIcon, unitFamily } from './components/UnitIcons';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
@@ -135,6 +136,7 @@ export default function App() {
   );
 
   function renderApp(userUid: string, userName: string) {
+  const welcome = !messages.length && !isTyping && !loadingSession;
   return (
     <>
     <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
@@ -241,26 +243,35 @@ export default function App() {
           {error}
         </StatusBanner>
 
-        <ChatWindow
+        {!welcome && <ChatWindow
           key={`${userUid}:${currentSessionId ?? "new"}`}
           messages={messages}
           isTyping={isTyping}
           isStreaming={isStreaming}
           selectedModel={selectedModel}
-          userName={userName}
           pocketIds={pocket.pocketIds}
           onTogglePocket={id => pocket.toggle(id, messagesRef.current, selectedModel)}
           agentEvents={agentEvents}
           onResend={text => handleSendMessage(text)}
           loadingSession={loadingSession}
-        />
+        />}
 
-        <div ref={inputBarRef} className="input-bar-float">
+        <div ref={inputBarRef} className={welcome ? 'welcome-workspace' : 'input-bar-float'}>
+          {welcome && (
+            <header className="welcome-header">
+              <div>
+                <p className="welcome-unit"><strong>{selectedModel}</strong><span>{unitFamily(selectedModel)?.type}</span></p>
+                <h1>{getGreeting({ name: userName })}</h1>
+              </div>
+              <UnitIcon model={selectedModel} width={152} />
+            </header>
+          )}
           {liveActive ? (
             <LiveBar phase={livePhase} unit={selectedModel} onStop={liveStop} onInterrupt={liveInterrupt} />
           ) : (
             <MessageInput
               key={userUid}
+              welcome={welcome}
               onSendMessage={handleSendMessage}
               disabled={isTyping}
               selectedModel={selectedModel}

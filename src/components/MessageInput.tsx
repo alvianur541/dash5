@@ -1,12 +1,19 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { ArrowUp, AudioLines, Camera, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Camera, Gauge, ScanLine, Tag, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { cn } from '../lib/utils';
 import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
 
+const starters = [
+  { label: 'Fault code', icon: ScanLine, hint: 'Kode di monitor', question: 'Bagaimana cara melihat fault code di monitor?' },
+  { label: 'Part number', icon: Tag, hint: 'Filter oli engine', question: 'Berapa part number filter oli engine?' },
+  { label: 'Spesifikasi', icon: Gauge, hint: 'Kapasitas tangki', question: 'Berapa kapasitas tangki bahan bakar?' },
+];
+
 interface MessageInputProps {
+  welcome?: boolean;
   onSendMessage: (content: string, attachments?: File[], source?: Message['source']) => boolean;
   disabled?: boolean;
   selectedModel: UnitModel;
@@ -88,7 +95,7 @@ async function compressImage(file: File): Promise<CompressResult> {
 }
 
 export function MessageInput({
-  onSendMessage, disabled, selectedModel, isOffline = false, isStreaming = false, onStop, onLive,
+  onSendMessage, disabled, selectedModel, welcome = false, isOffline = false, isStreaming = false, onStop, onLive,
 }: MessageInputProps) {
   const [input, setInput] = useState('');
   const [inputSource, setInputSource] = useState<Message['source']>();
@@ -106,12 +113,6 @@ export function MessageInput({
   const chunksRef        = useRef<Blob[]>([]);
 
   useEffect(() => () => { if (pendingImage) URL.revokeObjectURL(pendingImage.url); }, [pendingImage]);
-
-  useEffect(() => {
-    const pick = () => { if (!disabled) fileInputRef.current?.click(); };
-    window.addEventListener('dash:pick-photo', pick);
-    return () => window.removeEventListener('dash:pick-photo', pick);
-  }, [disabled]);
 
   useEffect(() => {
     if (recordingState !== 'recording') { setRecordSec(0); return; }
@@ -245,7 +246,7 @@ export function MessageInput({
       >
 
         <div className={cn(
-          "relative rounded-[26px] transition-all duration-150 shadow-sm",
+          "composer-surface relative rounded-[26px] transition-all duration-150 shadow-sm",
           "bg-[var(--bg-card)] border",
           isRecording
             ? "border-red-500/40"
@@ -305,11 +306,13 @@ export function MessageInput({
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
               }}
+              aria-label="Pertanyaan untuk asisten"
               enterKeyHint="send"
               placeholder={
                 isRecording || isTranscribing ? '' :
                 isOffline ? 'Mode offline — chat aktif saat sinyal kembali…' :
                 pendingImage ? 'Keterangan foto (opsional)…' :
+                welcome ? 'Tulis pertanyaan tentang unit…' :
                 `Tanyakan tentang unit ${selectedModel}...`
               }
               rows={1}
@@ -328,11 +331,11 @@ export function MessageInput({
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={disabled}
-                  className="input-tool-btn"
+                  className={welcome ? 'input-tool-btn welcome-photo' : 'input-tool-btn'}
                   title="Lampirkan gambar"
-                  aria-label="Lampirkan gambar"
+                  aria-label={welcome ? 'Lampirkan foto monitor' : 'Lampirkan gambar'}
                 >
-                  <Camera size={18} />
+                  <Camera size={18} />{welcome && <span>Foto monitor</span>}
                 </button>
                 <input
                   ref={fileInputRef}
@@ -412,6 +415,19 @@ export function MessageInput({
             </m.p>
           )}
         </AnimatePresence>
+
+        {welcome && (
+          <div className="welcome-starters" role="group" aria-label="Contoh pertanyaan"
+            data-drafting={!!pendingImage || isRecording || isTranscribing || (!!input && !starters.some(item => item.question === input))}>
+            {starters.map(({ label, icon: Icon, hint, question }) => (
+              <button key={label} type="button" title={question} disabled={disabled}
+                onClick={() => { setInput(question); setInputSource(undefined); textareaRef.current?.focus(); }}>
+                <Icon size={17} aria-hidden="true" />
+                <span><strong>{label}</strong><small>{hint}</small></span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)] opacity-70">
           <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>

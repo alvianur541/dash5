@@ -3,11 +3,10 @@ import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, 
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Camera, MessageCircleMore, BookOpen, Tag, Mic } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
 import { AnswerStatus } from './AnswerStatus';
-import { getGreeting } from '../lib/greeting';
 import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
 import type { AgentEvent } from '../types';
@@ -237,7 +236,6 @@ interface ChatWindowProps {
   isTyping: boolean;
   isStreaming: boolean;
   selectedModel: UnitModel;
-  userName?: string;
   agentEvents?: AgentEvent[];
   pocketIds?: Set<string>;
   onTogglePocket?: (messageId: string) => void;
@@ -364,7 +362,7 @@ const MessageItem = memo(function MessageItem({
 });
 
 export function ChatWindow({
-  messages, isTyping, isStreaming, selectedModel, userName, agentEvents = [], pocketIds, onTogglePocket, onResend, loadingSession = false,
+  messages, isTyping, isStreaming, selectedModel, agentEvents = [], pocketIds, onTogglePocket, onResend, loadingSession = false,
 }: ChatWindowProps) {
   const { user } = useAuth();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -471,56 +469,12 @@ export function ChatWindow({
     return () => ro.disconnect();
   }, [hasMessages]);
 
-  const isWelcome = messages.length === 0 && !isTyping && !loadingSession;
-
   return (
     <div
-      className={`flex-1 bg-[var(--bg-app)] transition-colors duration-300 ${
-        isWelcome ? 'flex flex-col overflow-hidden' : 'overflow-y-auto overflow-x-hidden scrollbar-hide'
-      }`}
+      className="flex-1 bg-[var(--bg-app)] transition-colors duration-300 overflow-y-auto overflow-x-hidden scrollbar-hide"
       ref={scrollRef}
       onScroll={handleScroll}
     >
-      <AnimatePresence initial={false} mode="wait">
-        {isWelcome && (
-          <m.div
-            key={`welcome-${selectedModel}`}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10, transition: { duration: 0.16 } }}
-            transition={{ duration: 0.3 }}
-            className="welcome-screen"
-          >
-            <div className="welcome-inner">
-              <div className="welcome-stack">
-                <m.h1
-                  className="welcome-greeting"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.4, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <span>{getGreeting({ name: userName || 'Operator' })}</span>
-                  <span className="welcome-badge" aria-hidden="true"><MessageCircleMore className="welcome-badge-icon" strokeWidth={2} /></span>
-                </m.h1>
-                <m.div
-                  className="welcome-subtitle"
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3, delay: 0.12 }}
-                >
-                  Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>, atau kirim{' '}
-                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
-                    <Camera size={13} strokeWidth={2.2} /> Foto monitor
-                  </button>
-                </m.div>
-              </div>
-
-
-            </div>
-          </m.div>
-        )}
-      </AnimatePresence>
-
       {loadingSession && messages.length === 0 && <SessionSkeleton />}
 
       {messages.length > 0 && (
