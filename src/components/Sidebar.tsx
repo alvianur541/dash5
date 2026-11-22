@@ -2,15 +2,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History as HistoryIcon, LayoutGrid, Search, WifiOff } from 'lucide-react';
+import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History as HistoryIcon, Search, WifiOff } from 'lucide-react';
 import { setRevealOrigin } from '../lib/revealOrigin';
-import { MODEL_GROUPS, UnitIcon } from './UnitIcons';
+import { unitFamily, UnitIcon } from './UnitIcons';
 import { relativeTime } from '../lib/relativeTime';
 import { PocketItem } from '../services/storage';
 import { SupportModal } from './SupportModal';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 
-import { m, AnimatePresence, useReducedMotion } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { useAuth } from './AuthProvider';
 
 function pocketPreview(answer: string): string {
@@ -27,7 +27,8 @@ function pocketPreview(answer: string): string {
 
 interface SidebarProps {
   selectedModel: UnitModel;
-  onSelectModel: (model: UnitModel) => void;
+  onOpenModels: (button: HTMLButtonElement) => void;
+  modelsOpen: boolean;
   onNewChat: () => void;
   sessions: SessionMeta[];
   currentSessionId: string | null;
@@ -46,7 +47,8 @@ interface SidebarProps {
 
 export function Sidebar({
   selectedModel,
-  onSelectModel,
+  onOpenModels,
+  modelsOpen,
   onNewChat,
   sessions,
   currentSessionId,
@@ -62,7 +64,6 @@ export function Sidebar({
   onDeletePocketItem,
   isOffline = false,
 }: SidebarProps) {
-  const reducedMotion = useReducedMotion();
   const [historyQuery, setHistoryQuery] = useState('');
   const filteredSessions = historyQuery.trim()
     ? sessions.filter(s => (s.title + ' ' + s.model).toLowerCase().includes(historyQuery.trim().toLowerCase()))
@@ -72,9 +73,6 @@ export function Sidebar({
   const [showChangePw, setShowChangePw] = useState(false);
   const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
-  const [expandedGroup, setExpandedGroup] = useState<{ unit: UnitModel; type: string } | null>(null);
-  const expandedType = expandedGroup?.unit === selectedModel
-    ? expandedGroup.type : MODEL_GROUPS.find(group => group.models.includes(selectedModel))?.type;
   const [showHistory, setShowHistory] = useState(true);
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
@@ -161,54 +159,17 @@ export function Sidebar({
             </button>
           </div>
 
-          <div className="shrink-0 px-2 pb-1">
-            <p className="sb-head mt-3">
-              <LayoutGrid size={17} /> Model unit
-            </p>
-            <div className="flex flex-col gap-px">
-              {MODEL_GROUPS.map(({ type, models }) => {
-                const isOpen = expandedType === type;
-                return (
-                  <div key={type}>
-                    <button
-                      onClick={() => setExpandedGroup({ unit: selectedModel, type: isOpen ? '' : type })}
-                      aria-expanded={isOpen}
-                      className={cn('sb-row unit-family', models.includes(selectedModel) && 'has-selected-unit')}
-                    >
-                      <UnitIcon model={models[0]} />
-                      <span className="flex-1 truncate">{type}</span>
-                      <ChevronRight size={14} className={cn("sb-chevron transition-transform duration-200", isOpen && "rotate-90")} />
-                    </button>
-                    <AnimatePresence initial={false}>
-                      {isOpen && (
-                        <m.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-                          className="unit-branch overflow-hidden flex flex-col gap-px"
-                        >
-                          {models.map((model) => {
-                            const isActive = model === selectedModel;
-                            return (
-                              <button
-                                key={model}
-                                onClick={() => { onSelectModel(model); if (isMobile) onToggle(); }}
-                                aria-current={isActive}
-                                className={cn("sb-row sb-sub", isActive && "is-active")}
-                              >
-                                <span className="unit-branch-mark" aria-hidden="true" />
-                                <span className="sb-unit truncate">{model}</span>
-                              </button>
-                            );
-                          })}
-                        </m.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                );
-              })}
-            </div>
+          <div className="sb-unit-selector">
+            <p className="unit-selector-label">Model unit</p>
+            <button type="button" className="unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
+              aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelsOpen}>
+              <UnitIcon model={selectedModel} />
+              <span className="unit-selector-name">
+                <strong className="sb-unit truncate">{selectedModel}</strong>
+                <span>{unitFamily(selectedModel)?.type}</span>
+              </span>
+              <ChevronsUpDown size={15} aria-hidden="true" />
+            </button>
           </div>
 
           {pocketItems.length > 0 && (

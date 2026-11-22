@@ -70,6 +70,7 @@ export default function App() {
   const selectSession = useCallback((id: string) => { liveStop(); return handleSelectSession(id); }, [liveStop, handleSelectSession]);
   useEffect(() => () => liveStop(), [user?.uid, liveStop]);
 
+  const unitTrigger = useRef<HTMLButtonElement>(null);
   const [unitFlash, setUnitFlash] = useState<{ model: UnitModel; n: number } | null>(null);
   useEffect(() => {
     if (!unitFlash) return;
@@ -86,6 +87,11 @@ export default function App() {
 
   const { modelSheet, setModelSheet, switchConfirm, setSwitchConfirm, handleSelectModel, confirmSwitch } =
     useModelSwitch({ selected: selectedModel, hasMessages: messages.length > 0, onSwitch: onSwitchUnit });
+
+  function openModels(button: HTMLButtonElement) {
+    unitTrigger.current = button;
+    setModelSheet(true);
+  }
 
   const { isCollapsed: isSidebarCollapsed, setIsCollapsed: setIsSidebarCollapsed, onTouchStart, onTouchEnd } = useSwipeSidebar();
   const { isRefreshing, refresh: handleRefresh } = useAppRefresh();
@@ -134,7 +140,8 @@ export default function App() {
     <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
       <Sidebar
         selectedModel={selectedModel}
-        onSelectModel={handleSelectModel}
+        modelsOpen={modelSheet}
+        onOpenModels={openModels}
         onNewChat={newChat}
         sessions={sessionList}
         currentSessionId={currentSessionId}
@@ -169,7 +176,7 @@ export default function App() {
                   <RotateCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
                 </button>
               </div>
-              <button className="topbar-center" onClick={() => setModelSheet(true)} aria-label="Ganti unit" aria-haspopup="dialog" aria-expanded={modelSheet}>
+              <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelSheet}>
                 <UnitIcon model={selectedModel} width={26} />
                 <span className="topbar-model-slot">
                   <AnimatePresence mode="popLayout" initial={false}>
@@ -268,7 +275,11 @@ export default function App() {
 
       <PocketModal item={pocket.pocketView} onClose={() => pocket.setPocketView(null)} onDelete={pocket.remove} />
 
-      <ModelSheet open={modelSheet} selected={selectedModel} onSelect={handleSelectModel} onClose={() => setModelSheet(false)} />
+      <ModelSheet open={modelSheet} trigger={unitTrigger} selected={selectedModel} onClose={() => setModelSheet(false)}
+        onSelect={model => {
+          handleSelectModel(model);
+          if (window.innerWidth < 768) setIsSidebarCollapsed(true);
+        }} />
 
       <ConfirmDialog
         open={!!switchConfirm}

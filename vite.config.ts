@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
           importScripts: ['/sw-cache-cleanup-v1.js'],
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,html,woff2}'],
+          globPatterns: ['**/*.{js,css,html,woff2}', 'unit-families/*.webp'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/(?:api|v1|supabase)(?:\/|$)/],
           runtimeCaching: [
