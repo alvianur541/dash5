@@ -39,7 +39,8 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   const sidebar = read('components/Sidebar.tsx');
   assert.match(sidebar, /className="sb-unit truncate"/);
   assert.doesNotMatch(sidebar, /text-\[11\.5px\]|font-semibold uppercase tracking/);
-  assert.equal(property('.sb-unit', 'font-size'), '13.5px');
+  assert.match(sidebar, /className="sb-row unit-selector-trigger"/);
+  assert.equal(property('.sb-unit', 'font-size'), 'inherit');
   assert.equal(property('.sb-row', 'font-size'), '14px');
   assert.equal(property('.sb-head', 'font-size'), '14px');
   assert.doesNotMatch(css, /text-transform: uppercase; letter-spacing: 0.07em/);

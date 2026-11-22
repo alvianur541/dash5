@@ -7,9 +7,9 @@ import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
 
 const starters = [
-  { label: 'Fault code', icon: ScanLine, hint: 'Kode di monitor', question: 'Bagaimana cara melihat fault code di monitor?' },
-  { label: 'Part number', icon: Tag, hint: 'Filter oli engine', question: 'Berapa part number filter oli engine?' },
-  { label: 'Spesifikasi', icon: Gauge, hint: 'Kapasitas tangki', question: 'Berapa kapasitas tangki bahan bakar?' },
+  { label: 'Baca fault code', icon: ScanLine, question: 'Bagaimana cara melihat fault code di monitor?' },
+  { label: 'Cari part number', icon: Tag, question: 'Berapa part number filter oli engine?' },
+  { label: 'Cek kapasitas', icon: Gauge, question: 'Berapa kapasitas tangki bahan bakar?' },
 ];
 
 interface MessageInputProps {
@@ -245,12 +245,20 @@ export function MessageInput({
         style={{ maxWidth: 'var(--input-content-max)' }}
       >
 
+        {welcome && !pendingImage && !isRecording && !isTranscribing && (!input || starters.some(item => item.question === input)) && (
+          <div className="welcome-starters" role="group" aria-label="Contoh pertanyaan">
+            {starters.map(({ label, icon: Icon, question }) => (
+              <button key={label} type="button" title={question} disabled={disabled}
+                onClick={() => { setInput(question); setInputSource(undefined); textareaRef.current?.focus(); }}>
+                <Icon size={15} aria-hidden="true" />{label}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className={cn(
-          "composer-surface relative rounded-[26px] transition-all duration-150 shadow-sm",
-          "bg-[var(--bg-card)] border",
-          isRecording
-            ? "border-red-500/40"
-            : "border-[color-mix(in_srgb,var(--accent-main)_18%,transparent)] focus-within:border-[color-mix(in_srgb,var(--accent-main)_50%,transparent)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent-main)_10%,transparent),0_4px_16px_-6px_color-mix(in_srgb,var(--accent-main)_20%,transparent)]",
+          "composer-surface relative",
+          isRecording && "is-recording",
           disabled && "opacity-60"
         )}>
 
@@ -415,19 +423,6 @@ export function MessageInput({
             </m.p>
           )}
         </AnimatePresence>
-
-        {welcome && (
-          <div className="welcome-starters" role="group" aria-label="Contoh pertanyaan"
-            data-drafting={!!pendingImage || isRecording || isTranscribing || (!!input && !starters.some(item => item.question === input))}>
-            {starters.map(({ label, icon: Icon, hint, question }) => (
-              <button key={label} type="button" title={question} disabled={disabled}
-                onClick={() => { setInput(question); setInputSource(undefined); textareaRef.current?.focus(); }}>
-                <Icon size={17} aria-hidden="true" />
-                <span><strong>{label}</strong><small>{hint}</small></span>
-              </button>
-            ))}
-          </div>
-        )}
 
         <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)] opacity-70">
           <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>

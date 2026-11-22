@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History as HistoryIcon, Search, WifiOff } from 'lucide-react';
+import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Layers3, Sun, Moon, Bookmark, History as HistoryIcon, Search, WifiOff } from 'lucide-react';
 import { setRevealOrigin } from '../lib/revealOrigin';
 import { unitFamily, UnitIcon } from './UnitIcons';
 import { relativeTime } from '../lib/relativeTime';
@@ -160,10 +160,10 @@ export function Sidebar({
           </div>
 
           <div className="sb-unit-selector">
-            <p className="unit-selector-label">Model unit</p>
-            <button type="button" className="unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
+            <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
+            <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
               aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelsOpen}>
-              <UnitIcon model={selectedModel} />
+              <UnitIcon model={selectedModel} width={48} />
               <span className="unit-selector-name">
                 <strong className="sb-unit truncate">{selectedModel}</strong>
                 <span>{unitFamily(selectedModel)?.type}</span>

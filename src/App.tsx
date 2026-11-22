@@ -256,16 +256,17 @@ export default function App() {
           loadingSession={loadingSession}
         />}
 
-        <div ref={inputBarRef} className={welcome ? 'welcome-workspace' : 'input-bar-float'}>
-          {welcome && (
+        {welcome && (
+          <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
-              <div>
-                <p className="welcome-unit"><strong>{selectedModel}</strong><span>{unitFamily(selectedModel)?.type}</span></p>
-                <h1>{getGreeting({ name: userName })}</h1>
-              </div>
-              <UnitIcon model={selectedModel} width={152} />
+              <UnitIcon model={selectedModel} width={224} />
+              <p className="welcome-unit"><strong>{selectedModel}</strong><span>{unitFamily(selectedModel)?.type}</span></p>
+              <h1 id="welcome-title">{getGreeting({ name: userName })}</h1>
             </header>
-          )}
+          </section>
+        )}
+
+        <div ref={inputBarRef} className="input-bar-float">
           {liveActive ? (
             <LiveBar phase={livePhase} unit={selectedModel} onStop={liveStop} onInterrupt={liveInterrupt} />
           ) : (
