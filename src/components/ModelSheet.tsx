@@ -3,8 +3,7 @@ import { m, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
 import { cn } from '../lib/utils';
 import type { UnitModel } from '../types';
-import { MODEL_GROUPS } from './Sidebar';
-import { ExcavatorIcon, WheelLoaderIcon } from './UnitIcons';
+import { MODEL_GROUPS, UnitIcon } from './UnitIcons';
 
 interface ModelSheetProps {
   open: boolean;
@@ -48,9 +47,9 @@ export function ModelSheet({ open, selected, onSelect, onClose }: ModelSheetProp
               <button onClick={onClose} className="topbar-hamburger" aria-label="Tutup"><X size={16} /></button>
             </div>
             {MODEL_GROUPS.map(({ type, models }) => (
-              <div key={type} className="px-3 pb-2 flex flex-col gap-px">
+              <div key={type} className={cn("model-family-block px-3 pb-2 flex flex-col gap-px", models.includes(selected) && "has-selected-unit")}>
                 <p className="sb-head">
-                  {type === 'Wheel Loader' ? <WheelLoaderIcon size={17} /> : <ExcavatorIcon size={17} />}
+                  <UnitIcon model={models[0]} />
                   {type}
                 </p>
                 {models.map(model => (

@@ -11,7 +11,7 @@ import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
-import { ExcavatorIcon, WheelLoaderIcon } from './components/UnitIcons';
+import { UnitIcon } from './components/UnitIcons';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
@@ -45,7 +45,6 @@ const loginLayer: Variants = {
 };
 
 const UNIT_FLASH_MS = 1500;
-const isLoader = (model: string) => /^(?:KCM|ZW)/i.test(model);
 
 const LIVE_ENABLED = import.meta.env?.VITE_LIVE_VOICE_ENABLED === 'true';
 
@@ -170,7 +169,8 @@ export default function App() {
                   <RotateCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
                 </button>
               </div>
-              <button className="topbar-center" onClick={() => setModelSheet(true)} aria-label="Ganti unit">
+              <button className="topbar-center" onClick={() => setModelSheet(true)} aria-label="Ganti unit" aria-haspopup="dialog" aria-expanded={modelSheet}>
+                <UnitIcon model={selectedModel} width={26} />
                 <span className="topbar-model-slot">
                   <AnimatePresence mode="popLayout" initial={false}>
                     <m.span key={selectedModel} className="topbar-model-name"
@@ -206,7 +206,7 @@ export default function App() {
               <m.span className="unit-flash-icon"
                 initial={{ rotate: -12, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 14, delay: 0.06 }}>
-                {isLoader(unitFlash.model) ? <WheelLoaderIcon size={16} /> : <ExcavatorIcon size={16} />}
+                <UnitIcon model={unitFlash.model} width={26} />
               </m.span>
               <span className="unit-flash-text">
                 <span className="unit-flash-label">Unit aktif</span>
