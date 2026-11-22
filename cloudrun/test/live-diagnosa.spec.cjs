@@ -15,6 +15,10 @@ test('voice guidance: procedures are read one step at a time, reports get meanin
   assert.match(panduanSuara(PROSEDUR), /^\[PANDUAN SUARA\] Ini prosedur bertahap[\s\S]*HANYA langkah pertama/);
   assert.match(panduanSuara(LAPORAN), /^\[PANDUAN SUARA\] Ini tanggapan atas hasil cek[\s\S]*HANYA satu langkah berikutnya/);
   assert.equal(panduanSuara('Kapasitas tangki solar ZX200-5G 400 L (Operator Manual — Specifications).'), '');
+  assert.equal(panduanSuara('1. Kapasitas tangki oli\n2. Kapasitas sistem'), '');
+  assert.equal(panduanSuara('1. Controller\n2. Pressure sensor'), '');
+  assert.match(panduanSuara('1. **Disconnect** the harness.\n2. Inspect the connector.'), /HANYA langkah pertama/);
+  assert.match(panduanSuara('**What your result means:**\nThe condition still needs confirmation.'), /arti hasilnya/);
   assert.equal(panduanSuara('| Part Number | Nama Part | Harga |\n|---|---|---|\n| 4658521 | FILTER | Rp 250.000 |'), '');
 });
 
@@ -55,6 +59,68 @@ test('tool result for a diagnosis carries the one-step guidance to the voice mod
     const [hasil] = await s.tunggu(/HASIL ALAT/);
     assert.match(hasil, /Pertanyaan: engine ngedrop saat travel/);
     assert.match(hasil, /\[PANDUAN SUARA\] Ini prosedur bertahap/);
+  } finally { await s.tutup(); }
+});
+
+test('slow search keeps the originating utterance and preserves a new measurement for the next lookup', async () => {
+  const contexts = [];
+  let finish;
+  const s = await sesi({ ask: async (_t, _u, _q, _signal, history) => {
+    contexts.push(history);
+    if (contexts.length === 1) return new Promise(resolve => { finish = resolve; });
+    return 'Hasil kedua';
+  } });
+  const emit = event => s.provider.emit('message', Buffer.from(JSON.stringify(event)));
+  const speech = text => emit({ serverContent: { inputTranscription: { text } } });
+  const ask = (id, question) => emit({ toolCall: { functionCalls: [{ id, name: 'ask_technical', args: { question } }] } });
+  try {
+    speech('swing lambat');
+    emit({ serverContent: { turnComplete: true } });
+    ask('first', 'cari prosedur swing lambat');
+    speech('hasil ukur saya 12 V');
+    finish('Cek di konektor.');
+    await s.tunggu(/HASIL ALAT/);
+    ask('second', 'apa arti hasil ukur di konektor?');
+    assert.deepEqual(contexts[1], [
+      { role: 'user', content: 'swing lambat' },
+      { role: 'assistant', content: 'Cek di konektor.' },
+      { role: 'user', content: 'hasil ukur saya 12 V' },
+    ]);
+  } finally { await s.tutup(); }
+});
+
+test('the actual lookup preserves named sensors and numbered test points from speech', async () => {
+  const questions = [];
+  const s = await sesi({ ask: async (_t, _u, q) => { questions.push(q); return 'Jawaban dari manual.'; } });
+  try {
+    for (const [spoken, proposed, expected] of [
+      ['berapa resistansi EC sensor?', 'resistansi N sensor', 'berapa resistansi EC sensor?'],
+      ['cek tekanan pompa 2', 'tekanan pump 1', 'cek tekanan pompa 2'],
+      ['ukur di pin 3', 'tegangan di pin 3', 'tegangan di pin 3'],
+      ['berapa standarnya?', 'berapa standar EC sensor di pin 3?', 'berapa standar EC sensor di pin 3?'],
+    ]) {
+      s.provider.emit('message', Buffer.from(JSON.stringify({ serverContent: { inputTranscription: { text: spoken }, turnComplete: true } })));
+      s.provider.emit('message', Buffer.from(JSON.stringify({ toolCall: { functionCalls: [{ id: String(questions.length), name: 'ask_technical', args: { question: proposed } }] } })));
+      assert.equal(questions.at(-1), expected);
+      await new Promise(setImmediate);
+    }
+  } finally { await s.tutup(); }
+});
+
+test('an older result finishing after a newer answer is not relayed back to the voice model', async () => {
+  let finish;
+  const s = await sesi({ ask: async (_t, _u, question) => question === 'cek N sensor'
+    ? new Promise(resolve => { finish = resolve; }) : 'Hasil untuk EC sensor' });
+  const ask = (id, question) => s.provider.emit('message', Buffer.from(JSON.stringify({
+    toolCall: { functionCalls: [{ id, name: 'ask_technical', args: { question } }] },
+  })));
+  try {
+    ask('old', 'cek N sensor');
+    ask('new', 'cek EC sensor');
+    assert.equal((await s.tunggu(/Hasil untuk EC sensor/)).length, 1);
+    finish('Hasil untuk N sensor');
+    await new Promise(setImmediate);
+    assert.doesNotMatch(JSON.stringify(s.sent), /Hasil untuk N sensor/);
   } finally { await s.tutup(); }
 });
 

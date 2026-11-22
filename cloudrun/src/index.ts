@@ -7,7 +7,7 @@ export {
   MODEL,
   INTENT_MODEL,
 } from './orchestrator';
-export { boundLiveHistory, ringkasUntukSuara, panduanSuara } from './liveContext';
+export { boundLiveHistory, liveLookupQuestion, ringkasUntukSuara, panduanSuara } from './liveContext';
 export { detectLang } from './templates';
 export { UNIT_MODELS } from './types';
 export { fetchHexParts } from './rag';

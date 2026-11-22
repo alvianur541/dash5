@@ -309,7 +309,6 @@ require('./server/live-voice').registerLiveVoice(server, {
           if (!line.startsWith('data: ')) continue;
           const event = JSON.parse(line.slice(6));
           if (event.ev === 'error') throw new Error('Technical agent failed');
-          if (event.ev === 'text') answer += event.text || '';
           if (event.ev === 'meta' && typeof event.full === 'string') answer = event.full;
         }
       }
