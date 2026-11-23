@@ -1,6 +1,6 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { AudioLines, Bolt, Check, FileWarning, ImagePlus, Loader2, MicVocal, Ruler, Send, Square, WifiOff, X } from 'lucide-react';
+import { AudioLines, Bolt, Check, FileWarning, ImagePlus, Loader2, Mic, Ruler, Send, Square, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { cn } from '../lib/utils';
 import { Message, UnitModel } from '../types';
@@ -372,7 +372,7 @@ export function MessageInput({
                 >
                   {isTranscribing
                     ? <Loader2 size={18} className="animate-spin" />
-                    : isRecording ? <Square size={14} fill="currentColor" /> : <MicVocal size={20} strokeWidth={1.8} aria-hidden="true" />
+                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={19} strokeWidth={1.8} aria-hidden="true" />
                   }
                 </button>
               </div>
@@ -388,14 +388,14 @@ export function MessageInput({
                 title="Mulai percakapan Live"
                 aria-label="Mulai percakapan Live"
               >
-                <AudioLines size={16} /><span>Live</span>
+                <AudioLines size={18} strokeWidth={1.8} aria-hidden="true" /><span>Live</span>
               </button>
             )}
 
             {isStreaming && onStop ? (
               <button
                 onClick={onStop}
-                className="w-[38px] h-[38px] md:w-[34px] md:h-[34px] rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 bg-[var(--text-primary)] text-[var(--bg-app)] hover:opacity-85"
+                className="composer-send composer-stop"
                 title="Hentikan jawaban"
                 aria-label="Hentikan jawaban"
               >
@@ -405,16 +405,11 @@ export function MessageInput({
               <button
                 onClick={handleSend}
                 disabled={!canSend}
-                className={cn(
-                  "w-[38px] h-[38px] md:w-[34px] md:h-[34px] rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 text-white",
-                  canSend
-                    ? "bg-[var(--accent-main)] hover:bg-[var(--accent-active)]"
-                    : "send-btn-inactive cursor-not-allowed"
-                )}
+                className="composer-send"
                 title="Kirim"
                 aria-label="Kirim"
               >
-                <Send size={17} strokeWidth={2} aria-hidden="true" />
+                <Send size={18} strokeWidth={2} aria-hidden="true" />
               </button>
             )}
           </div>
