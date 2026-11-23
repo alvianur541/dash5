@@ -1,16 +1,11 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { AudioLines, Bolt, Check, FileWarning, ImagePlus, Loader2, Mic, Ruler, Send, Square, WifiOff, X } from 'lucide-react';
+import { AudioLines, Check, ImagePlus, Loader2, Mic, Send, Square, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
+import { STARTERS_BY_MODEL } from '../lib/starterQuestions';
 import { cn } from '../lib/utils';
 import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
-
-const starters = [
-  { label: 'Part number', icon: Bolt, question: 'Berapa part number saringan udara?' },
-  { label: 'Spesifikasi', icon: Ruler, question: 'Berapa torsi baut flywheel engine?' },
-  { label: 'Fault code', icon: FileWarning, question: 'Bagaimana prosedur pengecekan fault code 20109-02?' },
-];
 
 interface MessageInputProps {
   welcome?: boolean;
@@ -98,6 +93,17 @@ export function MessageInput({
   onSendMessage, disabled, selectedModel, welcome = false, isOffline = false, isStreaming = false, onStop, onLive,
 }: MessageInputProps) {
   const [input, setInput] = useState('');
+  const starterDraft = useRef('');
+  const starters = STARTERS_BY_MODEL[selectedModel] ?? [];
+
+  useLayoutEffect(() => {
+    const previous = starterDraft.current;
+    if (previous) {
+      setInput(value => value === previous ? '' : value);
+      starterDraft.current = '';
+    }
+  }, [selectedModel]);
+
   const [inputSource, setInputSource] = useState<Message['source']>();
   const [recordingState, setRecordingState] = useState<RecordingState>('idle');
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
@@ -139,6 +145,7 @@ export function MessageInput({
   const buzz = () => { try { navigator.vibrate?.(8); } catch {} };
 
   const resetBox = () => {
+    starterDraft.current = '';
     setInput('');
     setInputSource(undefined);
     if (textareaRef.current) textareaRef.current.style.height = '24px';
@@ -256,7 +263,8 @@ export function MessageInput({
                 <button key={starter.label} type="button" title={starter.question}
                   aria-pressed={selected} disabled={disabled}
                   onClick={() => {
-                    setInput(selected ? '' : starter.question);
+                    starterDraft.current = selected ? '' : starter.question;
+                    setInput(starterDraft.current);
                     setInputSource(undefined);
                     textareaRef.current?.focus();
                   }}>
@@ -321,7 +329,7 @@ export function MessageInput({
             <textarea
               ref={textareaRef}
               value={input}
-              onChange={e => { setInput(e.target.value); if (!e.target.value) setInputSource(undefined); }}
+              onChange={e => { starterDraft.current = ''; setInput(e.target.value); if (!e.target.value) setInputSource(undefined); }}
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
               }}
