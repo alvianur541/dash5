@@ -1,8 +1,7 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { ArrowUp, AudioLines, Camera, Check, Loader2, Mic, Square, WifiOff, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Camera, Loader2, Mic, Square, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
-import { STARTERS_BY_MODEL } from '../lib/starterQuestions';
 import { cn } from '../lib/utils';
 import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
@@ -93,17 +92,6 @@ export function MessageInput({
   onSendMessage, disabled, selectedModel, welcome = false, isOffline = false, isStreaming = false, onStop, onLive,
 }: MessageInputProps) {
   const [input, setInput] = useState('');
-  const starterDraft = useRef('');
-  const starters = STARTERS_BY_MODEL[selectedModel] ?? [];
-
-  useLayoutEffect(() => {
-    const previous = starterDraft.current;
-    if (previous) {
-      setInput(value => value === previous ? '' : value);
-      starterDraft.current = '';
-    }
-  }, [selectedModel]);
-
   const [inputSource, setInputSource] = useState<Message['source']>();
   const [recordingState, setRecordingState] = useState<RecordingState>('idle');
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
@@ -145,7 +133,6 @@ export function MessageInput({
   const buzz = () => { try { navigator.vibrate?.(8); } catch {} };
 
   const resetBox = () => {
-    starterDraft.current = '';
     setInput('');
     setInputSource(undefined);
     if (textareaRef.current) textareaRef.current.style.height = '24px';
@@ -244,8 +231,6 @@ export function MessageInput({
   const canSend      = (input.trim().length > 0 || !!pendingImage) && !disabled && !isOffline;
   const isRecording  = recordingState === 'recording';
   const isTranscribing = recordingState === 'transcribing';
-  const selectedStarter = starters.find(item => item.question === input);
-  const showStarters = welcome && !pendingImage && !isRecording && !isTranscribing && (!input || selectedStarter);
 
   return (
     <div className="message-input-bar px-4 pt-0 pb-1 md:px-6 md:pt-1 flex flex-col">
@@ -253,27 +238,6 @@ export function MessageInput({
         className="mx-auto w-full"
         style={{ maxWidth: 'var(--input-content-max)' }}
       >
-
-        {showStarters && (
-          <div className="welcome-starters" role="group" aria-label="Contoh pertanyaan">
-            {starters.map(starter => {
-              const selected = starter === selectedStarter;
-              const Icon = selected ? Check : starter.icon;
-              return (
-                <button key={starter.label} type="button" title={starter.question}
-                  aria-pressed={selected} disabled={disabled}
-                  onClick={() => {
-                    starterDraft.current = selected ? '' : starter.question;
-                    setInput(starterDraft.current);
-                    setInputSource(undefined);
-                    textareaRef.current?.focus();
-                  }}>
-                  <Icon size={17} strokeWidth={1.8} aria-hidden="true" />{starter.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
 
         <div className={cn(
           "composer-surface relative",
@@ -329,7 +293,7 @@ export function MessageInput({
             <textarea
               ref={textareaRef}
               value={input}
-              onChange={e => { starterDraft.current = ''; setInput(e.target.value); if (!e.target.value) setInputSource(undefined); }}
+              onChange={e => { setInput(e.target.value); if (!e.target.value) setInputSource(undefined); }}
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
               }}
