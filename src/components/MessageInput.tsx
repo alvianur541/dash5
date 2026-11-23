@@ -1,15 +1,15 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { ArrowUp, AudioLines, Camera, Check, Gauge, ScanLine, Tag, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
+import { AudioLines, Bolt, Check, FileWarning, ImagePlus, Loader2, MicVocal, Ruler, Send, Square, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { cn } from '../lib/utils';
 import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
 
 const starters = [
-  { label: 'Part number', icon: Tag, question: 'Berapa part number saringan udara?' },
-  { label: 'Spesifikasi', icon: Gauge, question: 'Berapa torsi baut flywheel engine?' },
-  { label: 'Fault code', icon: ScanLine, question: 'Bagaimana prosedur pengecekan fault code 20109-02?' },
+  { label: 'Part number', icon: Bolt, question: 'Berapa part number saringan udara?' },
+  { label: 'Spesifikasi', icon: Ruler, question: 'Berapa torsi baut flywheel engine?' },
+  { label: 'Fault code', icon: FileWarning, question: 'Bagaimana prosedur pengecekan fault code 20109-02?' },
 ];
 
 interface MessageInputProps {
@@ -260,7 +260,7 @@ export function MessageInput({
                     setInputSource(undefined);
                     textareaRef.current?.focus();
                   }}>
-                  <Icon size={15} aria-hidden="true" />{starter.label}
+                  <Icon size={17} strokeWidth={1.8} aria-hidden="true" />{starter.label}
                 </button>
               );
             })}
@@ -346,15 +346,15 @@ export function MessageInput({
             {isOffline ? (
               <WifiOff size={15} className="text-[var(--banner-warn)] mx-1.5 shrink-0" />
             ) : (
-              <>
+              <div className="composer-tools">
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={disabled}
-                  className={welcome ? 'input-tool-btn welcome-photo' : 'input-tool-btn'}
+                  className="input-tool-btn"
                   title="Lampirkan gambar"
-                  aria-label={welcome ? 'Lampirkan foto monitor' : 'Lampirkan gambar'}
+                  aria-label="Lampirkan gambar"
                 >
-                  <Camera size={18} />{welcome && <span>Foto monitor</span>}
+                  <ImagePlus size={20} strokeWidth={1.8} aria-hidden="true" />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -363,22 +363,19 @@ export function MessageInput({
                   accept="image/*"
                   className="hidden"
                 />
-              </>
-            )}
-
-            {!isOffline && (
-              <button
-                onClick={toggleRecording}
-                disabled={disabled || isTranscribing}
-                className={cn("input-tool-btn", isRecording && "input-tool-btn-rec")}
-                title={isRecording ? 'Selesai bicara' : 'Bicara'}
-                aria-label={isRecording ? 'Selesai bicara' : 'Bicara'}
-              >
-                {isTranscribing
-                  ? <Loader2 size={18} className="animate-spin" />
-                  : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={18} />
-                }
-              </button>
+                <button
+                  onClick={toggleRecording}
+                  disabled={disabled || isTranscribing}
+                  className={cn("input-tool-btn", isRecording && "input-tool-btn-rec")}
+                  title={isRecording ? 'Selesai bicara' : 'Bicara'}
+                  aria-label={isRecording ? 'Selesai bicara' : 'Bicara'}
+                >
+                  {isTranscribing
+                    ? <Loader2 size={18} className="animate-spin" />
+                    : isRecording ? <Square size={14} fill="currentColor" /> : <MicVocal size={20} strokeWidth={1.8} aria-hidden="true" />
+                  }
+                </button>
+              </div>
             )}
 
             <div className="flex-1" />
@@ -417,7 +414,7 @@ export function MessageInput({
                 title="Kirim"
                 aria-label="Kirim"
               >
-                <ArrowUp size={17} />
+                <Send size={17} strokeWidth={2} aria-hidden="true" />
               </button>
             )}
           </div>
