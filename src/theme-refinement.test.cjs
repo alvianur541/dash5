@@ -71,10 +71,19 @@ test('15px conversation has a distinct heading hierarchy and dense PN tables', (
   assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: 14px; \}/);
 });
 
-test('theme browser chrome agrees and switching remains instantaneous', () => {
-  assert.match(read('hooks/useTheme.ts'), /dark: '#0B0B0D', light: '#FAF9F5'/);
+test('theme switch fades every color together, quickly, and stays instant for reduced motion', () => {
+  const hook = read('hooks/useTheme.ts');
+  assert.match(hook, /dark: '#0B0B0D', light: '#FAF9F5'/);
   assert.match(read('../index.html'), /theme-color" content="#0B0B0D"/);
+  assert.doesNotMatch(hook, /startViewTransition/);
+  assert.match(hook, /prefers-reduced-motion: reduce/);
+  assert.match(hook, /'theme-fading'/);
+  const fade = css.match(/\.theme-fading,\s*\.theme-fading \*,\s*\.theme-fading \*::before,\s*\.theme-fading \*::after \{([^}]+)\}/)[1];
+  for (const prop of ['background-color', 'border-color', 'color', 'fill', 'stroke', 'box-shadow']) {
+    assert.match(fade, new RegExp(`(^|[\\s,])${prop} var\\(--theme-fade\\)`), prop);
+  }
+  const ms = Number(css.match(/--theme-fade: (\d+)ms/)[1]);
+  assert.ok(ms >= 150 && ms <= 250, `durasi ${ms}ms`);
   assert.match(css, /\.theme-switching \*::after \{\s*transition: none !important;/);
-  assert.doesNotMatch(read('hooks/useTheme.ts'), /startViewTransition/);
   assert.match(read('components/LoginPage.tsx'), /relative h-full/);
 });

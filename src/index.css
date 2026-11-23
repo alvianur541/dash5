@@ -836,6 +836,15 @@ img {
   transition: none !important;
 }
 
+:root { --theme-fade: 220ms cubic-bezier(.4, 0, .2, 1); }
+.theme-fading,
+.theme-fading *,
+.theme-fading *::before,
+.theme-fading *::after {
+  transition: background-color var(--theme-fade), border-color var(--theme-fade), color var(--theme-fade),
+    fill var(--theme-fade), stroke var(--theme-fade), box-shadow var(--theme-fade), outline-color var(--theme-fade) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .answer-stream { --cursor-animation: none; }
   .status-pulse {

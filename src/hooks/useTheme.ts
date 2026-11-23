@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 type Theme = 'dark' | 'light';
 
 const THEME_COLOR: Record<Theme, string> = { dark: '#0B0B0D', light: '#FAF9F5' };
+const THEME_FADE_MS = 220;
 
 function initialTheme(): Theme {
   const stored = localStorage.getItem('dash-theme');
@@ -31,13 +32,22 @@ export function useTheme() {
 
   useEffect(() => { applyTheme(theme); }, [theme]);
 
+  const fadeTimer = useRef<number | undefined>(undefined);
+
   const toggle = useCallback(() => {
     const next: Theme = current.current === 'dark' ? 'light' : 'dark';
     const root = document.documentElement;
-    root.classList.add('theme-switching');
+    const instant = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    window.clearTimeout(fadeTimer.current);
+    root.classList.remove('theme-fading', 'theme-switching');
+    root.classList.add(instant ? 'theme-switching' : 'theme-fading');
     applyTheme(next);
     flushSync(() => setTheme(next));
-    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
+    if (instant) {
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
+      return;
+    }
+    fadeTimer.current = window.setTimeout(() => root.classList.remove('theme-fading'), THEME_FADE_MS + 80);
   }, []);
 
   return { theme, toggle };
