@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
@@ -45,8 +45,6 @@ const loginLayer: Variants = {
     : { opacity: 0, scale: 1.04, filter: 'blur(10px)', transition: { duration: 0.36, ease: SCREEN_EASE } },
 };
 
-const UNIT_FLASH_MS = 1500;
-
 const LIVE_ENABLED = import.meta.env?.VITE_LIVE_VOICE_ENABLED === 'true';
 
 export default function App() {
@@ -72,18 +70,11 @@ export default function App() {
   useEffect(() => () => liveStop(), [user?.uid, liveStop]);
 
   const unitTrigger = useRef<HTMLButtonElement>(null);
-  const [unitFlash, setUnitFlash] = useState<{ model: UnitModel; n: number } | null>(null);
-  useEffect(() => {
-    if (!unitFlash) return;
-    const t = setTimeout(() => setUnitFlash(null), UNIT_FLASH_MS);
-    return () => clearTimeout(t);
-  }, [unitFlash]);
 
   const onSwitchUnit = useCallback((model: UnitModel) => {
     liveStop();
     setSelectedModel(model);
     startNewSession();
-    setUnitFlash({ model, n: Date.now() });
   }, [liveStop, setSelectedModel, startNewSession]);
 
   const { modelSheet, setModelSheet, switchConfirm, setSwitchConfirm, handleSelectModel, confirmSwitch } =
@@ -202,28 +193,6 @@ export default function App() {
             </m.div>
           )}
         </AnimatePresence>
-        {isSidebarCollapsed && <div className="topbar-spacer" aria-hidden="true" />}
-
-        <AnimatePresence>
-          {unitFlash && (
-            <m.div key={unitFlash.n} role="status" aria-live="polite"
-              className={`unit-flash${isSidebarCollapsed ? ' has-topbar' : ''}`}
-              initial={{ opacity: 0, y: -14, scale: 0.94 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.97, transition: { duration: 0.22, ease: SCREEN_EASE } }}
-              transition={{ type: 'spring', stiffness: 460, damping: 30 }}>
-              <m.span className="unit-flash-icon"
-                initial={{ rotate: -12, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 14, delay: 0.06 }}>
-                <UnitIcon model={unitFlash.model} width={26} />
-              </m.span>
-              <span className="unit-flash-text">
-                <span className="unit-flash-label">Unit aktif</span>
-                <strong className="unit-flash-model">{unitFlash.model}</strong>
-              </span>
-            </m.div>
-          )}
-        </AnimatePresence>
 
         <StatusBanner id="offline" show={showOffline} tone="warn" icon={<WifiOff size={13} />}
           action={<span className="status-pulse w-2 h-2 rounded-full bg-amber-400 shrink-0" />}>
@@ -259,7 +228,7 @@ export default function App() {
         {welcome && (
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
-              <UnitIcon model={selectedModel} width={224} />
+              <UnitIcon key={selectedModel} model={selectedModel} width={224} />
               <h1 id="welcome-title">{getGreeting({ name: userName })}</h1>
               <p className="welcome-unit"><strong>{selectedModel}</strong><span>{unitFamily(selectedModel)?.type}</span></p>
             </header>
