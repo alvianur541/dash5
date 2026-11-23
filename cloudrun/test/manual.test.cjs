@@ -50,6 +50,37 @@ module.exports = async function () {
   }
 
   {
+    const faultDb = replies => {
+      const calls = [];
+      return { calls, supabase: { from() {
+        let filters;
+        const q = { select: () => q, or: () => q, contains: (_f, v) => { filters = v; return q; },
+          async limit() { calls.push(filters); return replies(calls.length, filters); } };
+        return q;
+      } } };
+    };
+    const timeout = { data: null, error: { message: 'canceling statement due to statement timeout' } };
+    const hit = f => ({ data: [{ id: 7109, content: 'Section: FAULT CODE DETAIL - 20109\n20109-2 Pilot Control Shut-Off Lever Alarm', metadata: f }], error: null });
+    const rerank = async (_q, docs) => ({ results: docs.map((_, index) => ({ index, score: 0.9 })), source: 'google' });
+
+    { const db = faultDb(() => timeout);
+      const { d } = mockDeps([[]], { supabase: db.supabase, rerank });
+      const r = await runWithDeps(d, () => searchTechnicalManualMulti(extractSearchTerms('20109-02'), 'ZX200-5G'));
+      t(!r.hasResults && /statement timeout/.test(r.ragError ?? ''), 'fault code: database timeout is reported as a search failure, not "code not in manual"'); }
+
+    { const db = faultDb(n => (n === 1 ? timeout : hit({ Model: 'ZX200-5G', Kategori: 'TROUBLESHOOTING' })));
+      const { d } = mockDeps([[]], { supabase: db.supabase, rerank });
+      const r = await runWithDeps(d, () => searchTechnicalManualMulti(extractSearchTerms('20109-02'), 'ZX200-5G'));
+      t(r.hasResults && /20109-2/.test(r.content) && db.calls.length === 2 && db.calls[1].Kategori === 'TROUBLESHOOTING',
+        'fault code: one database timeout is retried in the same category before giving up'); }
+
+    { const db = faultDb(() => ({ data: [], error: null }));
+      const { d } = mockDeps([[]], { supabase: db.supabase, rerank });
+      const r = await runWithDeps(d, () => searchTechnicalManualMulti(extractSearchTerms('99999-9'), 'ZX200-5G'));
+      t(!r.hasResults && !r.ragError, 'fault code: healthy search with no match stays a plain "not found"'); }
+  }
+
+  {
     const rows = [
       { id: 8345, content: 'Section: CONTROL VALVE - OVERLOAD RELIEF VALVE & MAKE-UP VALVE\nControl valve make-up operation.' },
       { id: 8362, content: 'Section: TRAVEL DEVICE - OVERLOAD RELIEF VALVE\nTravel make-up valve operation.' },

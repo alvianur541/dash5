@@ -63,6 +63,18 @@ export const paketTanpaJenis = (pesan: string, q: string, component: string | nu
   PAKET_RE.test(pesan) && /\b(?:harga|hrg|hrga|hargany\w*|isi|daftar|list|parts?|brp|berapa)\b|^\s*(?:paket|pket|pkt)\s*\??\s*$/i.test(pesan)
   && pesan.trim().split(/\s+/).length <= 6 && !JENIS_PAKET_RE.test(q) && !component;
 
+const HARGA_KATA_RE = /^(?:harga\w*|hrg\w*|brp|brpa\w*|berapa\w*|brapa\w*|price|cost|much)$/;
+const ALAT_RE = /^(?:unit|unitnya|unitny|alat|alatnya|exca\w*|excavator\w*|loader\w*)$/;
+const ISI_KOSONG = new Set(['cek', 'ya', 'dong', 'sih', 'kak', 'skrg', 'skrng', 'sekarang', 'saat', 'ini', 'itu', 'nya', 'baru', 'barunya',
+  'wheel', 'new', 'the', 'a', 'an', 'of', 'for', 'is', 'what', 'how', 'untuk', 'utk', 'buat', 'kira', 'kisaran', 'hitachi', 'kcm',
+  'kawasaki', 'zaxis', 'yg', 'yang', 'satu', 'per', 'brand', 'harganya']);
+export const tanyaHargaUnit = (pesan: string): boolean => {
+  const kata = pesan.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter(Boolean);
+  if (!kata.some(k => HARGA_KATA_RE.test(k)) || !kata.some(k => ALAT_RE.test(k))) return false;
+  return kata.every(k => HARGA_KATA_RE.test(k) || ALAT_RE.test(k) || ISI_KOSONG.has(k)
+    || /^(?:zx|zw|kcm)?\d{2,3}[a-z0-9-]*$/.test(k) || /^(?:5g|5a|usb|mf|zv|60zv)$/.test(k));
+};
+
 const userTag = (userName: string, history: Message[]) =>
   `[Teknisi: ${userName} | ${jakartaTime()} WIB | Model AI: ${namaModel(MODEL)}${
     history.some(m => m.role === 'assistant') ? ' | Jawaban lanjutan: JANGAN buka dengan salam waktu atau nama' : ` | Waktu sekarang: ${salamWaktu().toLowerCase()}`}]`;
@@ -217,6 +229,13 @@ export async function generateResponseStream(
     return streamCanned(lang === 'en'
       ? 'Which package do you mean? The data has two kinds:\n- **Periodic Maintenance** by interval — type e.g. "package 500 hours" or "ps 2000".\n- **OH / reseal package** per component — type e.g. "OH package main pump" or "reseal package boom cylinder".\n\nName the package and I will list its parts with prices.'
       : 'Paket yang mana? Di data ada dua jenis:\n- **Periodic Maintenance** per interval — ketik mis. "paket 500 jam" atau "ps 2000".\n- **Paket OH / reseal** per komponen — ketik mis. "paket OH main pump" atau "paket reseal boom cylinder".\n\nSebut paketnya, nanti saya tampilkan daftar part beserta harganya.', onChunk);
+  }
+
+  if (tanyaHargaUnit(trimmed)) {
+    deps().meta.route = 'harga_unit';
+    return streamCanned(lang === 'en'
+      ? `New unit prices are not in my data — I hold the ${model} manuals, parts catalog, Periodic Maintenance and spare part prices. For a new unit quotation, contact the Hexindo Sales team at your branch.\n\nIf you meant a specific part (e.g. a control unit), type the part name.`
+      : `Harga unit baru tidak ada di data saya — yang saya pegang manual ${model}, katalog part, Periodic Maintenance, dan harga spare part. Untuk penawaran unit baru, hubungi tim Sales Hexindo di cabang.\n\nKalau maksudnya harga part tertentu (mis. control unit), sebut nama part-nya.`, onChunk);
   }
 
   const casualExact = isCasualExact(q);

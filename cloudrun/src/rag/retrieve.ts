@@ -57,11 +57,23 @@ export async function gatherCandidates(
 
   const normalizedQueries = [...new Set(queries.map(q => q.trim()).filter(Boolean))];
 
-  const ilikeAny = (filter: Record<string, string>, limit: number): Promise<{ data: Array<{ content?: string }> | null }> =>
-    sb().from('documents').select('id, content, metadata')
+  type KwRows = { data: Array<{ content?: string }> | null; error?: { message?: string } | null };
+  const ilikeOnce = (filter: Record<string, string>, limit: number): Promise<KwRows> =>
+    Promise.resolve(sb().from('documents').select('id, content, metadata')
       .or(normalizedQueries.map(sq => `content.ilike.%${escapeLike(sq)}%`).join(','))
       .contains('metadata', filter)
-      .limit(limit);
+      .limit(limit) as PromiseLike<KwRows>)
+      .catch((err: unknown) => ({ data: null, error: { message: (err as Error)?.message ?? String(err) } }));
+  let kwError: string | undefined;
+  const ilikeAny = async (filter: Record<string, string>, limit: number): Promise<KwRows> => {
+    let res = await ilikeOnce(filter, limit);
+    if (res.error) {
+      console.warn('[fault] pencarian kode gagal, ulang 1x:', res.error.message);
+      res = await ilikeOnce(filter, limit);
+    }
+    if (res.error) kwError = res.error.message || 'fault code search error';
+    return res;
+  };
 
   const kwPromise = faultCode
     ? ilikeAny(strictFilter, 5 * normalizedQueries.length)
@@ -166,8 +178,8 @@ export async function gatherCandidates(
   }
 
   let usedLooseFallback = false;
-  if (faultCode && strictFilter.Kategori && allDocs.length === 0) {
-    const fb = await ilikeAny(looseFilter, 5 * normalizedQueries.length).then(r => r.data ?? []).catch(() => []);
+  if (faultCode && strictFilter.Kategori && allDocs.length === 0 && !kwError) {
+    const fb = await ilikeAny(looseFilter, 5 * normalizedQueries.length).then(r => r.data ?? []);
     for (const d of fb) {
       if (!d?.content || !matchesFaultCode(d.content, primaryQuery)) continue;
       registerEvidence([d]);
@@ -176,8 +188,11 @@ export async function gatherCandidates(
     }
   }
 
-  const embedFailed = vectorSettled.status === 'rejected';
-  const embedError = embedFailed ? ((vectorSettled.reason as Error)?.message ?? 'Embedding service error') : undefined;
+  const searchFailed = faultCode && allDocs.length === 0 && !!kwError;
+  const embedFailed = vectorSettled.status === 'rejected' || searchFailed;
+  const embedError = vectorSettled.status === 'rejected'
+    ? ((vectorSettled.reason as Error)?.message ?? 'Embedding service error')
+    : searchFailed ? kwError : undefined;
   return { rankedDocs, allDocs, usedLooseFallback, embedFailed, embedError, msCari };
 }
 
