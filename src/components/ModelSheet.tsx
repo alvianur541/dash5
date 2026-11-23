@@ -67,12 +67,13 @@ export function ModelSheet({ open, selected, trigger, onSelect, onClose }: Model
       </header>
       {MODEL_GROUPS.map(({ type, kind, models }) => (
         <section className="unit-picker-group" key={kind} aria-labelledby={'unit-family-' + kind}>
-          <UnitIcon model={models[0]} width={104} />
+          <UnitIcon family={kind} width={104} />
           <div>
             <h3 id={'unit-family-' + kind}>{type}</h3>
             {models.map(model => (
               <button key={model} type="button" data-unit={model} className="unit-option"
                 aria-current={model === selected ? 'true' : undefined} onClick={() => onSelect(model)}>
+                <UnitIcon model={model} width={44} />
                 <span>{model}</span>
                 {model === selected && <Check size={16} strokeWidth={2.4} aria-hidden="true" />}
               </button>
