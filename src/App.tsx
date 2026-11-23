@@ -12,7 +12,7 @@ import { UnitModel } from './types';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
 import { getGreeting } from './lib/greeting';
-import { UnitIcon, unitFamily, usesFamilyPhoto } from './components/UnitIcons';
+import { UnitIcon, unitFamily } from './components/UnitIcons';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
@@ -260,7 +260,6 @@ export default function App() {
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
               <UnitIcon model={selectedModel} width={224} />
-              {usesFamilyPhoto(selectedModel) && <span className="unit-photo-caption">Ilustrasi kategori {unitFamily(selectedModel)?.type}</span>}
               <h1 id="welcome-title">{getGreeting({ name: userName })}</h1>
               <p className="welcome-unit"><strong>{selectedModel}</strong><span>{unitFamily(selectedModel)?.type}</span></p>
             </header>
