@@ -7,7 +7,6 @@ import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
 
 interface MessageInputProps {
-  welcome?: boolean;
   onSendMessage: (content: string, attachments?: File[], source?: Message['source']) => boolean;
   disabled?: boolean;
   selectedModel: UnitModel;
@@ -89,7 +88,7 @@ async function compressImage(file: File): Promise<CompressResult> {
 }
 
 export function MessageInput({
-  onSendMessage, disabled, selectedModel, welcome = false, isOffline = false, isStreaming = false, onStop, onLive,
+  onSendMessage, disabled, selectedModel, isOffline = false, isStreaming = false, onStop, onLive,
 }: MessageInputProps) {
   const [input, setInput] = useState('');
   const [inputSource, setInputSource] = useState<Message['source']>();
@@ -309,8 +308,7 @@ export function MessageInput({
                 isRecording || isTranscribing ? '' :
                 isOffline ? 'Mode offline — chat aktif saat sinyal kembali…' :
                 pendingImage ? 'Keterangan foto (opsional)…' :
-                welcome ? 'Tulis pertanyaan tentang unit…' :
-                `Tanyakan tentang unit ${selectedModel}...`
+                `Tanyakan tentang unit ${selectedModel}…`
               }
               rows={1}
               disabled={disabled || isTranscribing}

@@ -12,7 +12,7 @@ import { UnitModel } from './types';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown, Camera } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
 import { getGreeting } from './lib/greeting';
-import { UnitIcon, unitFamily } from './components/UnitIcons';
+import { UnitIcon } from './components/UnitIcons';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
@@ -230,7 +230,6 @@ export default function App() {
             <header className="welcome-header">
               <UnitIcon key={selectedModel} model={selectedModel} width={224} />
               <h1 id="welcome-title">{getGreeting({ name: userName || 'Operator' })}</h1>
-              <p className="welcome-unit"><strong>{selectedModel}</strong><span>{unitFamily(selectedModel)?.type}</span></p>
               <p className="welcome-subtitle">
                 Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>, atau kirim{' '}
                 <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
@@ -247,7 +246,6 @@ export default function App() {
           ) : (
             <MessageInput
               key={userUid}
-              welcome={welcome}
               onSendMessage={handleSendMessage}
               disabled={isTyping}
               selectedModel={selectedModel}

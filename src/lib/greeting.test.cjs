@@ -25,6 +25,14 @@ test('subjudul 20 Nov: fault code, part number, spesifikasi teknis + tombol Foto
   assert.match(read('../components/MessageInput.tsx'), /addEventListener\('dash:pick-photo'/);
 });
 
+test('baris model unit di sambutan dihapus, model unit tampil di kotak ketik', () => {
+  assert.doesNotMatch(read('../App.tsx'), /welcome-unit/);
+  assert.doesNotMatch(read('../index.css'), /welcome-unit/);
+  const input = read('../components/MessageInput.tsx');
+  assert.doesNotMatch(input, /Tulis pertanyaan tentang unit…/);
+  assert.match(input, /`Tanyakan tentang unit \$\{selectedModel\}…`/);
+});
+
 test('chip contoh pertanyaan sudah dihapus dari sambutan', () => {
   assert.doesNotMatch(read('../components/MessageInput.tsx'), /starter|STARTERS_BY_MODEL/i);
   assert.doesNotMatch(read('../index.css'), /welcome-starters/);
