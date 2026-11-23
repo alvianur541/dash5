@@ -5,7 +5,7 @@ export function trackVisualViewport(): void {
   const sync = () => {
     if (vv.scale > 1.01 || vv.height <= 0) return;
     root.style.setProperty('--app-h', `${Math.round(vv.height)}px`);
-    root.style.setProperty('--app-top', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+    if (vv.offsetTop > 0 || window.scrollY > 0) window.scrollTo(0, 0);
   };
   document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
   vv.addEventListener('resize', sync);

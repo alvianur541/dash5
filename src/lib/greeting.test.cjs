@@ -38,8 +38,14 @@ test('chip contoh pertanyaan sudah dihapus dari sambutan', () => {
   assert.doesNotMatch(read('../index.css'), /welcome-starters/);
 });
 
-test('#root ikut warna tema supaya bilah status iPhone berganti saat tema diganti', () => {
-  const root = read('../index.css').match(/#root \{([^}]+)\}/)[1];
-  assert.match(root, /position: fixed/);
-  assert.match(root, /background-color: var\(--bg-app\)/);
+test('tepi atas HP seperti sebelum 23 Nov: topbar fixed + spacer, #root tidak fixed', () => {
+  const css = read('../index.css');
+  assert.match(css, /@media \(max-width: 767px\) \{\s*:root \{ --topbar-h: 57px; \}\s*\.topbar-native \{ position: fixed; top: 0; left: 0; right: 0; z-index: 30; \}\s*\.topbar-spacer \{ height: var\(--topbar-h\); flex-shrink: 0; \}/);
+  assert.match(css, /display-mode: standalone\) and \(max-width: 767px\) \{\s*:root \{ --topbar-h: calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 49px\); \}/);
+  const root = css.match(/#root \{([^}]+)\}/)[1];
+  assert.doesNotMatch(root, /position: fixed/);
+  assert.match(read('../App.tsx'), /isSidebarCollapsed && <div className="topbar-spacer" aria-hidden="true" \/>/);
+  const vp = read('viewport.ts');
+  assert.match(vp, /window\.scrollTo\(0, 0\)/);
+  assert.doesNotMatch(vp, /--app-top/);
 });

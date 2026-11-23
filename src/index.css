@@ -474,6 +474,15 @@ img {
   position: relative; flex-shrink: 0;
 }
 
+@media (max-width: 767px) {
+  :root { --topbar-h: 57px; }
+  .topbar-native { position: fixed; top: 0; left: 0; right: 0; z-index: 30; }
+  .topbar-spacer { height: var(--topbar-h); flex-shrink: 0; }
+}
+@media all and (display-mode: standalone) and (max-width: 767px) {
+  :root { --topbar-h: calc(max(10px, env(safe-area-inset-top)) + 49px); }
+}
+
 .topbar-hamburger {
   width: 36px; height: 36px; border-radius: 12px; border: none;
   background: transparent; color: var(--text-primary);
@@ -1054,7 +1063,7 @@ table.sticky-pn thead th { background: var(--bg-card-hover); }
 .dark-theme .login-logo .logo-light { display: none; }
 .dark-theme .login-logo .logo-dark { display: block; margin: -6.3px; max-width: none; }
 
-#root { position: fixed; inset: var(--app-top, 0px) 0 auto; height: var(--app-h, 100%); background-color: var(--bg-app); }
+#root { height: var(--app-h, 100%); }
 
 .vv-fill { position: fixed; top: var(--app-top, 0px); left: 0; right: 0; height: var(--app-h, 100%); }
 .vv-side { position: fixed; top: var(--app-top, 0px); left: 0; height: var(--app-h, 100%); }

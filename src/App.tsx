@@ -193,6 +193,7 @@ export default function App() {
             </m.div>
           )}
         </AnimatePresence>
+        {isSidebarCollapsed && <div className="topbar-spacer" aria-hidden="true" />}
 
         <StatusBanner id="offline" show={showOffline} tone="warn" icon={<WifiOff size={13} />}
           action={<span className="status-pulse w-2 h-2 rounded-full bg-amber-400 shrink-0" />}>
