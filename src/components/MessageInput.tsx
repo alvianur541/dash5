@@ -7,9 +7,9 @@ import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
 
 const starters = [
-  { label: 'Fault code', icon: ScanLine, question: 'Bagaimana cara melihat fault code di monitor?' },
-  { label: 'PN filter oli', icon: Tag, question: 'Berapa part number filter oli engine?' },
-  { label: 'Tangki BBM', icon: Gauge, question: 'Berapa kapasitas tangki bahan bakar?' },
+  { label: 'Part number', icon: Tag, question: 'Berapa part number saringan udara?' },
+  { label: 'Spesifikasi', icon: Gauge, question: 'Berapa torsi baut flywheel engine?' },
+  { label: 'Fault code', icon: ScanLine, question: 'Bagaimana prosedur pengecekan fault code 20109-02?' },
 ];
 
 interface MessageInputProps {

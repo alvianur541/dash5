@@ -611,13 +611,16 @@ img {
 .welcome-header .unit-icon { width: clamp(136px, 19vw, 224px); height: auto; }
 .welcome-unit {
   display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline;
-  gap: 9px; margin-top: 9px; font: 450 13px/1.5 var(--font-ui); color: var(--text-muted);
+  gap: 9px; margin-top: 9px; font: 450 15px/1.5 var(--font-ui); color: var(--text-muted);
 }
-.welcome-unit strong { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.welcome-unit strong { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .welcome-unit span { padding-inline-start: 9px; border-inline-start: 1px solid var(--border-main); }
 .welcome-header h1 {
-  margin-top: 18px; max-width: 30ch; font: 460 clamp(28px, 3.4vw, 42px)/1.12 var(--font-serif);
-  letter-spacing: -.028em; word-spacing: normal; text-wrap: balance; overflow-wrap: anywhere;
+  margin-top: 18px; max-width: 30ch; font: 700 22px/1.15 var(--font-heading);
+  letter-spacing: -.02em; word-spacing: normal; text-wrap: balance; overflow-wrap: anywhere;
+}
+@media (min-width: 768px) {
+  .welcome-header h1 { font-size: 36px; }
 }
 .composer-surface {
   background: var(--bg-card); border: 1px solid color-mix(in srgb, var(--text-muted) 30%, transparent);
