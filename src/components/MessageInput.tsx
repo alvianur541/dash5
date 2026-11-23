@@ -1,15 +1,15 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { ArrowUp, AudioLines, Camera, Gauge, ScanLine, Tag, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Camera, Check, Gauge, ScanLine, Tag, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { cn } from '../lib/utils';
 import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
 
 const starters = [
-  { label: 'Baca fault code', icon: ScanLine, question: 'Bagaimana cara melihat fault code di monitor?' },
-  { label: 'Cari part number', icon: Tag, question: 'Berapa part number filter oli engine?' },
-  { label: 'Cek kapasitas', icon: Gauge, question: 'Berapa kapasitas tangki bahan bakar?' },
+  { label: 'Fault code', icon: ScanLine, question: 'Bagaimana cara melihat fault code di monitor?' },
+  { label: 'PN filter oli', icon: Tag, question: 'Berapa part number filter oli engine?' },
+  { label: 'Tangki BBM', icon: Gauge, question: 'Berapa kapasitas tangki bahan bakar?' },
 ];
 
 interface MessageInputProps {
@@ -237,6 +237,8 @@ export function MessageInput({
   const canSend      = (input.trim().length > 0 || !!pendingImage) && !disabled && !isOffline;
   const isRecording  = recordingState === 'recording';
   const isTranscribing = recordingState === 'transcribing';
+  const selectedStarter = starters.find(item => item.question === input);
+  const showStarters = welcome && !pendingImage && !isRecording && !isTranscribing && (!input || selectedStarter);
 
   return (
     <div className="message-input-bar px-4 pt-0 pb-1 md:px-6 md:pt-1 flex flex-col">
@@ -245,14 +247,23 @@ export function MessageInput({
         style={{ maxWidth: 'var(--input-content-max)' }}
       >
 
-        {welcome && !pendingImage && !isRecording && !isTranscribing && (!input || starters.some(item => item.question === input)) && (
+        {showStarters && (
           <div className="welcome-starters" role="group" aria-label="Contoh pertanyaan">
-            {starters.map(({ label, icon: Icon, question }) => (
-              <button key={label} type="button" title={question} disabled={disabled}
-                onClick={() => { setInput(question); setInputSource(undefined); textareaRef.current?.focus(); }}>
-                <Icon size={15} aria-hidden="true" />{label}
-              </button>
-            ))}
+            {starters.map(starter => {
+              const selected = starter === selectedStarter;
+              const Icon = selected ? Check : starter.icon;
+              return (
+                <button key={starter.label} type="button" title={starter.question}
+                  aria-pressed={selected} disabled={disabled}
+                  onClick={() => {
+                    setInput(selected ? '' : starter.question);
+                    setInputSource(undefined);
+                    textareaRef.current?.focus();
+                  }}>
+                  <Icon size={15} aria-hidden="true" />{starter.label}
+                </button>
+              );
+            })}
           </div>
         )}
 

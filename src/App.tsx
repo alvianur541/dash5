@@ -260,8 +260,8 @@ export default function App() {
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
               <UnitIcon model={selectedModel} width={224} />
-              <p className="welcome-unit"><strong>{selectedModel}</strong><span>{unitFamily(selectedModel)?.type}</span></p>
               <h1 id="welcome-title">{getGreeting({ name: userName })}</h1>
+              <p className="welcome-unit"><strong>{selectedModel}</strong><span>{unitFamily(selectedModel)?.type}</span></p>
             </header>
           </section>
         )}
