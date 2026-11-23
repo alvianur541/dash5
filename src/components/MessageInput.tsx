@@ -1,6 +1,6 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { AudioLines, Check, ImagePlus, Loader2, Mic, Send, Square, WifiOff, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Camera, Check, Loader2, Mic, Square, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { STARTERS_BY_MODEL } from '../lib/starterQuestions';
 import { cn } from '../lib/utils';
@@ -354,7 +354,7 @@ export function MessageInput({
             {isOffline ? (
               <WifiOff size={15} className="text-[var(--banner-warn)] mx-1.5 shrink-0" />
             ) : (
-              <div className="composer-tools">
+              <>
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={disabled}
@@ -362,7 +362,7 @@ export function MessageInput({
                   title="Lampirkan gambar"
                   aria-label="Lampirkan gambar"
                 >
-                  <ImagePlus size={20} strokeWidth={1.8} aria-hidden="true" />
+                  <Camera size={18} aria-hidden="true" />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -380,10 +380,10 @@ export function MessageInput({
                 >
                   {isTranscribing
                     ? <Loader2 size={18} className="animate-spin" />
-                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={19} strokeWidth={1.8} aria-hidden="true" />
+                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={18} aria-hidden="true" />
                   }
                 </button>
-              </div>
+              </>
             )}
 
             <div className="flex-1" />
@@ -396,7 +396,7 @@ export function MessageInput({
                 title="Mulai percakapan Live"
                 aria-label="Mulai percakapan Live"
               >
-                <AudioLines size={18} strokeWidth={1.8} aria-hidden="true" /><span>Live</span>
+                <AudioLines size={16} aria-hidden="true" /><span>Live</span>
               </button>
             )}
 
@@ -417,7 +417,7 @@ export function MessageInput({
                 title="Kirim"
                 aria-label="Kirim"
               >
-                <Send size={18} strokeWidth={2} aria-hidden="true" />
+                <ArrowUp size={17} aria-hidden="true" />
               </button>
             )}
           </div>
