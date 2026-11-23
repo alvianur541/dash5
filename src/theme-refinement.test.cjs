@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const { runInNewContext } = require('node:vm');
 const read = name => readFileSync(path.join(__dirname, name), 'utf8');
 const css = read('index.css');
 const tokens = selector => Object.fromEntries([...css.match(new RegExp(`${selector} \\{([^}]+)\\}`))[1].matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]));
@@ -77,4 +78,23 @@ test('theme browser chrome agrees and switching remains instantaneous', () => {
   assert.match(css, /\.theme-switching \*::after \{\s*transition: none !important;/);
   assert.doesNotMatch(read('hooks/useTheme.ts'), /startViewTransition/);
   assert.match(read('components/LoginPage.tsx'), /relative h-full/);
+});
+
+test('a saved theme colors the iPhone status area before React starts', () => {
+  for (const [theme, palette, status] of [[ 'dark', dark, 'black-translucent' ], [ 'light', light, 'default' ]]) {
+    const classes = new Set();
+    const root = { classList: classes, style: {} };
+    const metas = {
+      'meta[name="theme-color"]': { setAttribute(key, value) { this[key] = value; } },
+      'meta[name="apple-mobile-web-app-status-bar-style"]': {},
+    };
+    runInNewContext(read('../public/theme-init.js'), {
+      localStorage: { getItem: () => theme },
+      document: { documentElement: root, querySelector: selector => metas[selector] },
+    });
+    assert.ok(classes.has(theme + '-theme'));
+    assert.equal(root.style.backgroundColor, palette['--bg-app']);
+    assert.equal(metas['meta[name="theme-color"]'].content, palette['--bg-app']);
+    assert.equal(metas['meta[name="apple-mobile-web-app-status-bar-style"]'].content, status);
+  }
 });

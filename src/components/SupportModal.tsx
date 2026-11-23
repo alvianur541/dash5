@@ -247,7 +247,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
             className="w-full sm:max-w-md bg-[var(--bg-card)] border border-[var(--border-main)]
                        rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden
                        sm:mx-4"
-            style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+            style={{ paddingBottom: 'var(--sheet-bottom)' }}
             onClick={e => e.stopPropagation()}
           >
             <div className="flex justify-center pt-3 pb-1 sm:hidden">
