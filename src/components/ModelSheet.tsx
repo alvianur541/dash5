@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
-import { Check, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { UnitModel } from '../types';
 import { MODEL_GROUPS, UnitIcon } from './UnitIcons';
 
@@ -73,9 +73,7 @@ export function ModelSheet({ open, selected, trigger, onSelect, onClose }: Model
             {models.map(model => (
               <button key={model} type="button" data-unit={model} className="unit-option"
                 aria-current={model === selected ? 'true' : undefined} onClick={() => onSelect(model)}>
-                <UnitIcon model={model} width={44} />
                 <span>{model}</span>
-                {model === selected && <Check size={16} strokeWidth={2.4} aria-hidden="true" />}
               </button>
             ))}
           </div>

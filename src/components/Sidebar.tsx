@@ -97,6 +97,7 @@ export function Sidebar({
   }, []);
 
   const SIDEBAR_W = isMobile ? 300 : 260;
+  const family = unitFamily(selectedModel);
 
   return (
     <>
@@ -163,10 +164,10 @@ export function Sidebar({
             <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
             <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
               aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelsOpen}>
-              <UnitIcon model={selectedModel} width={48} />
+              {family && <UnitIcon family={family.kind} width={48} />}
               <span className="unit-selector-name">
                 <strong className="sb-unit truncate">{selectedModel}</strong>
-                <span>{unitFamily(selectedModel)?.type}</span>
+                <span>{family?.type}</span>
               </span>
               <ChevronsUpDown size={15} aria-hidden="true" />
             </button>

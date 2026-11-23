@@ -12,7 +12,7 @@ import { UnitModel } from './types';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
 import { getGreeting } from './lib/greeting';
-import { UnitIcon, unitFamily, usesFamilyPhoto } from './components/UnitIcons';
+import { UnitIcon, UnitPhotoFilter, unitFamily, usesFamilyPhoto } from './components/UnitIcons';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
@@ -140,6 +140,7 @@ export default function App() {
   return (
     <>
     <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
+      <UnitPhotoFilter />
       <Sidebar
         selectedModel={selectedModel}
         modelsOpen={modelSheet}

@@ -27,6 +27,21 @@ export function usesFamilyPhoto(model: UnitModel) {
 
 type PhotoProps = ({ model: UnitModel } | { family: MachineKind }) & { width?: number };
 
+// The catalogue WebPs have a white studio backdrop. Fade that tonal range
+// to alpha at display time so the same originals work on both themes.
+export function UnitPhotoFilter() {
+  return (
+    <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="unit-photo-matte" colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
+          <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.5 3 1.5 0 -4.8" result="whiteBackdrop" />
+          <feComposite in="SourceGraphic" in2="whiteBackdrop" operator="arithmetic" k2="1" k3="-1" />
+        </filter>
+      </defs>
+    </svg>
+  );
+}
+
 export function UnitIcon(props: PhotoProps) {
   const { width = 64 } = props;
   const modelPhoto = 'model' in props ? modelPhotos[props.model] : null;
@@ -34,7 +49,7 @@ export function UnitIcon(props: PhotoProps) {
   if (!family) return null;
   const src = modelPhoto ? '/unit-models/' + modelPhoto + '.webp' : '/unit-families/' + family + '.webp';
   return (
-    <img className="unit-icon" src={src} alt="" draggable={false}
+    <img className="unit-icon" src={src} alt="" draggable={false} style={{ filter: 'url(#unit-photo-matte)' }}
       width={width} height={Math.round(width * 3 / 4)} />
   );
 }
