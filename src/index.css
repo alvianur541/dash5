@@ -1065,6 +1065,8 @@ table.sticky-pn thead th { background: var(--bg-card-hover); }
 .login-logo {
   display: block;
   width: min(256px, 75vw);
+  aspect-ratio: 768 / 156;
+  object-fit: contain;
   height: auto;
   margin-block: 12px;
 }

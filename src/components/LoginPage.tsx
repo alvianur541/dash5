@@ -93,7 +93,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
           <m.span variants={glowIn} className="login-glow" aria-hidden="true" />
           <m.div variants={logoIn} className="relative flex items-center justify-center">
             <img
-              src={isDark ? '/hexindo-logo-3d-dark-v1.webp' : '/hexindo-logo-3d-light-v1.webp'}
+              src={isDark ? '/hexindo-logo-3d-dark-v1.webp' : '/hexindo-logo-3d-light-v2.webp'}
               alt="Hexindo"
               width={768}
               height={156}
