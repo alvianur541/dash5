@@ -75,6 +75,10 @@ export const tanyaHargaUnit = (pesan: string): boolean => {
     || /^(?:zx|zw|kcm)?\d{2,3}[a-z0-9-]*$/.test(k) || /^(?:5g|5a|usb|mf|zv|60zv)$/.test(k));
 };
 
+const TERJEMAH_RE = /\b(?:in\s+(?:english|indonesian)|english\s+please|translate\w*|terjemah\w*|(?:pake|pakai|pk|dalam|dlm|pke)\s+(?:b(?:ahasa|hs)?\.?\s+)?(?:inggris|english|indonesia|indo)|bahasa\s+(?:inggris|indonesia)(?:nya|ny)?)\b/i;
+export const mintaTerjemah = (pesan: string): boolean =>
+  pesan.trim().split(/\s+/).length <= 8 && TERJEMAH_RE.test(pesan);
+
 const userTag = (userName: string, history: Message[]) =>
   `[Teknisi: ${userName} | ${jakartaTime()} WIB | Model AI: ${namaModel(MODEL)}${
     history.some(m => m.role === 'assistant') ? ' | Jawaban lanjutan: JANGAN buka dengan salam waktu atau nama' : ` | Waktu sekarang: ${salamWaktu().toLowerCase()}`}]`;
@@ -396,10 +400,14 @@ export async function generateResponseStream(
       ? `${shownQuery}${followUpNote}\n\n${EXTERNAL_DIRECTIVE(model)}`
       : `${shownQuery || 'Halo'}${followUpNote}`;
 
+  const jawabanLalu = history.filter(m => m.role === 'assistant' && m.content?.trim()).at(-1)?.content ?? '';
+  const notaTerjemah = mintaTerjemah(trimmed) && jawabanLalu
+    ? `\n\n[PERMINTAAN TERJEMAH: tulis ulang JAWABAN SEBELUMNYA di bawah ini dalam bahasa yang diminta teknisi. Terjemahkan kata-katanya saja. Salin setiap angka, harga Rp, PN, kode, satuan, tanggal dan isi sel tabel persis di kolom yang sama — jangan menukar harga promo dengan harga normal, jangan menambah, membuang, atau menghitung ulang baris.]\n<<<\n${jawabanLalu.slice(0, 8000)}\n>>>`
+    : '';
   const bahasa = langDirective(lang);
   const drawingNote = (drawingOnly || repeatDrawing || (resolved.manualTopic?.matchFigureHeading && /^\s*(?:kirim(?:kan)?\s+)?gambar\b/i.test(trimmed) && !/\b(?:dan|serta|berapa|jelaskan|sekalian)\b/i.test(trimmed))) && figCfg?.enabled
     ? '\n[Teknisi hanya meminta gambar. Cukup identifikasi subjek dalam satu atau dua kalimat. Jangan menyalin daftar komponen atau prosedur.]' : '';
-  const userTextFig = `${userText}${figNote}${drawingNote}`;
+  const userTextFig = `${userText}${notaTerjemah}${figNote}${drawingNote}`;
   contents.push({ role: 'user', parts: [{ text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
   const evidence = routeResult.type === 'rag_found' ? routeResult.evidence ?? evidenceBlocks(ragContent) : [];

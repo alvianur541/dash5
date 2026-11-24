@@ -146,6 +146,7 @@ function zx48ManualTopic(operation: string | undefined, raw: string, context: re
 }
 
 const ATTRIBUTE_RE = /berat|weight|pressure|tekanan|resistance|resistansi|kapasitas|capacity|length|panjang|diameter|torque|torsi|harga|price|part number|\bpn\b/i;
+const PERTANYAAN_RE = /\?|^\s*(?:please|pls|can|could|what|how|give|tell|berapa|brp|brapa|apa|apakah|bagaimana|gimana|cara|cek|tolong|minta|mohon|carikan|cari|kirim|harga|hrg)\b/i;
 const KATA_TINDAKAN = new Set(['kirim', 'kirimkan', 'cari', 'carikan', 'cariin', 'part', 'parts', 'number', 'nomor', 'gambar', 'gambarny', 'gambarnya', 'gbr', 'gbar', 'gmbr', 'skema', 'diagram', 'foto', 'fotonya', 'harga', 'minta', 'bantu', 'tunjuk', 'tampilkan', 'lihat', 'liat', 'posisi', 'posisinya', 'posisiny', 'letak', 'letaknya', 'dalaman', 'daleman', 'pengecekan', 'pngecekan', 'pengecekannya', 'pengecekanny', 'ngecek', 'periksa', 'pemeriksaan']);
 export function resolveQuestion(raw: string, history: Message[], model: string, acceptedOffer: string | null = null): ResolvedQuestion {
   const explicit = COMPONENT_RE.exec(raw)?.[0] ?? null;
@@ -172,11 +173,14 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const terakhir = history.at(-1);
   const menjawabAi = terakhir?.role === 'assistant' && (terakhir.content ?? '').slice(-300).includes('?');
   const jawabSingkat = /^\s*(?:iya|ya|yes|betul|benar|bener|udah|sudah|sdh|belum|blm|tidak|tdk|nggak|ngga|gak|enggak|no)\b/i.test(raw);
-  const topikBaru = !refers && !acceptedOffer && !menjawabAi && !jawabSingkat && !SYMPTOM_RE.test(raw) && isi.length > 0 && isi.every(w => !teksLalu.includes(w.slice(0, 5)));
+  const tanpaIrisan = isi.length > 0 && isi.every(w => !teksLalu.includes(w.slice(0, 5)));
+  const topikBaru = !refers && !acceptedOffer && !menjawabAi && !jawabSingkat && !SYMPTOM_RE.test(raw) && tanpaIrisan;
+  const keluhanLepas = keluhanBaru && !refers && !acceptedOffer && !menjawabAi && tanpaIrisan && prior.length > 0
+    && prior.every(p => !SYMPTOM_RE.test(p) && PERTANYAAN_RE.test(p));
   const currentAssemblies = manualAssemblies(raw);
   const priorAssemblies = manualAssemblies(prior.join(' '));
   const changedAssembly = currentAssemblies.length === 1 && priorAssemblies.length > 0 && !priorAssemblies.includes(currentAssemblies[0]);
-  const userContext = drawingOnlyRequest(raw) || (!operation && !newComponent && !changedAssembly && !topikBaru && (refers || short || acceptedOffer)) ? prior : [];
+  const userContext = drawingOnlyRequest(raw) || (!operation && !newComponent && !changedAssembly && !topikBaru && !keluhanLepas && (refers || short || acceptedOffer)) ? prior : [];
   const text = [...userContext, acceptedOffer ? `Permintaan diterima: ${acceptedOffer}` : '', raw].filter(Boolean).join('\nLanjutan teknisi: ');
   const assemblies = currentAssemblies.length ? currentAssemblies : manualAssemblies([acceptedOffer, ...userContext].join(' '));
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);

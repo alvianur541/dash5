@@ -24,6 +24,17 @@ module.exports = async function () {
   const campur = resolveQuestion('travel kiri lambat', H('pressure pompa 1 normal', 'harga seal kit center joint'), 'ZX200-5G');
   t(campur.text.includes('pressure pompa 1 normal') && !/harga/i.test(campur.text), 'konteks teknis sebelumnya tetap ikut, hanya tanya harga yang dilepas');
 
+  const overheat = resolveQuestion('ZX200-5G faces overheat trouble. What should we do?',
+    H('Please let me know the general specification of ZX200-5G.', 'Please also let me know the maintenance interval of filter and lubricant.'), 'ZX200-5G');
+  t(overheat.text === overheat.raw && !/interval|filter/i.test(overheat.text),
+    'kasus nyata 24 Nov: keluhan overheat sesudah tanya interval filter tidak menempel ke pertanyaan lama');
+  const overheatId = resolveQuestion('unit overheat', H('berapa interval ganti oli mesin?'), 'ZX200-5G');
+  t(overheatId.text === 'unit overheat', 'keluhan baru sesudah pertanyaan lain (bahasa Indonesia) berdiri sendiri');
+  const lanjutKeluhan = resolveQuestion('masih overheat', H('unit overheat'), 'ZX200-5G');
+  t(lanjutKeluhan.text.includes('unit overheat'), 'lanjutan keluhan yang sama tetap membawa keluhan awal');
+  const sambungKomponen = resolveQuestion('swing lambat', H('berapa tekanan relief swing?'), 'ZX200-5G');
+  t(sambungKomponen.text.includes('relief swing'), 'keluhan yang menyebut komponen pertanyaan lalu tetap tergabung');
+
   const susulan = resolveQuestion('yang kanan berapa', H('harga filter udara luar'), 'ZX48U-5A');
   t(isPartsQuery(susulan.text), 'lanjutan tanya harga (bukan keluhan) tetap mewarisi niat harga');
 
