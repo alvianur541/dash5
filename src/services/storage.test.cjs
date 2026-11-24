@@ -29,3 +29,50 @@ test('quota recovery evicts successive session bodies, not the same missing body
   assert.equal(values.has('dash-session-owner-oldest'), false);
   assert.equal(values.has('dash-session-owner-newer'), false);
 });
+
+async function loadStorage(values, quotaFull = () => false) {
+  const storage = {};
+  const sync = () => { for (const k of Object.keys(storage)) if (typeof storage[k] !== 'function') delete storage[k]; for (const k of values.keys()) Object.defineProperty(storage, k, { enumerable: true, configurable: true, value: '' }); };
+  Object.assign(storage, {
+    getItem: key => values.get(key) ?? null,
+    removeItem: key => { values.delete(key); sync(); },
+    setItem: (key, value) => { if (quotaFull(key)) throw new DOMException('full', 'QuotaExceededError'); values.set(key, value); sync(); },
+  });
+  sync();
+  const compiled = await build({ entryPoints: [path.join(__dirname, 'storage.ts')], bundle: true, write: false, platform: 'node', format: 'cjs' });
+  const context = { module: { exports: {} }, console, localStorage: storage, DOMException };
+  vm.runInNewContext(compiled.outputFiles[0].text, context);
+  return context.module.exports;
+}
+
+test('sinkron riwayat membuang isi sesi yang sudah dihapus di perangkat lain', async () => {
+  const values = new Map([
+    ['dash-session-list-u1', JSON.stringify([{ id: 'hidup' }, { id: 'dihapus' }])],
+    ['dash-session-u1-hidup', 'x'], ['dash-session-u1-dihapus', 'x'], ['dash-session-u1-yatim-lama', 'x'],
+    ['dash-session-u1-baru', 'x'], ['dash-session-u2-lain', 'x'], ['dash-pocket-u1', '[]'],
+  ]);
+  const s = await loadStorage(values);
+  s.replaceSessionList('u1', [{ id: 'hidup', title: 't', model: 'ZX200-5G', updatedAt: 1 }], ['baru']);
+  assert.deepEqual(JSON.parse(values.get('dash-session-list-u1')).map(x => x.id), ['hidup']);
+  assert.equal(values.has('dash-session-u1-hidup'), true);
+  assert.equal(values.has('dash-session-u1-baru'), true, 'sesi baru yang belum ada di server tidak ikut dibuang');
+  assert.equal(values.has('dash-session-u1-dihapus'), false);
+  assert.equal(values.has('dash-session-u1-yatim-lama'), false, 'isi sesi yatim lama ikut dibersihkan');
+  assert.equal(values.has('dash-session-u2-lain'), true, 'data akun lain tidak disentuh');
+  assert.equal(values.has('dash-pocket-u1'), true);
+});
+
+test('penyimpanan penuh saat sinkron riwayat tidak melempar error', async () => {
+  const values = new Map([['dash-session-list-u1', JSON.stringify([{ id: 'a' }])]]);
+  const s = await loadStorage(values, () => true);
+  assert.doesNotThrow(() => s.replaceSessionList('u1', [], []));
+});
+
+test('hapus semua membersihkan juga isi sesi yatim akun itu', async () => {
+  const values = new Map([
+    ['dash-session-list-u1', JSON.stringify([{ id: 'a' }])], ['dash-session-u1-a', 'x'], ['dash-session-u1-yatim', 'x'], ['dash-session-u2-b', 'x'],
+  ]);
+  const s = await loadStorage(values);
+  s.deleteAllSessionData('u1');
+  assert.deepEqual([...values.keys()], ['dash-session-u2-b']);
+});

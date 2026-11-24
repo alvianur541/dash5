@@ -187,8 +187,24 @@ export function pendingClearAt(uid: string): number {
 export const setPendingClear = (uid: string, at: number) => localStorage.setItem(clearedKey(uid), String(at));
 export const clearPendingClear = (uid: string) => localStorage.removeItem(clearedKey(uid));
 
+function pruneSessionData(uid: string, keep: Set<string>): void {
+  const prefix = `dash-session-${uid}-`;
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix) && !keep.has(key.slice(prefix.length))) localStorage.removeItem(key);
+    }
+  } catch {}
+}
+
+export function replaceSessionList(uid: string, list: SessionMeta[], keepIds: Iterable<string> = []): void {
+  pruneSessionData(uid, new Set([...list.map(s => s.id), ...keepIds]));
+  if (list.length) safeSetItem(listKey(uid), JSON.stringify(list));
+  else {
+    try { localStorage.removeItem(listKey(uid)); } catch {}
+  }
+}
+
 export function deleteAllSessionData(uid: string): void {
-  const list = loadSessionList(uid);
-  list.forEach(s => localStorage.removeItem(dataKey(uid, s.id)));
-  localStorage.removeItem(listKey(uid));
+  pruneSessionData(uid, new Set());
+  try { localStorage.removeItem(listKey(uid)); } catch {}
 }

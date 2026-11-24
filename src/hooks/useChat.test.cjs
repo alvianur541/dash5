@@ -4,7 +4,7 @@ const { build } = require('esbuild');
 const vm = require('node:vm');
 const path = require('node:path');
 
-async function harness() {
+async function harness(over = {}) {
   let slot = 0;
   const slots = [], effects = [], requests = [], saved = [];
   const fixture = {
@@ -15,19 +15,21 @@ async function harness() {
     response: { text: 'fixture' },
     fetchSessionData(id) { return new Promise(resolve => requests.push({ id, resolve })); },
     saveSession(_userId, _sessionId, _model, messages) { saved.push(messages); return []; },
+    ...over,
   };
   const stubs = {
     react: 'export const {useRef,useState,useCallback,useEffect}=globalThis.fixture;',
-    '../services/supabase': 'export const fetchSessionData=globalThis.fixture.fetchSessionData; export const fetchUserSessionList=async()=>null; export const saveOrUpdateChatSession=()=>{}; export const deleteChatSession=()=>{}; export const deleteAllChatSessions=async()=>true;',
+    '../services/supabase': 'export const fetchSessionData=globalThis.fixture.fetchSessionData; export const fetchUserSessionList=async()=>globalThis.fixture.remote ?? null; export const saveOrUpdateChatSession=()=>{}; export const deleteChatSession=()=>{}; export const deleteAllChatSessions=async()=>true;',
     '../services/ai': 'export const warmupProxy=()=>{}; export const generateResponse=async()=>globalThis.fixture.response; export const generateResponseStream=async()=>globalThis.fixture.response;',
-    '../services/storage': 'export const loadSessionData=()=>null; export const loadSessionList=()=>[]; export const loadSessionTombstones=()=>({}); export const pendingClearAt=()=>0; export const saveSession=globalThis.fixture.saveSession; export const deleteSessionData=()=>{}; export const deleteAllSessionData=()=>{}; export const listKey=()=>"fixture"; export const addSessionTombstones=()=>{}; export const setPendingClear=()=>{}; export const clearPendingClear=()=>{};',
+    '../services/storage': 'export const loadSessionData=()=>null; export const loadSessionList=()=>globalThis.fixture.localList ?? []; export const replaceSessionList=(...a)=>globalThis.fixture.replaceSessionList?.(...a); export const loadSessionTombstones=()=>({}); export const pendingClearAt=()=>0; export const saveSession=globalThis.fixture.saveSession; export const deleteSessionData=()=>{}; export const deleteAllSessionData=()=>{}; export const listKey=()=>"fixture"; export const addSessionTombstones=()=>{}; export const setPendingClear=()=>{}; export const clearPendingClear=()=>{};',
     '../lib/onForeground': 'export const onForeground=()=>()=>{};',
   };
   const compiled = await build({ entryPoints: [path.join(__dirname, 'useChat.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', plugins: [{ name: 'fixtures', setup(b) {
     b.onResolve({ filter: /.*/ }, args => args.path in stubs ? { path: args.path, namespace: 'fixture' } : undefined);
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: stubs[args.path] }));
   } }] });
-  const ctx = { module: { exports: {} }, fixture, console, AbortController, setTimeout, clearTimeout, crypto: require('node:crypto'), performance, document: { hidden: true }, navigator: { onLine: true }, localStorage: { setItem() {} } };
+  globalThis.fixture = fixture;
+  const ctx = { module: { exports: {} }, fixture, DOMException, console, AbortController, setTimeout, clearTimeout, crypto: require('node:crypto'), performance, document: { hidden: true }, navigator: { onLine: true }, localStorage: fixture.localStorage ?? { setItem() {} } };
   vm.runInNewContext(compiled.outputFiles[0].text, ctx);
   const user = { uid: 'fixture-user' };
   const render = () => { slot = 0; const hook = ctx.module.exports.useChat(user, true); while (effects.length) effects.shift()(); return hook; };
@@ -86,4 +88,17 @@ test('session deleted on another device closes instead of showing a stale local 
   assert.equal(hook.currentSessionId, null);
   assert.equal(hook.messages.length, 0);
   assert.match(hook.error, /dihapus di perangkat lain/);
+});
+
+test('daftar riwayat di layar tetap mengikuti server walau penyimpanan lokal penuh', async () => {
+  const quota = () => { throw new DOMException('full', 'QuotaExceededError'); };
+  const h = await harness({
+    localList: [{ id: 'lama', title: 'dihapus di HP lain', model: 'ZX200-5G', updatedAt: 1 }],
+    remote: [{ id: 'baru', title: 'masih ada', model: 'ZX200-5G', updatedAt: 2 }],
+    replaceSessionList: quota,
+    localStorage: { setItem: quota, getItem: () => null, removeItem() {} },
+  });
+  assert.equal(h.render().sessionList.length, 1, 'awal: daftar lokal lama tampil dulu');
+  for (let i = 0; i < 50 && h.render().sessionList[0]?.id === 'lama'; i++) await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual([...h.render().sessionList.map(s => s.id)], ['baru'], 'sesudah sinkron: sesi yang dihapus di perangkat lain hilang dari layar');
 });

@@ -59,7 +59,7 @@ export default function App() {
     mountedRef, messagesRef, lastSentRef,
     stopStreaming, startNewSession, handleSelectSession,
     confirmDelete, confirmDeleteAll, handleSendMessage, retryLast,
-    liveUpsert, livePersist,
+    liveUpsert, livePersist, refreshSessions,
   } = useChat(user, isOnline);
 
   const onLiveEnd = useCallback((err?: string) => { livePersist(); if (err) setError(err); }, [livePersist, setError]);
@@ -86,6 +86,7 @@ export default function App() {
   }
 
   const { isCollapsed: isSidebarCollapsed, setIsCollapsed: setIsSidebarCollapsed, onTouchStart, onTouchEnd } = useSwipeSidebar();
+  useEffect(() => { if (!isSidebarCollapsed) refreshSessions(); }, [isSidebarCollapsed, refreshSessions]);
   const { isRefreshing, refresh: handleRefresh } = useAppRefresh();
 
   const mainRef = useRef<HTMLElement | null>(null);

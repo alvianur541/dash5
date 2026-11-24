@@ -44,13 +44,25 @@ export async function saveOrUpdateChatSession(
 export async function fetchUserSessionList(userId: string): Promise<import('../types').SessionMeta[] | null> {
   if (!supabase) return null;
 
-  const { data, error } = await supabase
-    .from('chat_sessions')
-    .select('id, title, model, updated_at, user_id')
-    .eq('user_id', userId)
-    .is('deleted_at', null)
-    .order('updated_at', { ascending: false })
-    .limit(100);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  let result;
+  try {
+    result = await supabase
+      .from('chat_sessions')
+      .select('id, title, model, updated_at, user_id')
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .order('updated_at', { ascending: false })
+      .limit(100)
+      .abortSignal(ctrl.signal);
+  } catch (err) {
+    console.error('Failed to fetch session list:', err instanceof Error ? err.message : String(err));
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+  const { data, error } = result;
 
   if (error) {
     console.error('Failed to fetch session list:', error.message);
