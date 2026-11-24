@@ -9,7 +9,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ModelSheet } from './components/ModelSheet';
 import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
-import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown, Camera } from 'lucide-react';
+import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown, Camera, MessageCircleMore } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
 import { getGreeting } from './lib/greeting';
 import { UnitIcon } from './components/UnitIcons';
@@ -230,12 +230,15 @@ export default function App() {
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
               <UnitIcon key={selectedModel} model={selectedModel} width={224} />
-              <h1 id="welcome-title">{getGreeting({ name: userName || 'Operator' })}</h1>
+              <h1 id="welcome-title">
+                <span>{getGreeting({ name: userName || 'Operator' })}</span>
+                <span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span>
+              </h1>
               <p className="welcome-subtitle">
                 Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>,{' '}
                 <span className="welcome-photo-action">atau kirim{' '}
                   <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
-                    <Camera size={16} strokeWidth={1.8} aria-hidden="true" /> Foto monitor
+                    <Camera size={13} strokeWidth={2.2} aria-hidden="true" /> Foto monitor
                   </button>
                 </span>
               </p>

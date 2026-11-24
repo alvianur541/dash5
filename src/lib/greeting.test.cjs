@@ -50,3 +50,17 @@ test('tepi atas HP seperti sebelum 23 Nov: topbar fixed + spacer, #root tidak fi
   assert.match(vp, /window\.scrollTo\(0, 0\)/);
   assert.doesNotMatch(vp, /--app-top/);
 });
+
+test('sambutan mengikuti contoh: judul rata + lencana chat, kata kunci & tombol foto aksen', () => {
+  const app = read('../App.tsx');
+  const css = read('../index.css');
+  assert.match(app, /className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore/);
+  assert.doesNotMatch(css, /--welcome-face|--photo-face|--photo-ink/);
+  const blok = css.slice(css.indexOf('.welcome-header {'), css.indexOf('@keyframes welcome-arrive'));
+  assert.doesNotMatch(blok, /background-clip: text/);
+  assert.match(blok, /\.welcome-header h1 \{[^}]*display: inline-flex[^}]*\}/);
+  assert.match(blok, /\.welcome-chat-icon \{[^}]*background: color-mix\(in srgb, var\(--accent-main\) 14%, transparent\)[^}]*color: var\(--accent-main\)/);
+  assert.match(blok, /\.welcome-subtitle em \{[^}]*color: var\(--accent-main\)/);
+  assert.match(blok, /\.welcome-chip \{[^}]*color: var\(--accent-main\)[^}]*background: color-mix\(in srgb, var\(--accent-main\) 8%, transparent\)[^}]*border: 1px solid color-mix\(in srgb, var\(--accent-main\) 30%, transparent\)/);
+  assert.match(blok, /\.welcome-chip::after \{[^}]*inset: -8px -4px/);
+});
