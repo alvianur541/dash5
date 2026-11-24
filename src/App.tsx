@@ -232,10 +232,12 @@ export default function App() {
               <UnitIcon key={selectedModel} model={selectedModel} width={224} />
               <h1 id="welcome-title">{getGreeting({ name: userName || 'Operator' })}</h1>
               <p className="welcome-subtitle">
-                Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>, atau kirim{' '}
-                <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
-                  <Camera size={13} strokeWidth={2.2} aria-hidden="true" /> Foto monitor
-                </button>
+                Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>,{' '}
+                <span className="welcome-photo-action">atau kirim{' '}
+                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
+                    <Camera size={16} strokeWidth={1.8} aria-hidden="true" /> Foto monitor
+                  </button>
+                </span>
               </p>
             </header>
           </section>

@@ -19,7 +19,8 @@ test('sapaan kembali ke narasi 20 Nov', () => {
 test('subjudul 20 Nov: fault code, part number, spesifikasi teknis + tombol Foto monitor yang membuka pemilih foto', () => {
   const app = read('../App.tsx');
   assert.match(app, /className="welcome-subtitle"/);
-  assert.match(app, /Tanya <em>fault code<\/em>, <em>part number<\/em>, <em>spesifikasi teknis<\/em>, atau kirim/);
+  assert.match(app, /Tanya <em>fault code<\/em>, <em>part number<\/em>, <em>spesifikasi teknis<\/em>,/);
+  assert.match(app, /className="welcome-photo-action">atau kirim/);
   assert.match(app, /new Event\('dash:pick-photo'\)/);
   assert.doesNotMatch(app, /welcome-hint|WELCOME_HINT/);
   assert.match(read('../components/MessageInput.tsx'), /addEventListener\('dash:pick-photo'/);
