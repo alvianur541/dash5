@@ -1,11 +1,30 @@
 import { createClient } from '@supabase/supabase-js';
 import { Message, UnitModel } from '../types';
 
-const supabaseUrl     = import.meta.env.VITE_SUPABASE_URL;
+const supabaseUrl     = resolveSupabaseUrl(import.meta.env.VITE_SUPABASE_URL);
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+export function resolveSupabaseUrl(raw: string | undefined, origin = typeof window !== 'undefined' ? window.location.origin : ''): string | undefined {
+  if (!raw || !raw.startsWith('/') || !origin) return raw;
+  return new URL(raw, origin).toString().replace(/\/$/, '');
+}
+
+export function adoptAuthToken(storageKey: string, store: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined): void {
+  try {
+    if (!store || store.getItem(storageKey) !== null) return;
+    const other = Object.keys(store).find(k => k !== storageKey && /^sb-.+-auth-token$/.test(k));
+    if (!other) return;
+    const value = store.getItem(other);
+    if (value !== null) store.setItem(storageKey, value);
+    store.removeItem(other);
+  } catch {}
+}
+
+const storageKey = supabaseUrl ? `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token` : undefined;
+if (storageKey) adoptAuthToken(storageKey);
+
 export const supabase = (supabaseUrl && supabaseAnonKey)
-  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: false } })
+  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: false, storageKey } })
   : null;
 
 export async function getAuthToken(): Promise<string | null> {
