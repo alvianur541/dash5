@@ -132,7 +132,7 @@ export function Sidebar({
 
           <div className="sidebar-header flex items-center justify-between pl-[18px] pr-3 pb-3 shrink-0">
             <img
-              src={theme === 'dark' ? '/hexindo-wordmark-3d-dark-v1.webp' : '/hexindo-wordmark-3d-light-v2.webp'}
+              src="/hexindo-wordmark-3d-light-v2.webp"
               alt="Hexindo"
               width={458}
               height={88}
