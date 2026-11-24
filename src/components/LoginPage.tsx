@@ -92,7 +92,14 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
         <div className="relative flex flex-col items-center gap-3">
           <m.span variants={glowIn} className="login-glow" aria-hidden="true" />
           <m.div variants={logoIn} className="relative flex items-center justify-center">
-            <span className="login-logo"><img src="/haplogo.png" alt="Hexindo Technical Assistant" className="logo-light h-[56px] w-auto" decoding="sync" fetchPriority="high" /><img src="/hexindo-logo-dark-v5.png" alt="Hexindo Technical Assistant" className="logo-dark h-[68.6px] w-auto" decoding="sync" fetchPriority="high" /></span>
+            <img
+              src={isDark ? '/hexindo-logo-3d-dark-v1.webp' : '/hexindo-logo-3d-light-v1.webp'}
+              alt="Hexindo"
+              width={768}
+              height={156}
+              className="login-logo"
+              fetchPriority="high"
+            />
           </m.div>
           <m.h1 variants={rise} className="relative text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
             Hexindo Technical Assistant

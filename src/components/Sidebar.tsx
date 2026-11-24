@@ -131,8 +131,13 @@ export function Sidebar({
         <div style={{ width: SIDEBAR_W }} className="flex flex-col h-full">
 
           <div className="sidebar-header flex items-center justify-between pl-[18px] pr-3 pb-3 shrink-0">
-            <img src="/hexindo-wordmark-v2.png" alt="Hexindo" className="sidebar-wordmark sidebar-wordmark-light" />
-            <img src="/hexindo-wordmark-dark-v2.png" alt="Hexindo" className="sidebar-wordmark sidebar-wordmark-dark" />
+            <img
+              src={theme === 'dark' ? '/hexindo-wordmark-3d-dark-v1.webp' : '/hexindo-wordmark-3d-light-v1.webp'}
+              alt="Hexindo"
+              width={458}
+              height={88}
+              className="sidebar-wordmark"
+            />
             <div className="flex items-center gap-1">
               {!isMobile && onThemeToggle && (
                 <button

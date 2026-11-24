@@ -1062,15 +1062,12 @@ table.sticky-pn thead th { background: var(--bg-card-hover); }
   height: 18px;
   width: auto;
 }
-.sidebar-wordmark-dark { display: none; }
-.dark-theme .sidebar-wordmark-light { display: none; }
-.dark-theme .sidebar-wordmark-dark { display: block; }
-
-.login-logo { display: inline-flex; padding: 10px 16px; }
-.login-logo img { max-width: none; flex-shrink: 0; }
-.login-logo .logo-dark { display: none; }
-.dark-theme .login-logo .logo-light { display: none; }
-.dark-theme .login-logo .logo-dark { display: block; margin: -6.3px; max-width: none; }
+.login-logo {
+  display: block;
+  width: min(256px, 75vw);
+  height: auto;
+  margin-block: 12px;
+}
 
 #root { height: var(--app-h, 100%); }
 
