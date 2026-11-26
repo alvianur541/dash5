@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 
 const FRAME_DEGREES = [
   0, 24, 30, 35, 40, 46, 54, 62, 90, 98, 105, 114, 122, 130, 138, 145, 152, 166,
-  180, 188, 195, 212, 219, 226, 233, 240, 256, 263, 270, 278, 285, 292, 300, 318, 326, 333, 346,
+  180, 188, 195, 212, 219, 226, 233, 240, 256, 263, 270, 278, 285, 292, 300, 318, 326, 333, 346, 353,
 ] as const;
 const FRAME_URLS = FRAME_DEGREES.map(d => `/unit-models/zx200-360/${String(d).padStart(3, '0')}.webp`);
 const FRAME_COUNT = FRAME_DEGREES.length;
@@ -390,8 +390,8 @@ export function UnitTurntable() {
               src={FRAME_URLS[HERO_INDEX]}
               alt=""
               draggable={false}
-              width={900}
-              height={520}
+              width={920}
+              height={510}
             />
           )}
           <canvas ref={canvasRef} className="unit-turntable-canvas" aria-hidden="true" />

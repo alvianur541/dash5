@@ -698,18 +698,18 @@ img {
 }
 .unit-turntable-stage {
   position: relative;
-  width: min(96cqw, 86cqh, 600px);
-  aspect-ratio: 900 / 520;
+  width: min(96cqw, 86cqh, 620px);
+  aspect-ratio: 920 / 510;
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  outline: none;
 }
 .unit-turntable-stage:active { cursor: grabbing; }
+.unit-turntable-stage:focus,
 .unit-turntable-stage:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent-main) 55%, transparent);
-  outline-offset: 4px;
-  border-radius: 14px;
+  outline: none;
 }
 .unit-turntable-tilt {
   position: absolute;
