@@ -613,21 +613,17 @@ img {
 }
 .welcome-header .unit-icon { width: min(70cqw, 58cqh, 360px); height: auto; }
 .welcome-header h1 {
-  margin-top: 18px; max-width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  font: 700 clamp(22px, 4.2cqi, 36px)/1.15 var(--font-heading); color: var(--text-primary);
+  margin-top: 18px; max-width: 100%; display: block;
+  font: 700 clamp(22px, 4.2cqi, 36px)/1.25 var(--font-heading); color: var(--text-primary);
   letter-spacing: -.02em; word-spacing: normal; text-wrap: balance; overflow-wrap: anywhere;
 }
-.welcome-header h1 > span:first-child { min-width: 0; }
+.welcome-title-tail { white-space: nowrap; }
 .welcome-chat-icon {
-  flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: 34px; height: 34px; border-radius: 11px;
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 1.3em; height: 1.3em; margin-left: .35em; margin-top: -.2em; border-radius: .38em;
   background: color-mix(in srgb, var(--accent-main) 14%, transparent); color: var(--accent-main);
 }
-@media (min-width: 768px) {
-  .welcome-header h1 { gap: 16px; }
-  .welcome-chat-icon { width: 50px; height: 50px; border-radius: 15px; }
-  .welcome-chat-icon svg { width: 24px; height: 24px; }
-}
+.welcome-chat-icon svg { width: .66em; height: .66em; }
 .composer-surface {
   --composer-accent: var(--accent-main);
   background: var(--bg-card); border: 1px solid color-mix(in srgb, var(--composer-accent) 18%, transparent); border-radius: 26px;

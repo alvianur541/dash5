@@ -11,7 +11,7 @@ import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
 import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown, Camera, MessageCircleMore } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
-import { getGreeting } from './lib/greeting';
+import { getGreeting, splitLastWord } from './lib/greeting';
 import { UnitIcon } from './components/UnitIcons';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
@@ -129,6 +129,7 @@ export default function App() {
 
   function renderApp(userUid: string, userName: string) {
   const welcome = !messages.length && !isTyping && !loadingSession;
+  const [greetingHead, greetingTail] = splitLastWord(getGreeting({ name: userName || 'Operator' }));
   return (
     <>
     <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
@@ -232,8 +233,8 @@ export default function App() {
             <header className="welcome-header">
               <UnitIcon key={selectedModel} model={selectedModel} width={224} />
               <h1 id="welcome-title">
-                <span>{getGreeting({ name: userName || 'Operator' })}</span>
-                <span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span>
+                {greetingHead}
+                <span className="welcome-title-tail">{greetingTail}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span></span>
               </h1>
               <p className="welcome-subtitle">
                 Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>,{' '}

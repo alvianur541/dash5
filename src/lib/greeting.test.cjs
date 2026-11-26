@@ -16,6 +16,12 @@ test('sapaan kembali ke narasi 20 Nov', () => {
   assert.equal(load().getGreeting({ name: 'Hasanuddin' }), 'Halo Hasanuddin, mau cek apa?');
 });
 
+test('kata terakhir sapaan dipisah supaya lencana chat menempel di "apa?" (tidak melayang di kanan saat judul turun baris)', () => {
+  const { splitLastWord } = load();
+  assert.deepEqual([...splitLastWord('Halo Hasanuddin, mau cek apa?')], ['Halo Hasanuddin, mau cek ', 'apa?']);
+  assert.deepEqual([...splitLastWord('Halo')], ['', 'Halo']);
+});
+
 test('subjudul 20 Nov: fault code, part number, spesifikasi teknis + tombol Foto monitor yang membuka pemilih foto', () => {
   const app = read('../App.tsx');
   assert.match(app, /className="welcome-subtitle"/);
@@ -54,11 +60,13 @@ test('tepi atas HP seperti sebelum 23 Nov: topbar fixed + spacer, #root tidak fi
 test('sambutan mengikuti contoh: judul rata + lencana chat, kata kunci & tombol foto aksen', () => {
   const app = read('../App.tsx');
   const css = read('../index.css');
-  assert.match(app, /className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore/);
+  assert.match(app, /className="welcome-title-tail">\{greetingTail\}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore/);
   assert.doesNotMatch(css, /--welcome-face|--photo-face|--photo-ink/);
   const blok = css.slice(css.indexOf('.welcome-header {'), css.indexOf('@keyframes welcome-arrive'));
   assert.doesNotMatch(blok, /background-clip: text/);
-  assert.match(blok, /\.welcome-header h1 \{[^}]*display: inline-flex[^}]*\}/);
+  assert.match(blok, /\.welcome-header h1 \{[^}]*display: block[^}]*\}/);
+  assert.match(blok, /\.welcome-title-tail \{ white-space: nowrap; \}/);
+  assert.match(blok, /\.welcome-chat-icon \{[^}]*vertical-align: middle[^}]*width: 1\.3em; height: 1\.3em/);
   assert.match(blok, /\.welcome-chat-icon \{[^}]*background: color-mix\(in srgb, var\(--accent-main\) 14%, transparent\)[^}]*color: var\(--accent-main\)/);
   assert.match(blok, /\.welcome-subtitle em \{[^}]*color: var\(--accent-main\)/);
   assert.match(blok, /\.welcome-chip \{[^}]*color: var\(--accent-main\)[^}]*background: color-mix\(in srgb, var\(--accent-main\) 8%, transparent\)[^}]*border: 1px solid color-mix\(in srgb, var\(--accent-main\) 30%, transparent\)/);
