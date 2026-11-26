@@ -3,7 +3,7 @@ import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, 
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Tag, Mic } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
 import { AnswerStatus } from './AnswerStatus';
@@ -115,14 +115,15 @@ const PN_SUFFIX_RE = /^\d{5,}[A-Z]{1,4}$/;
 const isValue = (t: string) => t.length <= LONG_CODE && !PN_SUFFIX_RE.test(t) && /\s|[a-zµ°Ω%]/i.test(t) && VALUE_RE.test(t);
 const stripParens = (t: string) => t.replace(/^\(\s*/, '').replace(/\s*\)\.?$/, '');
 
-function Cite({ text }: { text: string }) {
-  return <span className="md-cite"><BookOpen size={11} strokeWidth={2.2} aria-hidden="true" />{stripParens(text)}</span>;
+function Cite({ text, inline = false }: { text: string; inline?: boolean }) {
+  const label = stripParens(text);
+  return <span className="md-cite">{inline ? `(${label})` : label}</span>;
 }
 
 const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle)\b[^()]{0,140}\))/;
 
 function withCites(children: ReactNode): ReactNode {
-  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : part));
+  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} inline /> : part));
   if (typeof children === 'string') return INLINE_CITE_RE.test(children) ? split(children, 'c') : children;
   if (Array.isArray(children)) return children.map((c, i) => (typeof c === 'string' && INLINE_CITE_RE.test(c) ? split(c, `c${i}`) : c));
   return children;
@@ -132,7 +133,7 @@ function CodeSpan({ children }: { children?: ReactNode }) {
   const toast = useToast();
   const text = typeof children === 'string' ? children : Array.isArray(children) ? children.join('') : String(children ?? '');
   const t = text.trim();
-  if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <Cite text={t} />;
+  if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <Cite text={t} inline />;
   if (isValue(t)) return <span className="md-val">{t}</span>;
   const copyable = PN_CODE_RE.test(t) && /\d/.test(text);
   if (!copyable) return <code className={t.length > LONG_CODE ? 'code-long' : undefined}>{children}</code>;
@@ -161,14 +162,15 @@ function StrongText({ children }: { children?: ReactNode }) {
     && text.length <= 30
   );
   if (isPartLike && isValue(text.trim())) return <span className="md-val">{text}</span>;
-  return isPartLike ? <code>{text}</code> : <strong>{children}</strong>;
+  return isPartLike ? <CodeSpan>{text}</CodeSpan> : <strong>{children}</strong>;
 }
 
-type HNode = { type: string; value?: string; children?: HNode[] };
+type HNode = { type: string; tagName?: string; value?: string; children?: HNode[] };
 const nodeText = (n?: HNode): string => (n ? (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(nodeText).join('')) : '');
 const NUM_CELL_RE = /^(rp\s?)?[\d.,±~–-]+\s?(%|[a-zµ°·/³²⁻¹]{1,8})?$/i;
 const SOURCE_RE = /^\([^()]*(manual|catalog|katalog|bulletin|news|brosur|promo|diagram|principle)[^()]*\)\.?$/i;
 const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?\s*$/i;
+const TOTAL_ROW_RE = /^(?:sub-?total|total)\b/i;
 
 const RP_CELL_RE = /^rp\.?\s?[\d.,]+$/i;
 const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|ketik pn untuk cek|not available)\.?$/i;
@@ -195,6 +197,11 @@ export const MD_COMPONENTS: Components = {
     return SOURCE_RE.test(t) ? <p className="md-source"><Cite text={t} /></p> : <p>{withCites(children)}</p>;
   },
   li: ({ node: _node, children, ...rest }) => <li {...rest}>{withCites(children)}</li>,
+  tr: ({ node, children, ...rest }) => {
+    const first = (node as HNode | undefined)?.children?.find(c => c.tagName === 'td');
+    const isTotal = !!first && TOTAL_ROW_RE.test(nodeText(first).trim());
+    return <tr {...rest} className={isTotal ? 'md-row-total' : rest.className}>{children}</tr>;
+  },
   td: ({ node, children, ...rest }) => {
     const t = nodeText(node as HNode).trim();
     if (RP_CELL_RE.test(t)) return <td {...rest} className="md-num md-price" style={{ ...rest.style, textAlign: 'right' }}>{tanpaRp(children)}</td>;

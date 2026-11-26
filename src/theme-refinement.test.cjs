@@ -52,23 +52,26 @@ test('light palette and Hexindo accent remain unchanged', () => {
 test('landing font roles use versioned self-hosted woff2 files', () => {
   assert.match(css, /--font-sans:\s*"Plus Jakarta Sans"/);
   assert.match(css, /--font-heading:\s*var\(--font-sans\)/);
-  assert.doesNotMatch(css, /DM Sans|Space Grotesk/);
+  assert.match(css, /--font-mono:\s*"Geist Mono"/);
+  assert.doesNotMatch(css, /DM Sans|Space Grotesk|Source Serif 4/);
   assert.doesNotMatch(css, /fonts\.googleapis|fonts\.gstatic|font-family: 'Inter'/);
-  for (const font of ['plus-jakarta-sans', 'source-serif-4', 'source-serif-4-italic']) {
+  for (const font of ['plus-jakarta-sans', 'geist-mono']) {
     const file = `/fonts/${font}-v1.woff2`;
     assert.ok(css.includes(file));
     assert.equal(readFileSync(path.join(__dirname, '../public', file)).subarray(0, 4).toString(), 'wOF2');
   }
   assert.match(read('../index.html'), /preload[^>]+plus-jakarta-sans-v1\.woff2/);
+  assert.match(read('../index.html'), /preload[^>]+geist-mono-v1\.woff2/);
   assert.match(read('lib/tableImage.ts'), /const SANS = '"Plus Jakarta Sans"/);
+  assert.match(read('lib/tableImage.ts'), /const MONO = '"Geist Mono"/);
 });
 
-test('15px conversation has a distinct heading hierarchy and dense PN tables', () => {
-  assert.match(css, /\.markdown-body \{\s*font-family: var\(--font-serif\);\s*font-size: 14px/);
-  assert.match(css, /\.markdown-body h2 \{ font-size: 16px; \}/);
+test('14px uniform sans conversation has a distinct heading hierarchy and dense mono PN tables', () => {
+  assert.match(css, /\.markdown-body \{\s*font-family: var\(--font-sans\);\s*font-size: 14px/);
+  assert.match(css, /\.markdown-body h2 \{ font-size: 16\.5px; \}/);
   assert.match(css, /\.markdown-body code \{\s*font-family: var\(--font-mono\)/);
-  assert.match(css, /\.markdown-body table \{ width: max-content; min-width: 100%; \}/);
-  assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: 14px; \}/);
+  assert.match(css, /\.markdown-body table \{[^}]*width: max-content;\s*min-width: 100%/);
+  assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: 12\.5px; \}/);
 });
 
 test('theme switch fades every color together, quickly, and stays instant for reduced motion', () => {

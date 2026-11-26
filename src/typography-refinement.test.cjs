@@ -10,24 +10,36 @@ const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s
 test('conversation prose and user messages are 14px to sit level with the sidebar', () => {
   for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
     assert.equal(property(selector, 'font-size'), '14px');
-    assert.equal(property(selector, 'line-height'), '1.65');
   }
+  assert.equal(property('.markdown-body', 'line-height'), '1.7');
+  assert.equal(property('.user-bubble', 'line-height'), '1.65');
+  assert.equal(property('.pocket-question', 'line-height'), '1.65');
   assert.doesNotMatch(css, /@media[^{}]*\{\s*\.markdown-body\s*\{/);
   assert.equal(property('body', 'font-size'), '14px');
 });
 
-test('AI answers read in a local serif; tables and source tags stay sans', () => {
-  assert.equal(property('.markdown-body', 'font-family'), 'var(--font-serif)');
-  assert.match(css, /font-family: 'Source Serif 4'[^}]*url\('\/fonts\/source-serif-4-v1\.woff2'\)/);
-  assert.ok(readFileSync(path.join(__dirname, '../public/fonts/source-serif-4-v1.woff2')).subarray(0, 4).equals(Buffer.from('wOF2')));
+test('AI answers share Plus Jakarta Sans with input while codes and numbers use self-hosted Geist Mono', () => {
+  assert.equal(property('.markdown-body', 'font-family'), 'var(--font-sans)');
   assert.equal(property('.markdown-body table', 'font-family'), 'var(--font-sans)');
+  assert.match(css, /font-family: 'Geist Mono'[^}]*url\('\/fonts\/geist-mono-v1\.woff2'\)/);
+  assert.ok(readFileSync(path.join(__dirname, '../public/fonts/geist-mono-v1.woff2')).subarray(0, 4).equals(Buffer.from('wOF2')));
+  assert.doesNotMatch(css, /Source Serif 4|--font-serif/);
 });
 
 test('heading size, weight and spacing establish a relative hierarchy', () => {
   const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
-  assert.deepEqual(sizes, [17, 16, 15]);
+  assert.deepEqual(sizes, [18, 16.5, 15]);
   assert.ok(sizes.every(size => size > 14));
   assert.match(css, /font-weight: 650;[\s\S]*margin-top: 1\.55em;\s*margin-bottom: 0\.4em/);
+});
+
+test('clean answer styling avoids orange highlight pills and dashed code underlines', () => {
+  assert.equal(property('.markdown-body .md-val', 'background'), undefined);
+  assert.equal(property('.markdown-body .md-cite', 'background'), undefined);
+  assert.equal(property('.code-copy', 'border-bottom'), undefined);
+  assert.match(rule('.markdown-body blockquote'), /border-left: 2px solid var\(--accent-main\)/);
+  assert.match(rule('.markdown-body tbody tr.md-row-total td'), /border-top: 1px solid var\(--border-strong\)/);
+  assert.notEqual(property('.markdown-body hr', 'display'), 'none');
 });
 
 test('composer is 15px on phones (zoom locked by maximum-scale=1), 14px on desktop, 24px leading', () => {
@@ -60,9 +72,9 @@ test('table rows remain dense, nowrap and deliberately horizontally scrollable',
   assert.equal(property('.markdown-table-wrap', 'overflow-x'), 'auto');
   assert.match(css, /\.markdown-body tbody td, \.markdown-body td\.md-text \{ white-space: nowrap; \}/);
   assert.match(css, /\.markdown-body td\.md-long \{ white-space: normal; min-width: 16em; max-width: 22em; \}/);
-  assert.equal(property('.markdown-body table code.code-copy', 'font-size'), '14px');
+  assert.equal(property('.markdown-body table code.code-copy', 'font-size'), '12.5px');
   assert.equal(property('.markdown-body code', 'font-family'), 'var(--font-mono)');
-  assert.equal(property('.markdown-body code', 'font-size'), '14px');
+  assert.equal(property('.markdown-body code', 'font-size'), '12.5px');
   assert.equal(property('.markdown-body table code', 'font-family'), 'var(--font-mono)');
   assert.equal(property('.markdown-body td.md-num', 'font-family'), 'var(--font-mono)');
   assert.equal(property('.markdown-body td.md-price', 'font-family'), 'var(--font-mono)');
