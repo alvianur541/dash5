@@ -1,4 +1,0 @@
-zx200-5g.glb is derived from zx200_hd.glb (20 t class hydraulic excavator, ZX200 dimensions)
-by the Construction Site Simulation contributors (DigitalTwin Technology GmbH) and
-Public Works Research Institute, Japan (PWRI), OPERA project (https://github.com/pwri-opera/zx200_ros2).
-Licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
