@@ -13,7 +13,6 @@ import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, Rotate
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
 import { getGreeting, splitLastWord } from './lib/greeting';
 import { UnitIcon } from './components/UnitIcons';
-import { UnitTurntable } from './components/UnitTurntable';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
@@ -232,9 +231,7 @@ export default function App() {
         {welcome && (
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
-              {selectedModel === 'ZX200-5G'
-                ? <UnitTurntable key="ZX200-5G" />
-                : <UnitIcon key={selectedModel} model={selectedModel} width={224} />}
+              <UnitIcon key={selectedModel} model={selectedModel} width={224} />
               <h1 id="welcome-title" style={{ '--len': greetingHead.length + greetingTail.length } as CSSProperties}>
                 {greetingHead}
                 <span className="welcome-title-tail">{greetingTail}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span></span>
