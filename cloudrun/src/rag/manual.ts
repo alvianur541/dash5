@@ -155,7 +155,7 @@ const WEIGHT_STOP = new Set([
   'utk', 'yang', 'yg', 'itu', 'ini', 'ada', 'apa', 'the', 'of', 'saja', 'aja', 'kira', 'sekitar', 'cek', 'tolong', 'di',
   'pada', 'buat', 'assy', 'assembly', 'komponen', 'kah', 'sih', 'dong', 'ya', 'is', 'what', 'how', 'much', 'heavy',
 ]);
-const WEIGHT_ID_EN: Record<string, string> = { pompa: 'pump', silinder: 'cylinder', kabin: 'cab', mesin: 'engine', rangka: 'frame' };
+const WEIGHT_ID_EN: Record<string, string> = { pompa: 'pump', silinder: 'cylinder', kabin: 'cab', mesin: 'engine', rangka: 'frame', tangki: 'tank', transmisi: 'transmission' };
 
 export function weightComponent(text: string): string | null {
   const m = WEIGHT_Q_RE.exec(text);
@@ -177,7 +177,8 @@ export function weightComponent(text: string): string | null {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const SPEC_ATTRS: Array<{ re: RegExp; line: string; word: string }> = [
+const SPEC_UNIT = '(?:MPa|kPa|bar|psi|kgf/cm|L/min|N·m|Nm|kgf·m|mm|cm3|cm³|mL|L|kg|rpm|min-1|min⁻¹|km/h|V|Ω|ohm|mA|Ah|A|°C|kW)';
+const SPEC_ATTRS = [
   { re: /\brelief\b/i, line: 'relief[^\\n]{0,40}?pressure|relief valve set', word: 'relief' },
   { re: /\bcharg(?:e|ing)\b/i, line: 'charg(?:e|ing)[^\\n]{0,30}?pressure|low[- ]pressure relief', word: 'pressure' },
   { re: /\b(?:pressure|tekanan)\b/i, line: 'pressure', word: 'pressure' },
@@ -191,19 +192,19 @@ const SPEC_ATTRS: Array<{ re: RegExp; line: string; word: string }> = [
   { re: /\b(?:temperature|suhu|temperatur)\b/i, line: 'temperature', word: 'temperature' },
   { re: /\b(?:clearance|celah)\b/i, line: 'clearance', word: 'clearance' },
   { re: /\bdisplacement\b/i, line: 'displacement', word: 'displacement' },
-];
-const SPEC_UNIT = '(?:MPa|kPa|bar|psi|kgf/cm|L/min|N·m|Nm|kgf·m|mm|cm3|cm³|mL|L|kg|rpm|min-1|min⁻¹|km/h|V|Ω|ohm|mA|Ah|A|°C|kW)';
-const SPEC_ID_EN: Record<string, string> = { aki: 'battery', baterai: 'battery', accu: 'battery' };
+].map(a => ({ ...a, valueRe: new RegExp(`(?:${a.line})[^\\n]{0,80}?\\d[\\d.,±~\\-–]*\\s*${SPEC_UNIT}(?![a-z])`, 'gi') }));
+const SPEC_ID_EN: Record<string, string> = { aki: 'battery', baterai: 'battery', accu: 'battery', pompa: 'pump', silinder: 'cylinder', tangki: 'tank', mesin: 'engine', klep: 'valve', katup: 'valve', selang: 'hose', oli: 'oil', solar: 'fuel' };
 const SPEC_NOT_COMPONENT = new Set([
   'pressure', 'relief', 'charge', 'charging', 'flow', 'rate', 'capacity', 'torque', 'speed', 'rpm', 'voltage', 'resistance',
-  'current', 'temperature', 'clearance', 'displacement', 'value', 'values', 'standard', 'specification', 'spec', 'set',
+  'current', 'temperature', 'clearance', 'displacement', 'value', 'values', 'standard', 'specification', 'specifications', 'spec', 'set',
   'setting', 'check', 'measure', 'measurement', 'normal', 'maximum', 'minimum', 'max', 'min', 'nominal', 'rated', 'mpa',
   'kpa', 'bar', 'psi', 'what', 'how', 'much', 'the', 'and', 'for', 'of', 'unit', 'machine', 'test', 'delivery', 'valve',
   'ampere', 'amper', 'amp', 'amps', 'rating', 'berapa', 'brp', 'yang', 'cek', 'kalau', 'kalo', 'jika', 'ini', 'itu',
   'pakai', 'pake', 'memakai', 'gunakan', 'using', 'use', 'untuk', 'buat', 'tolong', 'please', 'saja', 'aja', 'jadi',
   'tekanan', 'debit', 'aliran', 'kapasitas', 'torsi', 'putaran', 'kecepatan', 'tegangan', 'resistansi', 'hambatan',
   'tahanan', 'arus', 'suhu', 'temperatur', 'celah', 'nilai', 'standar', 'standart', 'exact', 'berikan', 'satu', 'sumber',
-  'manual', 'dari', 'dan', 'pada', 'beserta', 'sesuai', 'data',
+  'manual', 'dari', 'dan', 'pada', 'beserta', 'sesuai', 'data', 'general', 'overall', 'basic', 'dimensions', 'dimension',
+  'operating', 'umum', 'lengkap', 'detail', 'spesifikasi', 'spek',
 ]);
 
 export async function findSpecLines(model: string, query: string, have: string): Promise<string | null> {
@@ -213,12 +214,11 @@ export async function findSpecLines(model: string, query: string, have: string):
     .map(w => w.replace(/(?<=..)(?:nya|ny)$/, '')).map(w => SPEC_ID_EN[w] ?? w)
     .filter(w => w.length >= 3 && !/^\d/.test(w) && !/^(?:zx|zw|kcm)\d/.test(w) && !SPEC_NOT_COMPONENT.has(w)).slice(0, 3);
   if (!comp.length) return null;
-  const valueRe = new RegExp(`(?:${attr.line})[^\\n]{0,80}?\\d[\\d.,±~\\-–]*\\s*${SPEC_UNIT}(?![a-z])`, 'gi');
   try {
     let q = sb().from('documents').select('id, content, metadata').contains('metadata', { Model: model });
     for (const w of comp) q = q.ilike('content', `%${escapeLike(w)}%`);
-    const { data } = await q.filter('content', 'imatch', `(${attr.line})[^\\n]{0,80}?\\d[\\d.,±~–-]*\\s*${SPEC_UNIT}`).limit(60);
-    const near = (c: string, span = 800) => [...c.matchAll(valueRe)].some(m => {
+    const { data } = await q.filter('content', 'imatch', `(${attr.line})[^\\n]{0,80}?\\d[\\d.,±~–-]*\\s*${SPEC_UNIT}`).limit(40);
+    const near = (c: string, span = 800) => [...c.matchAll(attr.valueRe)].some(m => {
       const before = c.slice(Math.max(0, (m.index ?? 0) - span), m.index).toLowerCase();
       return comp.some(w => before.includes(w) || m[0].toLowerCase().includes(w));
     });

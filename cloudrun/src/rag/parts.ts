@@ -286,7 +286,9 @@ export async function searchPartsCatalog(
       rerankTopScore = reranked[0].score;
       rerankSource = source;
       rerankDipakai  = true;
-      const diverse = await stage('selection', async () => mmrSelect(reranked, Math.min(reranked.length, 10), 0.7), { document_count: reranked.length });
+      const minKeep = rerankTopScore >= 0.30 ? Math.min(0.05, rerankTopScore * 0.12) : 0;
+      const kept = minKeep > 0 ? reranked.filter((r, i) => i < 4 || r.score >= minKeep) : reranked;
+      const diverse = await stage('selection', async () => mmrSelect(kept, Math.min(kept.length, Math.min(maxTop, 8)), 0.7), { document_count: kept.length });
       const byContent = new Map(nonCpm.map(d => [d.content, d]));
       orderedNonCpm = diverse
         .map(r => byContent.get(r.content))

@@ -83,9 +83,10 @@ export async function gatherCandidates(
 
   const rankedPromise: Promise<string[]> = (async () => {
     if (faultCode) return [];
+    const SHORT_TECH = new Set(['ac', 'ec', 'pq', 'oh', 'sn']);
     const words = primaryQuery.toLowerCase().split(/\s+/)
       .map(w => w.replace(/[^\w°·/-]/g, ''))
-      .filter(w => w.length >= 3 && !STOP_WORDS.has(w));
+      .filter(w => (w.length >= 3 || SHORT_TECH.has(w)) && !STOP_WORDS.has(w));
     if (words.length === 0) return [];
     const stems = words.map(batangKata);
     const bigrams = stems.slice(0, -1).map((w, i) => `${w} ${stems[i + 1]}`);

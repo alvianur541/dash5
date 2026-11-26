@@ -3,7 +3,7 @@ import { UNIT_MODELS } from './types';
 export type Lang = 'id' | 'en';
 
 const EN_RE = /\b(what|who|whose|how|why|when|where|which|could|would|should|do|does|did|is|are|was|were|please|tell|explain|show|about|the|and|for|i|i[’']m|i[’']ve|i[’']ll|i[’']d|am|it|it[’']s|its|my|this|that|these|have|has|had|been|not|still|so|you|your|we|they|with|to|of|but|if|there|already|using|checked|need|want|will|english)\b/gi;
-const ID_RE = /\b(apa|siapa|kenapa|mengapa|gimana|bagaimana|kapan|dimana|yang|itu|ini|nggak|ngga|tidak|bisa|tolong|kamu|aku|saya|untuk|dari|dengan|kalau|sudah|belum|saat|pakai|pake|ganti|masih|udah|gak|enggak|aja|dong|nih|sih|kok|ada|mau|coba|cek|harus|lagi|juga|atau|kalo|klo|dan|berapa|brp|pada|di|ke|semua|hasil|jika|jadi|terus|tapi|karena|nilai|apakah|mana|nya|kadang|terkadang|sering|selalu|ketika|setelah|sesudah|sebelum|sedang|kabel|mesin|nyala|mati|hidup|putus|bocor|lambat|lemah|tekanan|unitnya|kenapa|gimana|seperti|sama)\b/gi;
+const ID_RE = /\b(apa|siapa|kenapa|mengapa|gimana|bagaimana|kapan|dimana|yang|itu|ini|nggak|ngga|tidak|bisa|tolong|kamu|aku|saya|untuk|dari|dengan|kalau|sudah|belum|saat|pakai|pake|ganti|masih|udah|gak|enggak|aja|dong|nih|sih|kok|ada|mau|coba|cek|harus|lagi|juga|atau|kalo|klo|dan|berapa|brp|pada|di|ke|semua|hasil|jika|jadi|terus|tapi|karena|nilai|apakah|mana|nya|kadang|terkadang|sering|selalu|ketika|setelah|sesudah|sebelum|sedang|kabel|mesin|nyala|mati|hidup|putus|bocor|lambat|lemah|tekanan|unitnya|seperti|sama)\b/gi;
 
 const hitung = (re: RegExp, t: string) => t.match(re)?.length ?? 0;
 
@@ -57,12 +57,8 @@ export function ragErrorTemplate(errorMsg: string, lang: Lang = 'id'): string {
 }
 
 export const RERANK_DEGRADED_NOTE =
-  '\n\n[PERINGATAN SISTEM — WAJIB DISAMPAIKAN] Mesin pemeringkat (reranker) sedang tidak bisa dihubungi, '
-  + 'kemungkinan kena batas pemakaian. Data manual di bawah TETAP ASLI dan boleh dipakai, tapi URUTANNYA '
-  + 'belum tersaring — chunk paling relevan bisa saja tidak di urutan pertama. '
-  + 'BUKA jawabanmu dengan satu kalimat singkat berbahasa awam, mis. "Pencarian manual sedang kurang optimal, jadi cek ulang angka penting ke manual ya", lalu jawab seperti biasa. '
-  + 'Jangan sebut istilah teknis sistem (reranker, mesin pemeringkat, chunk, server). '
-  + 'JANGAN mengarang untuk menutupi kekurangan urutan.';
+  '\n\n[PERINGATAN SISTEM — WAJIB DISAMPAIKAN] Urutan data manual belum tersaring optimal. Data tetap asli tapi bagian paling relevan bisa bukan yang pertama. '
+  + 'BUKA jawabanmu dengan 1 kalimat alami (mis. "Pencarian manual sedang kurang optimal, cek ulang angka penting ke manual ya"). Jangan sebut istilah sistem (reranker/chunk/server) dan jangan mengarang.';
 
 export function faultCodeNotFoundTemplate(faultQuery: string, model: string, lang: Lang = 'id'): string {
   if (lang === 'en') {
@@ -106,12 +102,7 @@ Alternatif: cek Parts Catalog fisik unit, atau konfirmasi ke Parts Counter denga
 
 export const KIT_QUERY_RE = /\bkit\b/i;
 export const KIT_HINT =
-  '[PETUNJUK KIT] User mencari seal kit / repair kit. Di katalog Hitachi, kit sering TIDAK punya ' +
-  'satu PN bundel — komponennya ditandai `svc:K`. Aturan: (1) kalau ADA baris bernama "KIT" dengan ' +
-  'PN tunggal di data, sajikan itu. (2) kalau TIDAK ada baris kit-bundel, JANGAN jawab "tidak ada" — ' +
-  'kumpulkan SEMUA part `svc:K` di section paling relevan, sajikan sebagai komponen penyusun kit ' +
-  '(PN + nama + qty apa adanya), lalu jelaskan singkat katalog tak mencantumkan satu PN kit-bundel. ' +
-  'HARAM mengarang PN kit yang tidak ada di data.';
+  '[PETUNJUK KIT] Ada baris "KIT" ber-PN tunggal → sajikan. Tidak ada → kumpulkan SEMUA `svc:K` di section relevan (PN + nama + qty) dan catat tidak ada 1 PN kit-bundel; dilarang mengarang PN kit.';
 
 export function foreignModelTemplate(foreign: string, activeModel: string, lang: Lang = 'id'): string {
   const supported = UNIT_MODELS.some(s => s.toUpperCase().replace(/[\s-]/g, '') === foreign.toUpperCase().replace(/[\s-]/g, ''));
@@ -149,22 +140,20 @@ export const RAG_LABEL = {
 export const FALLBACK_RESPONSE = 'Maaf, AI tidak berhasil menyusun jawaban kali ini (respons server terlalu lama). Kirim ulang pertanyaanmu.';
 
 export const EXTERNAL_DIRECTIVE = (model: string): string =>
-  `[SUMBER EKSTERNAL] Pencarian kali ini belum menemukan bukti manual ${model} yang cukup untuk pertanyaan ini. Jawab profesional memakai prinsip teknik umum + hasil penelusuran web. ATURAN WAJIB:
-- Sampaikan sekali di awal, natural: jawaban ini rujukan umum industri, bukan dari manual resmi ${model}.
-- Angka eksekusi-kritis (torque, tekanan, PN, clearance, fault code) DILARANG diklaim sebagai spec resmi unit. Nilai ukur komponen (resistansi, tegangan, arus, tekanan setel, clearance) JANGAN ditulis angkanya sama sekali — beri metode pembanding dengan komponen kembaran di unit yang sama + arahkan ke Technical Support Department.
-- Fokus: prinsip kerja, alur diagnosa sistematis, penyebab probable, praktik standar industri.
-- Cara mencari: kata kunci English dengan nama komponen persis seperti di manual, ditambah tipe unit atau engine-nya. Utamakan situs pabrikan (Hitachi Construction Machinery, Isuzu, Yanmar, pembuat komponennya) dan materi training teknis. Forum, marketplace, dan video TIDAK dijadikan dasar. Info untuk merk atau seri lain tidak boleh disajikan seolah berlaku untuk ${model}.
-- Ringkas, actionable, register rekan teknisi. Jangan menyalin mentah hasil web — sintesiskan.`;
+  `[SUMBER EKSTERNAL] Bukti manual ${model} belum cukup; jawab pakai prinsip teknik umum + penelusuran web:
+- Nyatakan sekali di awal ini rujukan umum industri, bukan manual resmi ${model}.
+- DILARANG menulis angka ukur/spec unit (torque, tekanan, PN, clearance, resistansi, tegangan, fault code); beri metode pembanding komponen kembaran + rujuk Technical Support Department.
+- Fokus: prinsip kerja, diagnosa aman, penyebab probable; sintesiskan ringkas ala rekan teknisi.
+- Cara mencari: kata kunci English komponen persis manual + tipe unit/engine; utamakan situs pabrikan (Hitachi, Isuzu, Yanmar, OEM) & training teknis; abaikan forum/marketplace/video dan merk lain.`;
 
 export const HYBRID_DIRECTIVE = (model: string, lemah: boolean): string =>
-  `[SUMBER EKSTERNAL — PELENGKAP] Kamu boleh menelusuri web untuk MELENGKAPI data manual di atas. ${lemah
-    ? 'Data manual di atas hanya yang PALING DEKAT dan relevansinya rendah: pakai bagian yang benar-benar menyangkut pertanyaan, abaikan sisanya, dan katakan terus terang apa yang belum ketemu di manual.'
-    : 'Kalau data manual di atas sudah menjawab pertanyaannya, JANGAN menelusuri web dan jangan menambah apa pun dari luar.'} ATURAN WAJIB:
-- Manual ${model} selalu menang. Angka, standar ukur, PN, torque, tekanan, fault code, dan urutan prosedur HANYA dari data manual di atas; web tidak boleh mengisi, mengganti, atau melengkapi angka yang tidak ada.
-- Web hanya untuk yang tidak tertulis di data: cara kerja sistem atau komponen, arti istilah, kenapa gejala itu bisa terjadi, praktik pemeriksaan umum yang aman.
-- Cara mencari: kata kunci English dengan nama komponen persis seperti di manual, ditambah tipe unit atau engine-nya. Utamakan situs pabrikan (Hitachi Construction Machinery, Isuzu, Yanmar, pembuat komponennya) dan materi training teknis. Forum, marketplace, dan video TIDAK dijadikan dasar. Info untuk merk atau seri lain tidak boleh disajikan seolah berlaku untuk ${model}.
-- Di jawaban, pisahkan sumbernya: isi dari manual tetap bersitasi manual seperti biasa; isi dari web ditaruh sesudahnya di bawah label **Rujukan umum (bukan manual ${model}):** dan singkat. Web bertentangan dengan manual → ikuti manual.
-- Tidak menemukan yang andal di web → jangan mengarang; cukup jawab dari manual.`;
+  `[SUMBER EKSTERNAL — PELENGKAP] Boleh telusuri web untuk melengkapi data manual di atas. ${lemah
+    ? 'Data manual di atas hanya yang PALING DEKAT dan relevansinya rendah: pakai bagian yang cocok saja, nyatakan apa yang belum ketemu.'
+    : 'Kalau data manual di atas sudah menjawab pertanyaannya, JANGAN menelusuri web dan jangan menambah info luar.'}
+- Manual ${model} selalu menang. Angka, standar ukur, PN, torque, tekanan, fault code, dan urutan prosedur HANYA dari data manual di atas — web tidak boleh mengisi/mengubah angka.
+- Web hanya untuk prinsip kerja, arti istilah, penyebab umum, atau cek aman yang tidak tertulis.
+- Cara mencari: kata kunci English komponen manual + tipe unit/engine; utamakan situs pabrikan & training teknis; abaikan forum/marketplace/video.
+- Pisahkan sumber: manual tetap bersitasi manual; web ditaruh sesudahnya di bawah **Rujukan umum (bukan manual ${model}):** singkat. Tidak ada sumber andal → jawab dari manual saja.`;
 
 export const webPelengkap = (): 'off' | 'low' | 'medium' => {
   const v = (process.env.WEB_PELENGKAP ?? 'low').toLowerCase();

@@ -4,9 +4,9 @@ import { isPartBulletin } from './terms';
 interface WebPart { pn: string; nama: string; harga: string }
 
 const URL_CARI = 'https://hexindoparts.com/products?query=';
-const BATAS_MS = 3_000;
+const BATAS_MS = 2_800;
 const PARALEL = 6;
-const JEDA_ULANG_MS = 400;
+const JEDA_ULANG_MS = 350;
 let caches = new WeakMap<object, Map<string, WebPart[]>>();
 
 export type HasilWeb = Map<string, WebPart[] | null>;
@@ -288,6 +288,7 @@ function pilihPnHargaSatu(content: string, teks: string[], jawabanSebelumnya = '
 
 const KETIK_RE = /Ketik PN untuk cek|(?:type|enter|send) (?:the )?(?:PN|part number) to check/i;
 const RP_RE = /\b(?:Rp|IDR)\.?\s*\d[\d.,]*/i;
+const RP_GLOBAL_RE = /\b(?:Rp|IDR)\.?\s*\d[\d.,]*/gi;
 const BELUM_RE = /\|\s*(?:Belum tersedia|Tidak tersedia|Not (?:yet )?available)\s*\|/i;
 const TAWAR_CEK_RE = /^\s*(?:\*|_)?(?:ketik|kirim|sebut)\b[^\n]*\b(?:pn|part\s*number|nomor\s*part|partnumber)\b[^\n]*\b(?:cek|harga)\w*[^\n]*$/i;
 const PRICE_HEADER_RE = /^(?:harga|price|unit price|cost|amount|total)(?:\s|$)/i;
@@ -319,7 +320,7 @@ function buangKlaimTanpaHarga(text: string): string {
   }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 function buangHargaProsaTakSah(line: string, sah: (d: string) => boolean): string {
-  const nilai = (s: string) => [...s.matchAll(new RegExp(RP_RE.source, 'gi'))].map(m => sah(m[0].replace(/\D/g, '')));
+  const nilai = (s: string) => [...s.matchAll(RP_GLOBAL_RE)].map(m => sah(m[0].replace(/\D/g, '')));
   const kal = line.match(KALIMAT_RE)?.filter(Boolean) ?? [line];
   return kal.map(k => {
     const v = nilai(k);
@@ -357,8 +358,7 @@ export async function lengkapiHarga(text: string, promo: Map<string, Set<string>
   const angka = (s: string) => s.replace(/\D/g, '');
   const rupiah = (d: string) => `Rp ${Number(d).toLocaleString('id-ID')}`;
   const semuaPromo = new Set([...promo.values()].flatMap(s => [...s]));
-  const rpGlobal = new RegExp(RP_RE.source, 'gi');
-  const rpDi = (c: string) => [...c.matchAll(rpGlobal)].map(m => angka(m[0]));
+  const rpDi = (c: string) => [...c.matchAll(RP_GLOBAL_RE)].map(m => angka(m[0]));
   type Row = { i: number; pn?: string; cells: string[]; prices: number[]; table: number };
   const rows: Row[] = [];
   const prosa: number[] = [];

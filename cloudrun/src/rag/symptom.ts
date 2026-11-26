@@ -9,7 +9,7 @@ const SYMPTOM_SECTION_RE = '^Section: (TROUBLESHOOT|ENGINE TROUBLESHOOT|TURBOCHA
 const SKIP_TITLE_RE = /CORRELATION TABLE|RELATIONSHIP TABLE|FAULT CODE|INTRODUCTION|CONTENTS|SYMPTOM INDEX|Daftar Gejala|PROCEDURE \(Yes/i;
 const INDEX_TTL_MS = 30 * 60_000;
 const MAX_RECORDS = 200;
-const SNIPPET_CHARS = 1500;
+const SNIPPET_CHARS = 1100;
 const PER_QUERY = 5;
 const MAX_PICK = 2;
 
@@ -57,7 +57,7 @@ export function symptomSnippet(content: string, queries: string[]): string {
   const body = bodyOf(content);
   const words = [...new Set(queries.join(' ').toLowerCase().match(/[a-z]{4,}/g) ?? [])].filter(w => !/^(?:manual|technical|section|model|troubleshooting)$/.test(w));
   let best = 0, at = 0;
-  for (let i = 0; i < body.length; i += 500) {
+  for (let i = 0; i < body.length; i += 400) {
     const window = body.slice(i, i + SNIPPET_CHARS).toLowerCase();
     const score = words.filter(w => window.includes(w)).length;
     if (score > best) { best = score; at = i; }
@@ -65,12 +65,7 @@ export function symptomSnippet(content: string, queries: string[]): string {
   return `${titleOf(content).slice(0, 200)}\n${body.slice(at, at + SNIPPET_CHARS)}`;
 }
 
-const VERIFY_SYS = `You match a heavy-equipment technician's complaint to troubleshooting sections of one service manual.
-Output ONLY a JSON array of candidate numbers, best match first, at most ${MAX_PICK}. No prose.
-Pick a candidate only when its symptom is the same as the complaint, or a broader symptom that clearly includes it
-(e.g. "all movements weak / engine drops under load" includes "engine rpm drops when the travel lever is moved").
-A different system, a fault-code list, a component layout, or a test procedure for something else does NOT count.
-Wording can be Indonesian or English; judge the meaning. If nothing fits, output [].`;
+const VERIFY_SYS = `Match a technician's complaint to troubleshooting sections of one manual. Output ONLY a JSON array of candidate numbers, best first, max ${MAX_PICK} (or []). Pick only same symptom or broader symptom clearly covering it; reject different systems, fault lists, layouts, or unrelated tests. Judge meaning across Indonesian/English.`;
 
 async function verify(complaint: string, cands: Entry[]): Promise<Entry[]> {
   const list = cands.map((c, i) => `[${i + 1}] ${c.snippet.replace(/^Section:\s*/, '')}`).join('\n');
@@ -90,7 +85,12 @@ export async function findSymptomSections(model: string, rankQueries: string[], 
   try {
     const indexed = await indexFor(model);
     if (!indexed.length) return [];
-    const queries = [...new Set(rankQueries.map(q => q.trim()).filter(Boolean))];
+    const seenQ = new Set<string>();
+    const queries = rankQueries.map(q => q.trim()).filter(q => {
+      if (!q) return false;
+      const k = q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      return !!k && !seenQ.has(k) && !!seenQ.add(k);
+    });
     const entries = indexed.map(content => ({ content, snippet: symptomSnippet(content, queries) }));
     const snippets = entries.map(e => e.snippet);
     const settled = await Promise.allSettled(queries.map(q => deps().rerank(q, snippets, PER_QUERY)));

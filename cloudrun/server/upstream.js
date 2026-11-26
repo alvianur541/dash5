@@ -53,6 +53,8 @@ async function resolveUpstream(model, { stream }) {
 }
 
 const STALL_MS_NONSTREAM     = 8_000;
+const STALL_MS_EMBED         = 3_500;
+const STALL_MS_INTENT        = 4_500;
 
 const envMs = (name, fallback, max) => Math.min(Math.max(Number(process.env[name]) || fallback, 1_000), max);
 const STALL_MS_STREAM_CEPAT  = envMs('STALL_MS_STREAM_CEPAT', 5_000, 10_000);
@@ -133,7 +135,7 @@ async function vertexFetch(model, body, { stream, signal, label }) {
   const cariWeb = Array.isArray(body && body.tools) && body.tools.some(t => t && t.googleSearch);
   const mikirPanjang = lvl === 'medium' || lvl === 'high' || cariWeb;
   const stallMs = !stream
-    ? STALL_MS_NONSTREAM
+    ? (/flash-lite/i.test(model) ? STALL_MS_INTENT : STALL_MS_NONSTREAM)
     : (mikirPanjang ? STALL_MS_STREAM_MIKIR : STALL_MS_STREAM_CEPAT);
   if (stream && process.env.VERTEX_PRIORITY === 'on' && GLOBAL_MODEL_RE.test(model)) headers['X-Vertex-AI-LLM-Shared-Request-Type'] = 'priority';
   let upstream = await fetchAntiMacet(url, { method: 'POST', headers, body: payload }, signal, label, stallMs);
@@ -165,7 +167,7 @@ async function embedQuery(query, taskType = 'RETRIEVAL_QUERY', signal) {
       instances: [{ content: query, task_type: taskType }],
       parameters: { outputDimensionality: 3072 },
     }),
-  }, signal, '/v1/embed');
+  }, signal, '/v1/embed', STALL_MS_EMBED);
   const msEmb = Date.now() - tEmb;
   if (msEmb > 3000) console.warn('[upstream] LAMBAT /v1/embed fetch=%dms', msEmb);
   const raw = await upstream.text();

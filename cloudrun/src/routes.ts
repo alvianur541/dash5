@@ -4,7 +4,8 @@ import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, ext
 import type { HasilWeb } from './rag';
 import { modelHasSource } from './constants';
 import { Part, VContent, InlineDataPart, callProxy, getText, INTENT_MODEL } from './vertex';
-import { analyzeIntent, decomposeAspects, classifyAspect } from './intent';
+import { analyzeIntent, decomposeAspects, classifyAspect, fastPartsQuery, fastTechnicalQuery } from './intent';
+import { adalahLaporan, tanyaGejala } from './kasus';
 import { ragErrorTemplate, faultCodeNotFoundTemplate, partsNotFoundTemplate, offTopicTemplate, sessionLang, KIT_HINT, KIT_QUERY_RE, RAG_LABEL, webPelengkap } from './templates';
 import type { Lang } from './templates';
 import { deps, type RerankSource } from './deps';
@@ -130,12 +131,12 @@ export function extractRelatedPCodes(content: string, searchTerms: string[]): st
 
 const isRerankError = (msg?: string): boolean => !!msg && msg.toLowerCase().includes('rerank');
 
-const OTHER_MODEL_RE = /\b(?:ZX|ZW|EX|PC|SK|CAT|WA|D|KCM|ZAXIS[\s-]?)\s?\d{2,4}(?:[A-Z]{1,4}|\s+(?:USB|MF|LC|ZV|U)\b)?(?:-\d[A-Z]?)?\b/i;
+const OTHER_MODEL_RE = /\b(?:ZX|ZW|EX|PC|SK|CAT|WA|D|KCM|ZAXIS[\s-]?)\s?\d{2,4}(?:[A-Z]{1,4}|\s+(?:USB|MF|LC|ZV|U)\b)?(?:-\d[A-Z]?)?\b/gi;
 
 export function detectForeignModel(query: string, activeModel: string): string | null {
   const norm = (s: string) => s.toUpperCase().replace(/[\s-]/g, '').replace(/^ZAXIS/, 'ZX');
   const active = norm(activeModel);
-  for (const m of query.matchAll(new RegExp(OTHER_MODEL_RE.source, 'gi'))) {
+  for (const m of query.matchAll(OTHER_MODEL_RE)) {
     const hit = m[0].trim();
     const n = norm(hit);
     if (active === n || (active.startsWith(n) && hit.match(/\d+/)?.[0] === activeModel.match(/\d+/)?.[0])) continue;
@@ -376,9 +377,10 @@ export async function resolvePartsQuery(
   if (intervalHours) {
     searchQuery = `${intervalHours} hour service maintenance schedule parts`;
   } else if (!hasLiteralPN && (precomputedOpt !== undefined || isLongQuery)) {
+    const fast = precomputedOpt === undefined && !REFERS_BACK_RE.test(trimmed) ? fastPartsQuery(trimmed) : null;
     const opt = precomputedOpt !== undefined
       ? precomputedOpt
-      : (await analyzeIntent(trimmed, history)).optimizedQuery;
+      : fast ?? (await analyzeIntent(trimmed, history)).optimizedQuery;
     const optWords = opt?.trim().split(/\s+/).length ?? 0;
     if (opt && opt !== trimmed && optWords >= 3) {
       searchQuery = opt;
@@ -393,9 +395,10 @@ export async function resolvePartsQuery(
   emit({ type: 'tool_call', tool: 'search_parts_catalog' });
   const literalPN = kodeQuery[0] ?? null;
   const webPromise = kodeQuery.length ? hargaWeb(kodeQuery) : null;
+  const partsLimit = REDO_RE.test(trimmed) || /\b(?:semua|smua|lengkap|list\w*|daftar\w*|paket|package|overhaul\w*|reseal\w*|oh)\b/i.test(trimmed) ? 12 : 9;
   const ragResult = intervalHours
     ? await searchServiceIntervalParts(searchQuery, model)
-    : await searchPartsCatalog(searchQuery, model, usedOptimized, 12, `${trimmed}\n${prevAnswer}`);
+    : await searchPartsCatalog(searchQuery, model, usedOptimized, partsLimit, `${trimmed}\n${prevAnswer}`);
   emit({ type: 'tool_result', tool: 'search_parts_catalog', found: ragResult.hasResults });
   const webHasil: HasilWeb = webPromise ? await webPromise : new Map();
   const kodeSaja = (t: string) => t.trim().split(/\s+/).every(tok => !!extractCatalogCode(tok));
@@ -474,13 +477,14 @@ const CASUAL_EXACT = new Set([
   'halo', 'hallo', 'hai', 'hi', 'hei', 'hey', 'helo',
   'pagi', 'siang', 'sore', 'malam',
   'selamat pagi', 'selamat siang', 'selamat sore', 'selamat malam',
+  'halo pagi', 'halo siang', 'halo sore', 'halo malam',
   'assalamualaikum', 'salam',
   'ok', 'oke', 'okay', 'okey', 'oks', 'sip', 'siap', 'oke siap', 'siap komandan',
   'mantap', 'mantul', 'keren', 'bagus', 'nice', 'good',
-  'makasih', 'makasi', 'terima kasih', 'terimakasih', 'trims', 'tengkyu',
-  'thanks', 'thank you', 'thx', 'tq',
+  'makasih', 'makasi', 'makasih banyak', 'makasih ya', 'terima kasih', 'terimakasih', 'terima kasih banyak', 'trims', 'tengkyu',
+  'thanks', 'thank you', 'thanks a lot', 'thx', 'tq',
   'ya', 'iya', 'yoi', 'betul', 'benar', 'baik', 'noted', 'paham', 'ngerti',
-  'oke makasih', 'ok thanks', 'oke terima kasih', 'siap makasih',
+  'oke makasih', 'oke makasih ya', 'ok thanks', 'oke terima kasih', 'siap makasih', 'siap terima kasih',
   'bye', 'dadah', 'sampai jumpa',
   'test', 'tes', 'tets', 'testing', 'tes tes', 'test test', 'cek', 'cek cek', 'ping', 'p', 'halo halo', 'coba', 'tes dulu', 'test dulu',
 ]);
@@ -549,9 +553,14 @@ export async function resolveNaturalLanguageQuery(
     && (keluhanBaru || /\b(?:fungsi\w*|cara\s+kerja\w*|prinsip|mekanisme|alur|bagaimana|kenapa|mengapa|letak|posisi|lokasi|berat|diameter|panjang|lebar|tinggi|tekanan|pressure|torque|torsi|clearance|kapasitas|capacity|displacement|wiring|skema|schematic|circuit|diagram|rangkaian|prosedur|bongkar|pasang|adjust|stel|ukur|pengecekan|pngecekan|pemeriksaan|periksa)\b/i.test(resolved.text));
   const intentHistory = topikTeknisBaru ? (resolved.userContext.length ? history.slice(-2) : []) : history;
   const topic = resolved.manualTopic;
+  const fastTech = !topic && !resolved.functionComponent && !resolved.userContext.length && !resolved.acceptedOffer
+    && !keluhanBaru && !isPartsQuery(resolved.raw) && !adalahLaporan(resolved.raw) && !tanyaGejala(resolved.raw)
+    ? fastTechnicalQuery(resolved.raw) : null;
   const rawIntent = topic ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: topic.query }
     : resolved.functionComponent
     ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: `${resolved.functionComponent} function` }
+    : fastTech
+    ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: fastTech }
     : await analyzeIntent(resolved.text, intentHistory);
   const coercedIntent = topikTeknisBaru && rawIntent.searchType === 'parts'
     ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: resolved.text }
@@ -651,7 +660,7 @@ export async function resolveNaturalLanguageQuery(
 }
 
 const MULTI_ASPECT_TM_TOP    = 3;
-const MULTI_ASPECT_PARTS_TOP = 8;
+const MULTI_ASPECT_PARTS_TOP = 6;
 
 export async function resolveMultiAspectQuery(
   trimmed: string,

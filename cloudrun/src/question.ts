@@ -2,7 +2,7 @@ import type { Message } from './types';
 import { deps } from './deps';
 import { STOP_WORDS, SYMPTOM_RE, isPartsQuery, manualAssemblies, type ManualAssembly } from './rag/terms';
 
-const KATA_PENGISI = new Set(['berapa', 'brp', 'brapa', 'gimana', 'gmna', 'gmn', 'bgmn', 'kalau', 'kalo', 'klo', 'jam', 'sekali', 'kali', 'cek', 'check', 'coba', 'dong', 'sih', 'aja', 'saja', 'mana', 'kapan', 'harus', 'perlu', 'boleh', 'gitu', 'begitu', 'semua', 'cuma', 'hanya', 'mau', 'nggak', 'ngga', 'gak', 'kok', 'tau', 'tahu', 'jelaskan', 'jelasin', 'info', 'data', 'dong', 'tolong', 'bisa', 'kan', 'lah', 'deh']);
+const KATA_PENGISI = new Set(['berapa', 'brp', 'brapa', 'gimana', 'gmna', 'gmn', 'bgmn', 'kalau', 'kalo', 'klo', 'jam', 'sekali', 'kali', 'cek', 'check', 'coba', 'dong', 'sih', 'aja', 'saja', 'mana', 'kapan', 'harus', 'perlu', 'boleh', 'gitu', 'begitu', 'semua', 'cuma', 'hanya', 'mau', 'nggak', 'ngga', 'gak', 'kok', 'tau', 'tahu', 'jelaskan', 'jelasin', 'info', 'data', 'tolong', 'bisa', 'kan', 'lah', 'deh']);
 const kataIsi = (s: string): string[] => (s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter(w => !STOP_WORDS.has(w) && !KATA_PENGISI.has(w));
 
 export interface ManualTopic {
@@ -26,7 +26,6 @@ export interface ResolvedQuestion {
   readonly manualTopic?: ManualTopic;
   readonly assembly?: ManualAssembly;
   readonly attribute: string | null;
-  readonly sourceHint: string | null;
   readonly userContext: readonly string[];
   readonly measurements: readonly string[];
   readonly conditions: readonly string[];
@@ -44,7 +43,7 @@ export function lengkapiRiwayatFoto(history: Message[]): Message[] {
   });
 }
 
-const COMPONENT_RE = /make[- ]up\s*valve|travel motor|motor travel|travel device|unload(?:ing)? valve|swing device|swing motor|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
+const COMPONENT_RE = /make[- ]up\s*valve|travel motor|motor travel|travel device|unload(?:ing)? valve|swing device|swing motor|swing bearing|final drive|main pump|hst pump|pump device|regulator(?:\s*pump)?|control\s*valve|signal\s*control\s*valve|pilot\s*valve|relief\s*valve|center\s*joint|stepping\s*motor|ec\s*motor|arm(?:\s*cylinder)?|boom(?:\s*cylinder)?|bucket(?:\s*cylinder)?|seal\s*kit|kit\s*seal|cylinder\s*head|water\s*pump|oil\s*pump|oil\s*cooler|fuel\s*injection\s*pump|bospom|\bfip\b|dinamo\s*(?:starter|stater|cas|ampere)|track\s*adjuster|engine|mesin|battery|baterai|accu|aki|flywheel|crankshaft|kruk\s*as|camshaft|noken\s*as|wiper|cylinder|silinder|solenoid|harness|compressor|kompresor|alternator|starter|radiator|thermostat|turbocharger|injector|monitor|relay|fuse(?:\s*(?:no\.?|nomor)?\s*\d+)?|terminal\s*[ab]|transmisi|transmission|bucket|undercarriage/i;
 function functionComponent(raw: string, component: string | null): string | undefined {
   if (!component) return;
   const subject = /^(?:(?:tolong|coba|jelask[a-z]*|jelasin)\s+)*(?:apa\s+)?(?:fungsi(?:nya)?|(?:cara|cr|prinsip)\s+(?:kerja|krja))\s+(.+?)(?:\s+(?:di|pada)\s+(?:swing|travel|steering|control valve))?(?:\s+(?:jelask[a-z]*\s+)?(?:dengan\s+)?(?:detail|rinci))?[?!.]*$/i.exec(raw.trim())?.[1].toLowerCase();
@@ -190,7 +189,7 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
     functionComponent: text === raw ? operation : undefined,
     changedOperation: !!operation && newComponent && !!priorComponent && !acceptedOffer && !allPrior.some(p => SYMPTOM_RE.test(p)),
     ...(assemblies.length === 1 ? { assembly: assemblies[0] } : {}),
-    attribute: ATTRIBUTE_RE.exec(raw)?.[0] ?? null, sourceHint: /(?:workshop|operator|engine|sales|technical)\s*(?:manual|news)|circuit diagram|brosur/i.exec(text)?.[0] ?? null,
+    attribute: ATTRIBUTE_RE.exec(raw)?.[0] ?? null,
     userContext: Object.freeze(userContext), measurements: Object.freeze(measurements), conditions: Object.freeze([raw]),
     aspects: Object.freeze(raw.split(/\s+(?:dan|sekalian|beserta)\s+|[;&]/i).filter(Boolean)), acceptedOffer });
 }

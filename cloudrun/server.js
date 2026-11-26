@@ -3,8 +3,8 @@ const express = require('express');
 const { setGlobalDispatcher, Agent } = require('undici');
 
 setGlobalDispatcher(new Agent({
-  keepAliveTimeout: 10_000,
-  keepAliveMaxTimeout: 10_000,
+  keepAliveTimeout: 30_000,
+  keepAliveMaxTimeout: 30_000,
   connect: { timeout: 10_000 },
 }));
 

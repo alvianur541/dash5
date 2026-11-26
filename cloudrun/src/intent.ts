@@ -1,7 +1,8 @@
 import { Message } from './types';
 import { callProxy, getText, INTENT_MODEL } from './vertex';
 import { stage } from './telemetry';
-import { extractCatalogCode, type ManualAssembly } from './rag/terms';
+import { extractCatalogCode, manualTerms, manualTestPoints, stripModelFromQuery, translateWorkshopQuery, type ManualAssembly } from './rag/terms';
+import { weightComponent } from './rag/manual';
 
 interface IntentAnalysis {
   shouldSearch: boolean;
@@ -42,6 +43,61 @@ function cleanOptimizedQuery(query: string): string {
   return joined;
 }
 
+const GENERAL_SPEC_RE = /^(?:(?:tolong|coba|cek|info|minta|please|can\s+you|could\s+you|let\s+me\s+know|give\s+me|tell\s+me|show\s+me|what\s+(?:is|are))\s+)*(?:the\s+)?(?:(?:general|basic|overall|unit|machine)\s+specifications?|(?:spek|spec|spesifikasi|specifications?)(?:\s+(?:umum|general|lengkap|dasar|unit|alat|mesin))?)(?:\s+(?:of|for|dari|untuk))?(?:\s+(?:unit|excavator|wheel\s+loader|alat|mesin|zx[\w-]+|zw[\w-]+|kcm\s*[\w-]+))*[?!.]*$/i;
+const FAST_DISQUALIFY_RE = /\b(?:bandingkan|compare|vs|beda|perbedaan|cara|how|kenapa|knp|why|bagaimana|gimana|gmna|gmn|jika|kalau|kalo|klo|saat|ketika|kondisi|muncul|setelah|sesudah|sebelum|dan|serta|sama|sekalian|atau|or|bukan|tapi|tetapi|namun|karena)\b/i;
+const FAST_SPEC_ATTR_RE = /\b(?:berat\w*|weight|bobot|kapasitas|capacity|torsi|torque|tekanan|pressure|clearance|celah|diameter|dimensi|dimensions?|ukuran|panjang|length|lebar|width|tinggi|height|tebal|thickness|bore|stroke|displacement|ampere|amper|voltage|tegangan|resistance|resistansi|hambatan|tahanan|cycle\s*time|waktu\s+siklus|track\s+sag|working\s+ranges?|jangkauan|konsumsi\s+(?:solar|bbm|bahan\s+bakar)|fuel\s+consumption)\b/i;
+
+export function fastTechnicalQuery(raw: string): string | null {
+  const cleaned = raw.trim();
+  if (!cleaned || cleaned.length > 110 || cleaned.includes('\n') || manualTestPoints(cleaned).length) return null;
+  if (GENERAL_SPEC_RE.test(cleaned)) return 'machine specifications operating weight dimensions engine power';
+  const stripped = stripModelFromQuery(cleaned);
+  const words = stripped.split(/\s+/).filter(Boolean);
+  if (words.length < 2 || words.length > 9 || FAST_DISQUALIFY_RE.test(stripped)) return null;
+  if (!FAST_SPEC_ATTR_RE.test(stripped)) return null;
+  const wComp = weightComponent(manualTerms(stripped.replace(/\bpompa\s+utama\b/gi, 'main pump')));
+  if (wComp && /\b(?:berat\w*|weight|bobot)\b/i.test(stripped) && !/\b(?:operating|operasi|kerja|unit|total)\b/i.test(stripped)) {
+    return manualTerms(`${wComp} weight`);
+  }
+  if (/^(?:(?:berapa|brp|standar\w*|cek|nilai)\s+)*(?:track\s+sag|setelan\s+track\s+sag|standar\s+track\s+sag)[?!.]*$/i.test(stripped)) {
+    return 'track sag adjustment specification';
+  }
+  if (/^(?:(?:berapa|brp|standar\w*|cek|nilai)\s+)*(?:cycle\s*time|waktu\s+siklus)(?:\s+(?:standar\w*|cylinder|silinder|boom|arm|bucket|swing|travel))?[?!.]*$/i.test(stripped)) {
+    return 'cycle time operational performance standard';
+  }
+  if (/^(?:(?:berapa|brp|cek|info)\s+)*(?:konsumsi\s+(?:solar|bbm|bahan\s+bakar)|fuel\s+consumption)[?!.]*$/i.test(stripped)) {
+    return 'fuel consumption liter per hour';
+  }
+  const { query, allKnown } = translateWorkshopQuery(stripped);
+  if (!allKnown) return null;
+  const toks = query.split(/\s+/).filter(Boolean);
+  if (toks.length < 2 || toks.length > 8) return null;
+  return cleanOptimizedQuery(manualTerms(query));
+}
+
+export function fastPartsQuery(raw: string): string | null {
+  const cleaned = raw.trim();
+  if (!cleaned || cleaned.length > 100 || cleaned.includes('\n')) return null;
+  if (/\b(?:bandingkan|compare|vs|atau|kecuali|bukan|tapi|namun|karena|kalau|kalo|jika)\b/i.test(cleaned)) return null;
+  const { query, allKnown } = translateWorkshopQuery(cleaned);
+  if (!allKnown) return null;
+  const toks = query.split(/\s+/).filter(Boolean);
+  if (toks.length < 3 || toks.length > 8) return null;
+  return cleanOptimizedQuery(query);
+}
+
+const INTENT_SYS_PROMPT = `You are the query classifier for Hitachi/KCM service documentation. Read the technician's latest request (including Indonesian typos/slang) and return ONLY one line of JSON: {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}.
+
+searchType:
+- technical: diagnosis, fault, operation, repair/overhaul steps, weight/dimensions, torque, pressure, clearance, wiring, fluids/grades (solar/Dexlite/B50), electrical concepts, spec calculations. Failure after service/at stated hours = technical.
+- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list, or scheduled service parts ("<N> hour service maintenance parts"). Separate parts list (parts) from install steps (technical).
+- general: greetings, assistant/user/time questions, translation/language switch. off_topic: unrelated/corporate/rumor. Both → shouldSearch=false, optimizedQuery="".
+
+optimizedQuery (English manual terms, no model name): host assembly + component + attribute/action/symptom. Keep literal PN/codes, named doc, pump/port/pin number, side, mode, trigger. Never drop measurement attributes (berat→weight, diameter, panjang→length, tekanan→pressure, torsi→torque, clearance, kapasitas→capacity). Weight/dimension/clearance = technical.
+Short answers to AI's last question ("iya di gigi 2", "yang kiri") must restate component + symptom + new detail. Use prior turns only for references/accepted offer/short follow-up; topic change follows new request.
+Symptoms → manual wording: ngedrop/anjlok→"speed drops"/"stalls", mati→"stops", lemah/ngempos→"weak", lambat→"slow", tersendat/mbrebet→"hesitation"/"hunting", berisik→"abnormal noise", warning/buzzer→"warning indicator lights buzzer". Keep triggering operation.
+Examples: "berat main pump"→"pump device weight"; "diameter pin bucket"→"bucket pin diameter"; "make up valve di swing"→"swing make-up valve"; "spesifikasi umum"/"general specification"→"machine specifications operating weight dimensions engine power"; "handle travel mesin ngedrop"→"engine speed drops when traveling"; "harga seal kit swing"→parts,"swing motor seal kit price"; "parts 1000 jam"→parts,"1000 hour service maintenance parts".`;
+
 export async function analyzeIntent(
   userInput: string,
   history: Message[],
@@ -51,33 +107,13 @@ export async function analyzeIntent(
     .map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${ctxSnippet(m)}`)
     .join('\n');
 
-  const systemPrompt = `You are the query classifier for Hitachi/KCM service documentation. Read the technician's latest request, including Indonesian abbreviations. Return only JSON: {"shouldSearch":true,"searchType":"technical","optimizedQuery":"..."}.
-
-Choose one searchType:
-- technical: diagnosis, fault, operation, installation/overhaul procedure, component dimensions/weight, torque, pressure, wiring, fluids/grades, technical concepts or calculations. A failure after service or at a stated hour reading is still technical.
-- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list or scheduled service parts. For a service interval use "500 hour service maintenance parts" with the requested hours. Distinguish the list of parts from the steps to install them.
-- general: greetings, assistant/app/user questions, current time, translation or language switch. off_topic: unrelated topics including corporate management, news and rumors. For both use shouldSearch=false and optimizedQuery=""; otherwise shouldSearch=true.
-
-Write the search in English manual terms: host assembly + component + requested attribute/action/symptom. Keep literal PN/codes, named document, port/pump number, side, mode, stated unit, trigger and sequence when relevant. Never add a model name, unstated unit or unsupported component. Prefer 2–4 words for simple needs; keep enough words for complex conditions. Use prior turns only to resolve references, an accepted offer or a short follow-up. An acceptance searches for the offered item. If the topic changes, follow the new request.
-Never drop the measurement attribute: berat→weight, diameter, panjang→length, tekanan→pressure, torsi→torque, clearance, kapasitas→capacity, displacement ("diameter pin" → "pin" is wrong). Weight/dimension/clearance of a component is technical, not parts.
-A short reply that answers the AI's last question ("iya di gigi 2", "listrik dulu", "yang kiri") restates the whole topic: component + symptom + new detail.
-Symptoms use the manual's wording: ngedrop/anjlok → "speed drops"/"stalls", mati sendiri → "stops", lemah → "weak", lambat → "slow", tersendat → "hesitation", berisik → "abnormal noise", warning/lampu/buzzer nyala → "warning indicator lights" + "buzzer". Keep the operation that triggers it (travel, swing, boom raise).
-Fuels and grades (solar, Dexlite, B50), basic electrical concepts (ampere, CAN bus, relay) and calculations from unit specs (travel time from travel speed) are technical, never off_topic. Questions about the assistant, the user, the time or language are general, never off_topic.
-Examples:
-"berapa berat main pump" → "pump device weight"; "diameter pin bucket" → "bucket pin diameter"; "make up valve di swing" → "swing make-up valve"; "spesifikasi umum unit" / "general specification" → "machine specifications operating weight dimensions engine power".
-"handle travel digerakkan mesin ngedrop" → "engine speed drops when traveling"; "tidak bisa maju maupun mundur" → "machine does not move forward or reverse".
-"iya di gigi 2" after an intermittent HST warning above 13 km/h → "HST warning indicator buzzer 2nd speed above 13 km/h". "berapa standarnya" after checking reverse solenoid resistance → "reverse solenoid resistance standard".
-"harga seal kit swing" → "swing motor seal kit price"; a literal PN stays verbatim. Do not pad short queries or drop qualifiers to meet a word count.
-"warning transmisi & buzzer nyala sesekali" → "HST warning indicator buzzer lights intermittently"; "steering berat sebelah" → "steering heavy one side"; "parts yang diganti 1000 jam" → parts, "1000 hour service maintenance parts"; "solar Dexlite B50 itu apa" → technical, "biodiesel B50 fuel"; "kamu siapa" → general; "siapa presiden direktur Hexindo" → off_topic.
-Output exactly one line of JSON with these three fields only: {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}`;
-
-  const prompt = `${ctx ? `Conversation context (AI turns describe conversation only, never evidence for numbers, wiring or applicability):\n${ctx}\n\n` : ''}Technician query: "${userInput}"`;
+  const prompt = `${ctx ? `Context (AI turns are conversation only, not evidence):\n${ctx}\n\n` : ''}Query: "${userInput}"`;
 
   try {
     const res = await stage('intent', () => callProxy({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      generationConfig: { maxOutputTokens: 200, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
+      systemInstruction: { parts: [{ text: INTENT_SYS_PROMPT }] },
+      generationConfig: { maxOutputTokens: 160, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
     }, false, INTENT_MODEL));
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     const jsonStart = raw.indexOf('{');
@@ -117,60 +153,27 @@ export interface FigureIntent {
   fullSheet: boolean;
 }
 
-const FIGURE_INTENT_PROMPT = `You decide whether a heavy-equipment technician's chat message needs an OFFICIAL MANUAL FIGURE, and which one.
-Messages are Indonesian chat full of typos/abbreviations: gmbr/gbr/gmbat/gambat/gmbarny = gambar, kirimkn/kitimkn/krm = kirim, sy = saya,
-mksd/mksudny = maksud, sklian = sekalian, dmn/dmna = dimana, pngecekan = pengecekan, ynit = unit. Read the INTENT, not the spelling.
-Short follow-ups ("gambarnya kirim", "mana gambarnya", "cek lagi", "maksudnya plate valve", "pinnya di kabelnya") refer to the component
-and purpose of the conversation — resolve them from the context.
-A blank screen ("monitor on cuma tidak ada gambarnya", "display has no picture") describes a symptom. A diagram can be helpful for troubleshooting the display. Classify as explicit only if the technician also asks to see a figure.
+const FIGURE_INTENT_PROMPT = `Decide if a heavy-equipment chat message needs an OFFICIAL MANUAL FIGURE, and which one. Ignore Indonesian chat typos (gmbr/gbr/gambat=gambar, kirimkn=kirim, dmn=dimana, ynit=unit). Resolve short follow-ups ("gambarnya kirim", "mana gambarnya", "cek lagi") from context.
+Blank screen symptom ("monitor on tidak ada gambarnya") = troubleshooting (helpful), NOT explicit unless asking for a diagram.
 
 show:
-- "explicit": the technician asks to SEE something — gambar/foto/skema/diagram/wiring/circuit/pinout/kirim gambar/tampilkan/ngga ad gmbrnya/give me the detail picture/show me the diagram,
-  where a component is (letak/posisi/lokasi/dimana), inner parts/gambar urai.
-- "helpful": not asked, but one official figure clearly helps: how a specific component works, a procedure on a specific component
-  (bongkar/pasang/rakit/setel/ukur), a wiring/connector/pin check, a symptom tied to one component or system.
-  Bolt tightening torque / tightening order (torsi baut, urutan pengencangan) is "helpful" with purpose "spesifikasi" — the manual
-  figure shows the bolt numbering.
-- "none": price/stock/promo, part-number list only, a single value (berat, kapasitas, tekanan standar), service-interval
-  part lists, greetings, chat about the assistant, off-topic.
+- "explicit": asks to SEE figure/foto/skema/diagram/wiring/pinout/inner parts/exploded view, or physical location (letak/posisi/dimana).
+- "helpful": component operation, teardown/assembly/adjustment/measurement procedure, wiring/pin check, component/system symptom, or bolt tightening torque/order (purpose spesifikasi).
+- "none": price/promo, PN list only, single value (berat/kapasitas/tekanan standar), service-interval parts, greetings, off-topic.
 
-purpose (what the figure must show):
-letak = physical location/layout | cara_kerja = how it works, cross-section, function, oil flow | wiring = electrical circuit / wire path
-konektor = connector, pin, housing | bongkar = disassembly/overhaul | rakit = assembly / installing inner parts (pemasangan)
-lepas_pasang = removal & installation of a whole unit | urai = exploded view, inner parts, part-number positions
-tes = test/measurement/adjustment procedure | troubleshooting = symptom diagnosis | foto_unit = photos/appearance/design of the machine
-spesifikasi = dimensions, working range, spec sheet, bolt tightening torque/order | perawatan = maintenance, greasing, oil/filter service
-pengoperasian = operating controls, switches, monitor screens | umum = anything else
+purpose: letak | cara_kerja (operation/cross-section/oil flow) | wiring (circuit/path) | konektor (pin/housing) | bongkar | rakit | lepas_pasang | urai (exploded/inner parts) | tes (measurement/adjustment) | troubleshooting | foto_unit (whole-machine/brand photos) | spesifikasi (dimensions/working range/spec/bolt torque) | perawatan | pengoperasian | umum.
 
-component: ONLY the component's own name as used in Hitachi manuals, 1-4 words, no model names. NEVER add what kind of
-picture is wanted ("inner parts", "cross section", "potongan", "detail", "diagram", "data", "function", "layout") — that goes in purpose.
-Translate: pompa utama -> main pump,
-motor swing -> swing motor, EC motor / motor gas -> stepping motor, lampu depan/kerja -> work light, aki -> battery,
-kunci kontak -> key switch, sensor tekanan pompa -> pump delivery pressure sensor, N sensor -> engine speed sensor.
-Engine valve train (klep / katup / valve engine — NOT hydraulic valves): seat klep / dudukan klep / valve insert -> valve seat insert,
-kedalaman / ketinggian / tinggi klep terhadap cylinder head -> valve depression, lebar kontak klep -> valve contact width,
-skir klep / lapping -> valve seat insert (purpose tes). Never answer with the bare word "valve" for an engine question.
-Read a request for a component drawing in the context of the last technical question. "Kirim desain gambarnya" after a swing motor question asks for the motor cross-section. Reserve whole-machine photos for requests about the appearance of the unit.
-Keep the assembly if it distinguishes the part. "make up valve di swing" -> "swing make-up valve".
-Two components linked by a path ("dari X ke Y") -> "X + Y". Empty "" only for whole-machine photos or spec sheets.
-system: "hidrolik" for hydraulic parts/circuits, "listrik" for electrical, otherwise "".
-For cylinder identification by manufacturer, use foto_unit with the manufacturers named (e.g. "HENGLI + KYB"). For a serial-number changeover table, use spesifikasi with component "serial number break". Keep HPB bulletin references verbatim in partNumbers.
-partNumbers: part numbers literally written in the message (e.g. "4179155", "YA00001400"), otherwise [].
-optional: true only when attachment/breaker/optional is mentioned.
-fullSheet: true ONLY when the technician explicitly asks for the WHOLE/complete diagram sheet ("diagram hidrolik lengkap",
-"full circuit", "skema keseluruhan", "lembar penuh", "semua rangkaian listrik"). Otherwise false. Keep the full sheet variant in component, including numbered harnesses ("overload alarm harness 2") or electrical options ("air conditioner", "auto shut-down"). An unspecified full circuit has component "".
+component: Hitachi manual English name (1-4 words, no model names, never include "inner parts/cross section/diagram/layout/function").
+Map: pompa utama→main pump, motor swing→swing motor, EC motor/motor gas→stepping motor, lampu kerja→work light, aki→battery, kunci kontak→key switch, N sensor→engine speed sensor.
+Engine valve train: seat/dudukan klep→valve seat insert; tinggi/kedalaman klep→valve depression; lebar kontak→valve contact width; skir klep→valve seat insert (tes). Never bare "valve" for engine.
+Keep distinguishing assembly ("make up valve di swing"→"swing make-up valve"). Path "dari X ke Y"→"X + Y". Empty "" only for whole-machine photos or full spec/circuit sheets.
+Specific symptoms never bare "engine"/"smoke": asap putih→white exhaust smoke; asap hitam→dark exhaust smoke; setel klep→valve clearance (tes).
+Cylinder brand ID→foto_unit + "HENGLI + KYB". S/N changeover table→spesifikasi + "serial number break".
+system: "hidrolik" | "listrik" | "". partNumbers: literal PNs/HPB codes in message only, else []. optional: true only if attachment/breaker/optional mentioned.
+fullSheet: true ONLY when asking for complete diagram sheet ("diagram hidrolik lengkap", "full circuit", "lembar penuh", named harness sheet like "overload alarm harness 2" or option "air conditioner"); else false.
 
-Examples (show / purpose / component):
-- "gambat inner parts arm regenerative dan fungsiny" → explicit / cara_kerja / arm regenerative valve. "data inner parts main pump" → explicit / urai / main pump. "potongan main pump" → explicit / cara_kerja / main pump.
-- "Gmbatny kirim" after correcting an installation question to plate valve → explicit / rakit / valve plate. For pins on the EC motor cable → helpful / konektor / stepping motor. For the path from EC motor to ECU → explicit / wiring / stepping motor + ECF.
-- "berapa torsi baut cylinder head" → helpful / spesifikasi / cylinder head bolt. "mna gambarnya" after that → explicit, same purpose and component. Engine valve height for fitting an insert → helpful / spesifikasi / valve depression + valve seat insert.
-- A relay location → explicit / letak / named relay. A swing failure → helpful / troubleshooting / swing. Asking for its inspection drawing → explicit / tes / swing.
-- Symptoms and checks name the specific subject, never just "engine", "mesin", "engine valve" or "smoke": "unit ngasep putih" / "asap putih tebal" → helpful / troubleshooting / white exhaust smoke (black smoke → dark exhaust smoke); "cara pengecekan valve pada engine" / "setel klep" → helpful / tes / valve clearance; "spesifikasi swing motor" → helpful / spesifikasi / swing motor.
-- Working range → spesifikasi / working range; side cab glass dimensions → spesifikasi / cab glass. A part photo by literal PN → explicit / urai, with the PN in partNumbers.
-- "Foto unitny" → explicit / foto_unit / "". "kirim diagram hidrolik lengkap" → explicit / wiring / "" with system hidrolik and fullSheet true.
-- No drawing helps → none / umum / "": "harga seal kit swing motor", "berapa berat travel device", "parts ps 2000 jam", "Hei gemini".
-
-Output ONE line of JSON with exactly: show, purpose, component, system, partNumbers, optional, fullSheet.`;
+Examples: "gambat inner parts arm regenerative & fungsinya"→explicit/cara_kerja/arm regenerative valve; "torsi baut cylinder head"→helpful/spesifikasi/cylinder head bolt; "jalur EC motor ke ECU"→explicit/wiring/stepping motor + ECF; "foto unitny"→explicit/foto_unit/""; "harga seal kit swing"→none/umum/"".
+Output ONE JSON line with exact keys: show, purpose, component, system, partNumbers, optional, fullSheet.`;
 
 export async function analyzeFigureIntent(userInput: string, history: Message[]): Promise<FigureIntent | null> {
   const ctx = history.slice(-4).filter(m => m.content?.trim())
@@ -215,6 +218,9 @@ function ctxSnippet(m: Message): string {
 }
 
 const AFFIRM_RE = /^(?:(?:ya|iya|oke?|okay|okey|sip|siap|boleh|mau|yoi|yup|yes|yep|lanjut|lanjutkan|sekalian|tampilkan|coba|silakan|silahkan|gas|yuk|ayo|tolong|please|sure|dong|deh|aja|saja)[\s.!,]*){1,4}$/i;
+const OFFER_VERB = '(?:tampilkan|tampilin|cek(?:kan)?|carikan|cari|lihat|tarik|siapkan|bantu|jelaskan|lanjut(?:kan)?|kasih|beri(?:kan)?|tunjukkan|bahas|ambil|kita\\s+cek|kita\\s+lihat)';
+const OFFER_PREFIX_RE = new RegExp(`\\b(?:mau|perlu|ingin|butuh|apakah)\\s+(?:saya|aku|kita|kami)?\\s*(?:sekalian|juga)?\\s*${OFFER_VERB}?\\s*(?:sekalian|juga)?`, 'gi');
+const OFFER_LEAD_RE = new RegExp(`^\\s*${OFFER_VERB}\\s+`, 'i');
 
 export function extractLastOffer(history: Message[]): string | null {
   const last = [...history].reverse().find(m => m.role === 'assistant' && m.content?.trim());
@@ -222,11 +228,10 @@ export function extractLastOffer(history: Message[]): string | null {
   const tail = last.content.trim().split('\n').map(l => l.trim()).filter(Boolean).slice(-3).join(' ');
   const m = tail.match(/([^.!?]*\?)\s*$/);
   if (!m) return null;
-  const VERB = '(?:tampilkan|tampilin|cek(?:kan)?|carikan|cari|lihat|tarik|siapkan|bantu|jelaskan|lanjut(?:kan)?|kasih|beri(?:kan)?|tunjukkan|bahas|ambil|kita\\s+cek|kita\\s+lihat)';
   let q = m[1].trim()
     .replace(/\?$/, '')
-    .replace(new RegExp(`\\b(?:mau|perlu|ingin|butuh|apakah)\\s+(?:saya|aku|kita|kami)?\\s*(?:sekalian|juga)?\\s*${VERB}?\\s*(?:sekalian|juga)?`, 'gi'), ' ')
-    .replace(new RegExp(`^\\s*${VERB}\\s+`, 'i'), ' ')
+    .replace(OFFER_PREFIX_RE, ' ')
+    .replace(OFFER_LEAD_RE, ' ')
     .replace(/[-‐]?\bnya\b/gi, '')
     .replace(/\b(?:sekalian|juga|dong|ya|deh|saja|aja|kalau|kalo|perlu)\b/gi, ' ')
     .replace(/^[\s,;:–—-]+|[\s,;:–—-]+$/g, '')
@@ -301,30 +306,12 @@ export function fallbackDecompose(query: string): string[] {
   return attrs.slice(0, 4).map(a => `${subject} ${a}`);
 }
 
+const DECOMPOSE_SYS = `Split a heavy-equipment query into independent English sub-queries (ONE info-need each, no model names). Output ONLY a JSON array of strings (max 4).
+Split across kinds even on the same component: PN/price · procedure (removal/installation/disassembly/adjustment) · numeric spec (weight/pressure/torque/capacity/clearance) · symptom · interval. Connectors: dan, sama, ama, sm, plus, trus, sekalian, beserta, serta, juga, "+".
+Resolve references (itu/ini/nya/tadi) from context. Keep named doc, assembly, test point, and condition on each applicable sub-query.
+Examples: "PN valve swing motor sama cara pasangnya"→["swing valve part number","swing device removal installation procedure"]; "berat swing motor dan PN rotor"→["swing motor weight","rotor part number"]; "harga filter oli sekalian interval gantinya"→["engine oil filter price","engine oil filter replacement interval"]; single need ("kenapa swing lambat")→["swing motor slow response"].`;
+
 export async function decomposeAspects(query: string, history: Message[] = []): Promise<string[]> {
-  const SYS = `Break a heavy-equipment query into independent English sub-queries — ONE information-need each. Translate Indonesian → English technical terms. NO model names. Output ONLY a JSON array of strings (max 4), no markdown, no preamble.
-
-SPLIT whenever the technician asks for MORE THAN ONE KIND of information — even about the SAME component. Kinds: part number/price · procedure (removal, installation, disassembly, adjustment) · numeric spec (weight, pressure, torque, capacity, clearance) · symptom/diagnosis · maintenance interval.
-A procedure request is ALWAYS its own sub-query — it lives in a different manual than part numbers.
-
-Indonesian connectors include: dan, sama, ama, plus, trus, terus, sekalian, beserta, serta, juga, "+".
-
-RESOLVE references (itu/ini/nya/tadi/tersebut) to the concrete component from the conversation context.
-Preserve the requested document name, assembly, measurement point and operating condition on each sub-query they apply to. A source named for one clause applies to that clause.
-
-Examples:
-"carikan part number valve swing motor sama cara pasangnya" -> ["swing valve part number","swing device removal installation procedure"]
-"PN seal kit swing trus langkah bongkarnya" -> ["swing motor seal kit part number","swing motor disassembly procedure"]
-"berat swing motor dan partnumber rotor" -> ["swing motor weight","rotor part number"]
-"part number travel device dan beratnya" -> ["travel device part number","travel device weight"]
-"diameter pin bucket dan part numbernya" -> ["bucket pin diameter","bucket pin part number"]
-"harga filter oli sekalian interval gantinya" -> ["engine oil filter price","engine oil filter replacement interval"]
-"swing lambat dan pump bocor" -> ["swing motor slow response","hydraulic pump leak"]
-[ctx: bahas swing motor] "berat dan diameternya" -> ["swing motor weight","swing motor diameter"]
-
-Single information-need → return ONE item:
-"kenapa swing lambat" -> ["swing motor slow response"]
-"harga seal kit swing" -> ["swing motor seal kit price"]`;
   const ctx = history.slice(-4)
     .filter(m => m.content?.trim())
     .map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${m.content.slice(0, 300)}`)
@@ -334,7 +321,7 @@ Single information-need → return ONE item:
   try {
     const res = await stage('intent', () => callProxy({
       contents: [{ role: 'user', parts: [{ text: userMsg }] }],
-      systemInstruction: { parts: [{ text: SYS }] },
+      systemInstruction: { parts: [{ text: DECOMPOSE_SYS }] },
       generationConfig: { maxOutputTokens: 150, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
     }, false, INTENT_MODEL));
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();

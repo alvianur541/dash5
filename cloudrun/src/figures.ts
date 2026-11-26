@@ -348,11 +348,15 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   const tanpaTag = terms.filter(t => !tag.has(t));
   const frasa = tanpaTag.filter(t => t.includes(' '));
   const perSubject = it.matchHeading ? it.component.split('+').map(s => [s.trim()]) : [];
-  const searches = perSubject.length ? perSubject : [terms, tanpaTag, frasa,
+  const searches = perSubject.length ? perSubject : [
+    terms,
     ...(it.purpose === 'spesifikasi' && tanpaTag.length ? [[...tanpaTag, 'maintenance standard', '#workshop']] : []),
     ...(JUDUL_PROSEDUR[it.purpose] && it.component.trim() && !it.component.includes('+')
-      ? [[...JUDUL_PROSEDUR[it.purpose]!.map(v => `${v} of ${it.component.trim().toLowerCase()}`), '#workshop']] : [])];
-  const kueri = searches.filter((t, i, all) => t.length && all.findIndex(x => x.join('|') === t.join('|')) === i);
+      ? [[...JUDUL_PROSEDUR[it.purpose]!.map(v => `${v} of ${it.component.trim().toLowerCase()}`), '#workshop']] : []),
+    tanpaTag,
+    frasa,
+  ];
+  const kueri = searches.filter((t, i, all) => t.length && all.findIndex(x => x.join('|') === t.join('|')) === i).slice(0, perSubject.length || 3);
   if (!kueri.length) kueri.push([]);
   let data = await Promise.all(kueri.map(t => cariKandidat(model, it, t, null))).then(hasil => {
     const ok = hasil.filter((h): h is FigureCandidate[] => Array.isArray(h));

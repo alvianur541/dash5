@@ -246,19 +246,30 @@ export async function generateResponseStream(
 
   const casualExact = isCasualExact(q);
   const { isFaultCode, codes } = detectFaultCodeInQuery(q);
-  if (!casualExact && !isFaultCode && !extractPartNumber(q)) hangatkanDb(model);
+  const hasServiceInterval = !isFaultCode && serviceIntervalHours(q) !== null;
+  const partsPath = (!resolved.manualTopic?.matchFigureHeading && isPartsQuery(q)) || hasServiceInterval;
   const omitFigures = declinesFigures(trimmed);
   const figCfg = omitFigures ? undefined : deps().figures;
-  if (figCfg?.enabled && !casualExact) hangatkanGambar(model);
   const drawingOnly = drawingOnlyRequest(trimmed);
   const repeatDrawing = repeatingDrawing(trimmed, resolved.userContext);
   const explicitFigure = wantsFigure(trimmed) || drawingOnly || repeatDrawing;
+  const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
+  const boomLength = model === 'ZX48U-5A' && /\b(?:panjang\s+boom(?:nya|ny)?|boom(?:nya|ny)?\s+(?:length|panjang))\b/i.test(trimmed)
+    && !/\b(?:cylinder|silinder|pin|hose|selang|wiring|pn|part number)\b/i.test(trimmed);
+  const hasDetFigure = !!resolved.manualTopic || pinSpec || boomLength || !!resolved.functionComponent;
+  const nonVisualSingleValue = !explicitFigure && !resolved.userContext.length && !isSymptomQuery(q)
+    && /\b(?:berat\w*|weight|bobot|kapasitas|capacity|konsumsi\s*(?:solar|bbm|bahan\s+bakar)|fuel\s*consumption|ampere|amper)\b/i.test(trimmed)
+    && !/\b(?:torsi|torque|baut|bolt|pin|bushing|working\s*range|jangkauan|boom|arm|dimensi|dimensions?|ukuran|clearance|celah|valve|klep)\b/i.test(trimmed);
+  const skipFigureLlm = !hasDetFigure && !explicitFigure && (
+    (partsPath && !(figCfg?.autoOnPn && extractPartNumber(q)))
+    || (isFaultCode && !resolved.component)
+    || nonVisualSingleValue
+  );
+  if (!casualExact && !isFaultCode && !extractPartNumber(q) && !hasServiceInterval && !resolved.manualTopic && !resolved.functionComponent) hangatkanDb(model);
+  if (figCfg?.enabled && !casualExact && !skipFigureLlm) hangatkanGambar(model);
   const namedSource = namedManualCategory(q);
   const figureSource = namedSource === 'BROSUR MANUAL' ? 'BROCHURE' : namedSource ?? (resolved.manualTopic?.matchFigureHeading ? resolved.manualTopic.kategori : undefined);
-  const figPromise = figCfg?.enabled && !casualExact ? stage('figures', async () => {
-    const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
-    const boomLength = model === 'ZX48U-5A' && /\b(?:panjang\s+boom(?:nya|ny)?|boom(?:nya|ny)?\s+(?:length|panjang))\b/i.test(trimmed)
-      && !/\b(?:cylinder|silinder|pin|hose|selang|wiring|pn|part number)\b/i.test(trimmed);
+  const figPromise = figCfg?.enabled && !casualExact && !skipFigureLlm ? stage('figures', async () => {
     const topic = resolved.manualTopic;
     const dibaca: FigureIntent | null = topic
       ? { show: explicitFigure ? 'explicit' : 'helpful', purpose: topic.purpose, component: topic.component,
@@ -296,13 +307,11 @@ export async function generateResponseStream(
     return lookupFigures(model, { ...it, source: figureSource }, emb);
   }) : null;
 
-  const hasServiceInterval = !isFaultCode && serviceIntervalHours(q) !== null;
-
   const routeResult = isFaultCode
     ? await resolveFaultCodes(codes, model, emit, lang)
     : !resolved.manualTopic && isMultiAspectQuery(q)
       ? await resolveMultiAspectQuery(q, history, model, emit)
-      : ((!resolved.manualTopic?.matchFigureHeading && isPartsQuery(q)) || hasServiceInterval)
+      : partsPath
         ? await resolvePartsQuery(q, history, model, emit)
         : await resolveNaturalLanguageQuery(q, history, model, emit);
 
