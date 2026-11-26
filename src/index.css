@@ -698,26 +698,24 @@ img {
 }
 .unit-turntable-stage {
   position: relative;
-  width: min(96cqw, 88cqh, 660px);
-  aspect-ratio: 1040 / 576;
-  cursor: grab;
+  display: block;
+  width: min(96cqw, 86cqh, 660px);
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   outline: none;
 }
-.unit-turntable-stage:active { cursor: grabbing; }
 .unit-turntable-stage:focus,
 .unit-turntable-stage:focus-visible {
   outline: none;
 }
-.unit-turntable-tilt {
-  position: absolute;
-  inset: 0;
-  will-change: transform;
-}
-.unit-turntable-canvas,
-.unit-turntable-fallback {
+.unit-turntable-img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -725,51 +723,70 @@ img {
   display: block;
   object-fit: contain;
   pointer-events: none;
+  opacity: 0;
+  transform: scale(0.985);
+  transition: opacity 220ms cubic-bezier(.22,1,.36,1), transform 260ms cubic-bezier(.22,1,.36,1);
+  will-change: opacity, transform;
 }
-.unit-turntable-line {
+.unit-turntable-img.is-active {
+  opacity: 1;
+  transform: scale(1);
+}
+.unit-turntable-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+}
+.unit-turntable-tab {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: min(60cqw, 240px);
-  height: 22px;
-  margin-top: -2px;
-  padding: 0;
+  padding: 4px 10px;
   border: none;
+  border-radius: 999px;
   background: transparent;
-  color: color-mix(in srgb, var(--text-muted) 58%, transparent);
-  cursor: grab;
-  touch-action: pan-y;
-  transition: color 160ms ease, opacity 160ms ease;
+  color: color-mix(in srgb, var(--text-muted) 68%, transparent);
+  font: 550 11px/1 var(--font-ui);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 160ms ease, background-color 160ms ease;
 }
-.unit-turntable-line:active { cursor: grabbing; }
-.unit-turntable-line::after {
+.unit-turntable-tab::after {
   content: "";
   position: absolute;
-  inset: -8px 0;
-}
-.unit-turntable-line svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-  overflow: visible;
-}
-.unit-turntable-deg {
-  position: absolute;
+  left: 50%;
   bottom: 0;
-  font: 550 10.5px/1 var(--font-ui);
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
-  word-spacing: normal;
+  width: 14px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: var(--accent-main);
+  transform: translateX(-50%) scaleX(0);
+  opacity: 0;
+  transition: transform 200ms cubic-bezier(.22,1,.36,1), opacity 160ms ease;
 }
-.unit-turntable-line.is-spinning {
-  color: var(--accent-main);
+.unit-turntable-tab.is-active {
+  color: var(--text-primary);
+}
+.unit-turntable-tab.is-active::after {
+  transform: translateX(-50%) scaleX(1);
+  opacity: 1;
+}
+.unit-turntable-tab:focus-visible {
+  outline: 1.5px solid var(--accent-main);
+  outline-offset: 1px;
 }
 @media (hover: hover) {
-  .unit-turntable-line:hover {
+  .unit-turntable-tab:hover {
     color: var(--text-secondary);
   }
-  .unit-turntable-line.is-spinning:hover {
-    color: var(--accent-main);
+  .unit-turntable-tab.is-active:hover {
+    color: var(--text-primary);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .unit-turntable-img {
+    transition: opacity 120ms ease;
+    transform: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -783,7 +800,7 @@ img {
 }
 @container welcome (max-height: 240px) {
   .unit-turntable-stage { width: min(190px, 52cqh); }
-  .unit-turntable-line { display: none; }
+  .unit-turntable-nav { display: none; }
 }
 @container welcome (max-height: 145px) {
   .unit-turntable { display: none; }
