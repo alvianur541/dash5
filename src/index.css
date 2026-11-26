@@ -613,9 +613,9 @@ img {
 }
 .welcome-header .unit-icon { width: min(70cqw, 58cqh, 360px); height: auto; }
 .welcome-header h1 {
-  margin-top: 18px; max-width: 100%; display: block;
-  font: 700 clamp(22px, 4.2cqi, 36px)/1.25 var(--font-heading); color: var(--text-primary);
-  letter-spacing: -.02em; word-spacing: normal; text-wrap: balance; overflow-wrap: anywhere;
+  margin-top: 18px; max-width: 100%; display: block; white-space: nowrap;
+  font: 700 clamp(14px, calc(100cqi / (var(--len, 29) * .56 + 2.4)), 36px)/1.25 var(--font-heading); color: var(--text-primary);
+  letter-spacing: -.02em; word-spacing: normal;
 }
 .welcome-title-tail { white-space: nowrap; }
 .welcome-chat-icon {

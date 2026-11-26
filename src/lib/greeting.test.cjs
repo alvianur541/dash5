@@ -64,7 +64,9 @@ test('sambutan mengikuti contoh: judul rata + lencana chat, kata kunci & tombol 
   assert.doesNotMatch(css, /--welcome-face|--photo-face|--photo-ink/);
   const blok = css.slice(css.indexOf('.welcome-header {'), css.indexOf('@keyframes welcome-arrive'));
   assert.doesNotMatch(blok, /background-clip: text/);
-  assert.match(blok, /\.welcome-header h1 \{[^}]*display: block[^}]*\}/);
+  assert.match(blok, /\.welcome-header h1 \{[^}]*display: block; white-space: nowrap;[^}]*\}/);
+  assert.match(blok, /\.welcome-header h1 \{[^}]*font: 700 clamp\(14px, calc\(100cqi \/ \(var\(--len, 29\) \* \.56 \+ 2\.4\)\), 36px\)/);
+  assert.match(app, /<h1 id="welcome-title" style=\{\{ '--len': greetingHead\.length \+ greetingTail\.length \}/);
   assert.match(blok, /\.welcome-title-tail \{ white-space: nowrap; \}/);
   assert.match(blok, /\.welcome-chat-icon \{[^}]*vertical-align: middle[^}]*width: 1\.3em; height: 1\.3em/);
   assert.match(blok, /\.welcome-chat-icon \{[^}]*background: color-mix\(in srgb, var\(--accent-main\) 14%, transparent\)[^}]*color: var\(--accent-main\)/);
