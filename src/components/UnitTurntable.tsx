@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent } from 'react';
 
 const FRAME_DEGREES = [
-  0, 16, 34, 48, 54, 60, 74, 84, 92, 106, 120, 127, 134, 141, 148, 164,
-  180, 194, 208, 215, 222, 234, 240, 246, 258, 264, 270, 285, 298, 310, 322, 328, 334, 348,
+  0, 16, 34, 41, 48, 54, 60, 74, 84, 92, 106, 120, 127, 134, 141, 148, 164,
+  180, 194, 208, 215, 222, 234, 240, 246, 258, 264, 270, 285, 298, 304, 310, 322, 328, 334, 346,
 ] as const;
 const FRAME_URLS = FRAME_DEGREES.map(d => `/unit-models/zx200-360/${String(d).padStart(3, '0')}.webp`);
 const FRAME_COUNT = FRAME_DEGREES.length;
-const HERO_INDEX = 5;
+const HERO_INDEX = 6;
 const INITIAL_DEG = FRAME_DEGREES[HERO_INDEX];
 
 function normDeg(d: number): number {

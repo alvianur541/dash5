@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
               urlPattern: /\/unit-models\/zx200-360\/\d{3}\.webp$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'unit-360-v5',
+                cacheName: 'unit-360-v6',
                 expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 30 },
                 cacheableResponse: { statuses: [0, 200] },
               },
