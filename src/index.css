@@ -130,7 +130,7 @@ img {
 
 .markdown-body {
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 400;
   line-height: 1.72;
   color: var(--text-body);
@@ -152,7 +152,7 @@ img {
 .markdown-body :is(h1, h2, h3) + .md-source { margin-top: -0.15em; }
 .markdown-body .md-cite {
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
   word-spacing: normal;
@@ -181,8 +181,8 @@ img {
 .markdown-body .md-price-src:hover { background: color-mix(in srgb, var(--accent-main) 16%, transparent); }
 .markdown-body .md-val {
   font-family: var(--font-mono);
-  font-size: 13.5px;
-  font-weight: 550;
+  font-size: 14px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--text-primary);
@@ -220,14 +220,14 @@ img {
 
 .markdown-body code {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.07);
   border: none;
   border-radius: 6px;
-  padding: 0.12em 0.42em;
+  padding: 0.08em 0.38em;
   letter-spacing: 0;
   word-spacing: normal;
 }
@@ -253,7 +253,7 @@ img {
   padding: 0.18em 0 0.18em 1em;
   border-left: 2.5px solid color-mix(in srgb, var(--accent-main) 72%, transparent);
   color: var(--text-body);
-  font-size: 14.5px;
+  font-size: 14px;
 }
 .markdown-body blockquote p:last-child { margin-bottom: 0; }
 
@@ -288,9 +288,9 @@ img {
   margin-top: 1.65em;
   margin-bottom: 0.55em;
 }
-.markdown-body h1 { font-size: 20px; }
-.markdown-body h2 { font-size: 17.5px; }
-.markdown-body h3 { font-size: 15.5px; }
+.markdown-body h1 { font-size: 17px; }
+.markdown-body h2 { font-size: 16px; }
+.markdown-body h3 { font-size: 15px; }
 
 .markdown-body > h1:first-child,
 .markdown-body > h2:first-child,
@@ -317,7 +317,7 @@ img {
   word-spacing: normal;
   width: max-content; min-width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.55;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.005em;
@@ -331,7 +331,7 @@ img {
   padding: 10px 14px;
   text-align: left;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--text-secondary);
   border-bottom: 1px solid var(--tbl-border);
   white-space: nowrap;
@@ -567,7 +567,7 @@ img {
   border-radius: 22px;
   padding: 10px 18px;
   font-family: var(--font-sans);
-  font-size: 15px; font-weight: 400; line-height: 1.65;
+  font-size: 14px; font-weight: 400; line-height: 1.65;
   letter-spacing: -0.005em;
   word-spacing: normal;
   color: var(--text-primary);
@@ -765,25 +765,16 @@ img {
 .table-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 10px 6px 16px;
+  justify-content: flex-end;
+  padding: 4px 8px;
   border-top: 1px solid var(--tbl-border);
   background: var(--tbl-head-bg);
 }
-.table-tools-hint {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 450;
-  color: var(--text-muted);
-  letter-spacing: 0;
-  word-spacing: normal;
-}
 .table-expand-btn {
-  margin-left: auto;
-  gap: 6px;
-  height: 30px; padding: 0 11px; border-radius: 999px;
-  font-size: 12px; font-weight: 550; font-family: var(--font-sans);
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -792,7 +783,7 @@ img {
   transition: background 0.15s, color 0.15s, transform 0.12s;
 }
 .table-expand-btn:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); color: var(--text-primary); }
-.table-expand-btn:active { transform: scale(0.95); }
+.table-expand-btn:active { transform: scale(0.92); }
 
 .table-image-body {
   flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
@@ -848,7 +839,7 @@ img {
 .pocket-modal-inner { max-width: 720px; margin: 0 auto; padding: 16px 18px 28px; }
 .pocket-question {
   font-family: var(--font-sans);
-  font-size: 15px; line-height: 1.65;
+  font-size: 14px; line-height: 1.65;
   word-spacing: normal;
   color: var(--text-primary);
   background: var(--bg-card-hover);
@@ -1069,13 +1060,13 @@ table.sticky-col-3 th:nth-child(3), table.sticky-col-3 td:nth-child(3) {
   box-shadow: inset -1px 0 0 var(--border-main), 6px 0 10px -6px rgba(0,0,0,0.12);
 }
 table.sticky-pn thead th { background: var(--tbl-head-bg); }
-.markdown-body td.md-price-note { color: var(--text-muted); font-weight: 400; font-size: 13px; }
-.markdown-body td.md-num { white-space: nowrap; font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.markdown-body td.md-price { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--text-primary); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.markdown-body td.md-price-note { color: var(--text-muted); font-weight: 400; font-size: 14px; }
+.markdown-body td.md-num { white-space: nowrap; font-family: var(--font-mono); font-size: 14px; font-weight: 500; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.markdown-body td.md-price { font-family: var(--font-mono); font-size: 14px; font-weight: 500; color: var(--text-primary); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .markdown-body tbody td, .markdown-body td.md-text { white-space: nowrap; }
-.markdown-body td.md-long { white-space: normal; min-width: 16em; max-width: 24em; }
-.markdown-body table code { font-family: var(--font-mono); font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; color: var(--text-primary); background: transparent; padding: 0; border-radius: 4px; }
-.markdown-body table code.code-copy { font-size: 13px; background: transparent; padding: 0; }
+.markdown-body td.md-long { white-space: normal; min-width: 15em; max-width: 20em; }
+.markdown-body table code { font-family: var(--font-mono); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-primary); background: transparent; padding: 0; border-radius: 4px; }
+.markdown-body table code.code-copy { font-size: 14px; background: transparent; padding: 0; }
 @media (hover: hover) {
   .markdown-body table code.code-copy:hover { background: color-mix(in srgb, var(--accent-main) 12%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-main) 12%, transparent); }
 }

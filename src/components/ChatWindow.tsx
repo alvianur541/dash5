@@ -90,7 +90,6 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
       </div>
       {onSave && (
         <div className="table-tools">
-          {sticky && <span className="table-tools-hint">Ketuk PN untuk salin</span>}
           <button
             className="table-expand-btn"
             onClick={() => {
@@ -100,8 +99,7 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
             aria-label="Simpan tabel jadi gambar"
             title="Simpan gambar"
           >
-            <ImageDown size={14} />
-            <span>Simpan gambar</span>
+            <ImageDown size={15} />
           </button>
         </div>
       )}
@@ -120,7 +118,7 @@ function Cite({ text }: { text: string }) {
   return <span className="md-cite"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{stripParens(text)}</span>;
 }
 
-const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle)\b[^()]{0,140}\))/;
+const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle|MANUAL|CATALOG|KATALOG|BULLETIN|NEWS|BROSUR|PROMO|DIAGRAM|PRINCIPLE|OH Package|OH PACKAGE|Periodic Maintenance)\b[^()]{0,140}\))/;
 
 function withCites(children: ReactNode): ReactNode {
   const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : part));

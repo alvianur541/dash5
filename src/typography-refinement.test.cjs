@@ -7,9 +7,9 @@ const css = read('index.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].trim() === selector).map(m => m[2]).join(';');
 const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1].trim();
 
-test('conversation prose and user messages share 15px Gemini scale above 14px sidebar', () => {
-  for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
-    assert.equal(property(selector, 'font-size'), '15px');
+test('conversation prose, user messages, tables, codes and sidebar share a uniform 14px scale', () => {
+  for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question', '.markdown-body table', '.markdown-body thead th', '.markdown-body code', '.markdown-body .md-val']) {
+    assert.equal(property(selector, 'font-size'), '14px');
   }
   assert.equal(property('.markdown-body', 'line-height'), '1.72');
   assert.equal(property('.user-bubble', 'line-height'), '1.65');
@@ -29,15 +29,17 @@ test('AI answers share Plus Jakarta Sans with input while codes and numbers use 
 
 test('heading size, weight and spacing establish a relative hierarchy', () => {
   const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
-  assert.deepEqual(sizes, [20, 17.5, 15.5]);
-  assert.ok(sizes.every(size => size > 15));
+  assert.deepEqual(sizes, [17, 16, 15]);
+  assert.ok(sizes.every(size => size > 14));
   assert.match(css, /font-weight: 600;[\s\S]*margin-top: 1\.65em;\s*margin-bottom: 0\.55em/);
 });
 
-test('Gemini-inspired answer styling preserves source book highlight, clean mono numbers, and flat table PNs', () => {
+test('Gemini-inspired answer styling preserves source book highlight, clean mono numbers, flat table PNs, and icon-only table save', () => {
+  const chat = read('components/ChatWindow.tsx');
   assert.equal(property('.markdown-body .md-val', 'background'), undefined);
   assert.match(rule('.markdown-body .md-cite'), /background: color-mix\(in srgb, var\(--accent-main\) 9%, transparent\)/);
-  assert.match(read('components/ChatWindow.tsx'), /<BookOpen\b/);
+  assert.match(chat, /<BookOpen\b/);
+  assert.doesNotMatch(chat, /Ketuk PN untuk salin|<span>Simpan gambar<\/span>/);
   assert.equal(property('.code-copy', 'border-bottom'), undefined);
   assert.equal(property('.markdown-body table code', 'background'), 'transparent');
   assert.equal(property('.markdown-body table code', 'padding'), '0');
@@ -47,9 +49,9 @@ test('Gemini-inspired answer styling preserves source book highlight, clean mono
   assert.notEqual(property('.markdown-body hr', 'display'), 'none');
 });
 
-test('composer is uniform 15px across screens (zoom locked by maximum-scale=1) with 24px leading', () => {
+test('composer is 15px on phones (zoom locked by maximum-scale=1), 14px on desktop, 24px leading', () => {
   const input = read('components/MessageInput.tsx');
-  assert.match(input, /font-ui text-\[15px\][^\n]+leading-\[24px\]/);
+  assert.match(input, /font-ui text-\[15px\] md:text-\[14px\][^\n]+leading-\[24px\]/);
 });
 
 test('surrounding navigation and modal roles stay subordinate to conversation prose', () => {
@@ -72,14 +74,14 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
 });
 
 test('table rows remain dense, nowrap and deliberately horizontally scrollable', () => {
-  assert.equal(property('.markdown-body table', 'font-size'), '13.5px');
+  assert.equal(property('.markdown-body table', 'font-size'), '14px');
   assert.match(rule('.markdown-body table'), /width: max-content; min-width: 100%/);
   assert.equal(property('.markdown-table-wrap', 'overflow-x'), 'auto');
   assert.match(css, /\.markdown-body tbody td, \.markdown-body td\.md-text \{ white-space: nowrap; \}/);
-  assert.match(css, /\.markdown-body td\.md-long \{ white-space: normal; min-width: 16em; max-width: 24em; \}/);
-  assert.equal(property('.markdown-body table code.code-copy', 'font-size'), '13px');
+  assert.match(css, /\.markdown-body td\.md-long \{ white-space: normal; min-width: 15em; max-width: 20em; \}/);
+  assert.equal(property('.markdown-body table code.code-copy', 'font-size'), '14px');
   assert.equal(property('.markdown-body code', 'font-family'), 'var(--font-mono)');
-  assert.equal(property('.markdown-body code', 'font-size'), '13px');
+  assert.equal(property('.markdown-body code', 'font-size'), '14px');
   assert.equal(property('.markdown-body table code', 'font-family'), 'var(--font-mono)');
   assert.equal(property('.markdown-body td.md-num', 'font-family'), 'var(--font-mono)');
   assert.equal(property('.markdown-body td.md-price', 'font-family'), 'var(--font-mono)');
