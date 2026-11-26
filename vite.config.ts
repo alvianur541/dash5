@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
           importScripts: ['/sw-cache-cleanup-v1.js'],
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,html,woff2}', 'unit-families/*.webp', 'unit-models/*.webp', 'unit-models/zx200-360/062.webp', 'hexindo-*-3d-*-v2.webp'],
+          globPatterns: ['**/*.{js,css,html,woff2}', 'unit-families/*.webp', 'unit-models/*.webp', 'hexindo-*-3d-*-v2.webp'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/(?:api|v1|supabase)(?:\/|$)/],
           runtimeCaching: [
@@ -34,11 +34,11 @@ export default defineConfig(({ mode }) => {
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: /\/unit-models\/zx200-360\/\d{3}\.webp$/i,
+              urlPattern: /\/unit-models\/zx200-5g\.glb$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'unit-360-v4',
-                expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheName: 'unit-3d-glb-v1',
+                expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 30 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
@@ -103,6 +103,7 @@ export default defineConfig(({ mode }) => {
             if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-core';
             if (/\/node_modules\/(react-markdown|remark-gfm|rehype-sanitize)\//.test(id)) return 'markdown';
             if (id.includes('/node_modules/motion')) return 'motion';
+            if (id.includes('/node_modules/three/')) return 'three';
             if (id.includes('/node_modules/@supabase/')) return 'supabase';
           },
         },

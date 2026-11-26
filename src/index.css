@@ -698,7 +698,7 @@ img {
 }
 .unit-turntable-stage {
   position: relative;
-  width: min(96cqw, 86cqh, 620px);
+  width: min(96cqw, 88cqh, 680px);
   aspect-ratio: 920 / 510;
   cursor: grab;
   touch-action: pan-y;
@@ -711,11 +711,6 @@ img {
 .unit-turntable-stage:focus-visible {
   outline: none;
 }
-.unit-turntable-tilt {
-  position: absolute;
-  inset: 0;
-  will-change: transform;
-}
 .unit-turntable-canvas,
 .unit-turntable-fallback {
   position: absolute;
@@ -725,7 +720,11 @@ img {
   display: block;
   object-fit: contain;
   pointer-events: none;
+  transition: opacity 260ms ease;
 }
+.unit-turntable-canvas { opacity: 0; }
+.unit-turntable-canvas.is-ready { opacity: 1; }
+.unit-turntable-fallback.is-hidden { opacity: 0; }
 .unit-turntable-line {
   position: relative;
   display: grid;
