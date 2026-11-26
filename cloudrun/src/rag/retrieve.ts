@@ -236,9 +236,10 @@ export async function rankAndSelect(
   const KW_DIJAMIN = 2;
   let hasUnscoredNumericPin = false;
   if (wantsNumericAnswer && top.length > 0) {
+    const HAS_UNIT_RE = /\d+(?:\.\d+)?\s*(?:MPa|kPa|kgf|bar|psi|N·m|Nm|L\/min|min-1|rpm|mm|cm3|cm³|kg|°C|Ah|V|Ω|kW|m3|m³|km\/h|L\b)/i;
     const kandidat = rankedDocs
       .slice(0, KW_DIJAMIN)
-      .filter(c => c && inScope(c) && !top.some(t => t.content === c));
+      .filter(c => c && inScope(c) && HAS_UNIT_RE.test(c) && !top.some(t => t.content === c));
     if (kandidat.length > 0) {
       hasUnscoredNumericPin = kandidat.some(c => !reranked.some(r => r.content === c));
       top = [top[0], ...kandidat.map(c => ({ content: c, score: reranked.find(r => r.content === c)?.score ?? 0 })), ...top.slice(1)];

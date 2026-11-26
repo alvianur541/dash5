@@ -218,7 +218,7 @@ export async function generateResponseStream(
   deps().resolvedQuestion = resolved;
   const q = resolved.text;
 
-  const lang = sessionLang(q, history, deps().langHint);
+  const lang = sessionLang(trimmed, history, deps().langHint);
   const tag = userTag(userName, history);
   if (resolved.changedOperation) history = [];
   const contents = historyToContents(history, 20);
@@ -275,14 +275,17 @@ export async function generateResponseStream(
     if (!dibaca) return null;
     const judulGenerik = /^(?:daftar\s+(?:parts?|suku cadang)|data\s+parts?|parts?\s+catalog|katalog(?:\s+parts?)?|manual)(?:\s+khusus)?$/i;
     const topik = resolved.userContext.at(-1);
-    const componentDrawing = drawingOnly && (dibaca.purpose === 'foto_unit' || dibaca.show === 'none') && !dibaca.fullSheet
+    const componentDrawing = drawingOnly && (dibaca.purpose === 'foto_unit' || dibaca.show === 'none' || !dibaca.component.trim()) && !dibaca.fullSheet
       && !dibaca.partNumbers.length && !/\b(?:foto\w*|photo\w*)\b/i.test(q);
+    const cadangan = !componentDrawing && wantsFigure(trimmed) && dibaca.show === 'none' && !dibaca.partNumbers.length
+      ? intentCadangan(q) : null;
+    const dasar: FigureIntent = cadangan ? { ...cadangan, show: 'explicit' } : dibaca;
     const pulih: FigureIntent = componentDrawing && resolved.component
-      ? { ...dibaca, show: 'explicit', purpose: isPartsQuery(q) ? 'urai' : 'cara_kerja', component: resolved.component }
-      : dibaca.show === 'explicit' && !dibaca.fullSheet && !dibaca.partNumbers.length
-      && wantsFigure(trimmed) && topik && resolved.component && judulGenerik.test(dibaca.component)
-      ? { ...dibaca, component: resolved.component } : dibaca;
-    const cocok = pulih !== dibaca && /\b(?:jangkauan|working range|digging depth|digging reach)\b/i.test(topik ?? '')
+      ? { ...dasar, show: 'explicit', purpose: isPartsQuery(q) ? 'urai' : 'cara_kerja', component: resolved.component }
+      : dasar.show === 'explicit' && !dasar.fullSheet && !dasar.partNumbers.length
+      && wantsFigure(trimmed) && topik && resolved.component && judulGenerik.test(dasar.component)
+      ? { ...dasar, component: resolved.component } : dasar;
+    const cocok = pulih !== dasar && /\b(?:jangkauan|working range|digging depth|digging reach)\b/i.test(topik ?? '')
       ? { ...pulih, purpose: 'spesifikasi' as const, component: 'working range' } : pulih;
     const scoped = resolved.assembly && !cocok.component.includes('+')
       ? { ...cocok, assembly: resolved.assembly, component: stripOtherManualAssemblies(cocok.component, resolved.assembly) }
@@ -360,7 +363,8 @@ export async function generateResponseStream(
   const petaPromise = katalog.length ? stage('figures', () => petaGambarKatalog(model, katalog)) : null;
   const pnRag = figCfg?.enabled && ragContent && wantsCatalog ? kodePart(ragContent) : [];
   const fotoPromise = pnRag.length ? stage('figures', () => fotoPartUntuk(model, pnRag)).catch(() => []) : null;
-  const batasGambar = Date.now() + FIGURE_GRACE_MS;
+  const drawingGrace = Number(process.env.MANUAL_FIGURES_DRAWING_GRACE_MS) || Math.max(FIGURE_GRACE_MS, 900);
+  const batasGambar = Date.now() + (drawingOnly ? drawingGrace : FIGURE_GRACE_MS);
   const tenggat = async <T,>(p: Promise<T> | null) => {
     if (!p) return null;
     const sisa = batasGambar - Date.now();
@@ -514,7 +518,7 @@ export async function generateResponse(
     emit({ type: 'thinking', message: fotoParts ? 'Membaca label komponen…' : 'Mencocokkan informasi pada foto…' });
     const limit = faultBatchLimit(captionFaults.length, lang);
     if (limit) return streamCanned(limit, onChunk);
-    const imageScan = !captionFaults.length ? stage('ocr', () => extractImageFacts(imageParts), { lane: 'image_facts' }).catch(() => ({ pns: [] as string[], component: '' })) : null;
+    const imageScan = !captionFaults.length ? stage('ocr', () => extractImageFacts(imageParts), { lane: 'image_facts' }).catch(() => ({ pns: [] as string[], component: '', topic: '' })) : null;
     const faultCodes = captionFaults.length ? captionFaults : fotoParts ? []
       : await stage('ocr', () => extractFaultCodes(imageParts), { lane: 'fault_codes' }).catch(() => []);
 
@@ -589,13 +593,13 @@ export async function generateResponse(
       emit({ type: 'thinking', message: 'Tidak ada fault code terbaca — menganalisa kondisi visual…' });
       const q = userInput.trim();
       let ragBlock = '';
-      const scan = await imageScan ?? { pns: [], component: '' };
+      const scan = await imageScan ?? { pns: [], component: '', topic: '' };
       const technicalCaption = !fotoParts && (asksManualTask(q) || isSymptomQuery(q));
       const codes = extractPartNumber(q) || technicalCaption ? [] : scan.pns;
       const listMode = codes.length >= 2 || (codes.length === 1 && extractPartNumber(codes[0]) !== codes[0]);
       const imagePN = listMode ? null : codes[0] ?? null;
       const hargaFoto = KATA_HARGA_RE.test(q);
-      console.info('[foto] komponen=%s pn=%s harga=%s', scan.component || '-', codes.join(',') || '-', hargaFoto ? 1 : 0);
+      console.info('[foto] komponen=%s topik=%s pn=%s harga=%s', scan.component || '-', scan.topic || '-', codes.join(',') || '-', hargaFoto ? 1 : 0);
       const partsAsk = fotoParts || !!imagePN || listMode || hargaFoto;
       fotoParts = partsAsk;
       let route: RagRouteResult | null = listMode ? await searchPhotoCodes(codes, model, emit) : null;
@@ -608,8 +612,9 @@ export async function generateResponse(
         const byComponent = hargaFoto ? `harga ${q.replace(MINTA_HARGA_RE, ' ').replace(/\s+/g, ' ').trim()} ${scan.component}`.replace(/\s+/g, ' ') : `${scan.component} part number`;
         route = await resolvePartsQuery(byComponent, [], model, emit, byComponent);
       }
-      if (!route && (extractPartNumber(q) || scan.component || (q.split(/\s+/).length >= 3 && !isCasualExact(q)))) {
-        const searchQ = scan.component ? `${q} ${scan.component}`.trim() : q;
+      const visualHint = scan.component || scan.topic;
+      if (!route && (extractPartNumber(q) || visualHint || (q.split(/\s+/).length >= 3 && !isCasualExact(q)))) {
+        const searchQ = visualHint ? `${q} ${visualHint}`.trim() : q;
         deps().resolvedQuestion = resolveQuestion(searchQ, history, model);
         route = isPartsQuery(q) || hargaFoto
           ? await resolvePartsQuery(searchQ, history, model, emit)

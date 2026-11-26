@@ -88,13 +88,14 @@ Rules:
   return [...new Set(raw.split(',').map(c => c.trim()).filter(c => isFaultCode(c) || /^A\/?C\s*:?\s*\d{1,2}$/i.test(c)))].slice(0, 15);
 }
 
-export async function extractImageFacts(imageParts: InlineDataPart[]): Promise<{ pns: string[]; component: string }> {
+export async function extractImageFacts(imageParts: InlineDataPart[]): Promise<{ pns: string[]; component: string; topic: string }> {
   const SYS_PROMPT = `Baca foto komponen/area alat berat Hitachi/KCM untuk pencarian katalog.
 Output TEPAT 2 baris:
 PN: <SEMUA part number / kode part yang tercetak jelas (label, nameplate, atau daftar/estimasi part), dipisah koma, maks 15, atau NONE>
 COMPONENT: <nama komponen/area yang tampak, bahasa Inggris istilah parts catalog, 2-6 kata; beberapa komponen berbeda → maks 4 dipisah koma; atau NONE>
 - PN hanya yang berlabel P/N, PART NO, atau jelas berformat part number (mis. YA00002098, 4651654), termasuk kode oli/pelumas/coolant (mis. HTCDH1C, HAPDH1P) dan kode bersufiks (mis. 4249339-F, YA00006560HP). JANGAN tulis serial number, tanggal, barcode, fault code, harga, qty, atau nomor yang ragu dibaca.
-- COMPONENT contoh: "hydraulic main pump regulator", "fuse relay box controller", "swing motor", "piston, connecting rod, main bearing, injection pump". Foto bukan komponen alat berat → NONE.`;
+- COMPONENT contoh: "hydraulic main pump regulator", "fuse relay box controller", "swing motor", "piston, connecting rod, main bearing, injection pump". Foto bukan komponen alat berat → NONE.
+- Jika foto berisi teks soal teknis, tabel spesifikasi, atau halaman manual (bukan komponen fisik) dan COMPONENT=NONE, tambahkan baris ke-3 opsional: TOPIC: <2-8 kata kunci teknis Inggris manual, mis. "track sag adjustment specification", atau NONE>.`;
   const res = await callProxy({
     contents: [{ role: 'user', parts: [...imageParts, { text: 'Isi dua baris PN dan COMPONENT untuk foto ini.' }] }],
     systemInstruction: { parts: [{ text: SYS_PROMPT }] },
@@ -103,9 +104,11 @@ COMPONENT: <nama komponen/area yang tampak, bahasa Inggris istilah parts catalog
   const raw = getText(res.candidates?.[0]?.content?.parts ?? []);
   const pnLine = raw.match(/PN:\s*(.*)/i)?.[1]?.trim() ?? '';
   const compLine = raw.match(/COMPONENT:\s*(.*)/i)?.[1]?.trim() ?? '';
+  const topicLine = raw.match(/TOPIC:\s*(.*)/i)?.[1]?.trim() ?? '';
   const pns = /^none$/i.test(pnLine) ? [] : pnLine.split(',').map(c => extractCatalogCode(c)).filter((c): c is string => !!c);
   const component = /^none$/i.test(compLine) ? '' : compLine.replace(/[^\p{L}\p{N} ,/-]/gu, '').trim().slice(0, 90);
-  return { pns: [...new Set(pns)].slice(0, 15), component };
+  const topic = /^none$/i.test(topicLine) ? '' : topicLine.replace(/[^\p{L}\p{N} ,/-]/gu, '').trim().slice(0, 90);
+  return { pns: [...new Set(pns)].slice(0, 15), component, topic };
 }
 
 
@@ -428,7 +431,7 @@ export async function resolvePartsQuery(
         return { type: 'rag_found', content: note + wmResult.content, dataLabel: RAG_LABEL.parts, confidence: wmResult.confidence };
       }
     }
-    return { type: 'rag_canned', text: partsNotFoundTemplate(extractPartNumber(trimmed) ?? trimmed, model, sessionLang(trimmed, history, deps().langHint)) };
+    return { type: 'rag_canned', text: partsNotFoundTemplate(extractPartNumber(latestTurn) ?? latestTurn, model, sessionLang(latestTurn, history, deps().langHint)) };
   }
 
   let finalContent = ragResult.content;
@@ -540,7 +543,6 @@ export async function resolveNaturalLanguageQuery(
   }
 
   const resolved = questionFor(trimmed, history, model);
-  // A fresh symptom or technical query without inherited parts context must not inherit prior parts history.
   const keluhanBaru = isSymptomQuery(resolved.text) && !isPartsQuery(resolved.text);
   const topikTeknisBaru = (resolved.userContext.length === 0 || resolved.userContext.every(u => isSymptomQuery(u) && !isPartsQuery(u)))
     && !isPartsQuery(resolved.text)
@@ -624,7 +626,7 @@ export async function resolveNaturalLanguageQuery(
       content: [extra, ragResult.content].filter(Boolean).join(separator),
       hasResults: true,
       evidence: [...extraParts.flatMap(c => evidenceBlocks(c)), ...(ragResult.evidence ?? evidenceBlocks(ragResult.content))],
-      confidence: ragResult.confidence,
+      confidence: !ragResult.confidence || ragResult.confidence === 'low' ? 'medium' : ragResult.confidence,
       ragError: isRerankError(ragResult.ragError) ? ragResult.ragError : undefined,
     };
   }
@@ -649,7 +651,7 @@ export async function resolveNaturalLanguageQuery(
 }
 
 const MULTI_ASPECT_TM_TOP    = 3;
-const MULTI_ASPECT_PARTS_TOP = 6;
+const MULTI_ASPECT_PARTS_TOP = 8;
 
 export async function resolveMultiAspectQuery(
   trimmed: string,
@@ -695,7 +697,7 @@ export async function resolveMultiAspectQuery(
       })() : Promise.resolve(empty),
       wantParts ? (async () => {
         emit({ type: 'tool_call', tool: 'search_parts_catalog' });
-        const r = await searchPartsCatalog(sub, model, true, MULTI_ASPECT_PARTS_TOP).catch(() => empty);
+        const r = await searchPartsCatalog(sub, model, false, MULTI_ASPECT_PARTS_TOP, trimmed).catch(() => empty);
         emit({ type: 'tool_result', tool: 'search_parts_catalog', found: r.hasResults });
         return r;
       })() : Promise.resolve(empty),

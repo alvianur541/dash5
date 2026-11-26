@@ -251,7 +251,7 @@ export async function findSpecLines(model: string, query: string, have: string):
 }
 
 export async function findComponentWeight(model: string, text: string, have: string): Promise<string | null> {
-  const comp = weightComponent(text);
+  const comp = weightComponent(manualTerms(text.replace(/\bpompa\s+utama\b/gi, 'main pump')));
   if (!comp || !sb()) return null;
   const words = comp.split(' ');
   const lineRe = new RegExp(`\\b${words.map(escapeRe).join('\\s+')}\\w*(?:\\s*\\([^)]{1,8}\\))?(?:\\s+assembly)?\\s+weight\\b`, 'i');

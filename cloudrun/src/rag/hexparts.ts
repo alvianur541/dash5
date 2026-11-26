@@ -25,6 +25,8 @@ export async function fetchHexParts(pn: string, signal?: AbortSignal): Promise<W
   const tanpa = asli.replace(/-/g, '');
   const ejaan = tanpa === asli ? [asli] : (tanpaStripKcm(asli) !== asli ? [tanpa, asli] : [asli, tanpa]);
   if (/^YNM\d/.test(asli)) ejaan.push(asli.slice(3));
+  if (/^YZ\d{8,}/.test(asli)) ejaan.push(asli.slice(2));
+  if (/^\d[0-9A-Z]{4}\d{5}$/.test(asli)) ejaan.push(`${asli.slice(0, 5)}-${asli.slice(5)}`);
   for (const kunci of ejaan) {
     const hasil = await cariSatu(asli, kunci, signal);
     if (hasil.length) return hasil;

@@ -35,7 +35,11 @@ function cleanOptimizedQuery(query: string): string {
     if (clean.length >= 10) break;
   }
 
-  return clean.join(' ');
+  const joined = clean.join(' ');
+  if (/^(?:general|unit|machine|overall|basic)\s+specifications?$/i.test(joined)) {
+    return 'machine specifications operating weight dimensions engine power';
+  }
+  return joined;
 }
 
 export async function analyzeIntent(
@@ -60,7 +64,7 @@ A short reply that answers the AI's last question ("iya di gigi 2", "listrik dul
 Symptoms use the manual's wording: ngedrop/anjlok → "speed drops"/"stalls", mati sendiri → "stops", lemah → "weak", lambat → "slow", tersendat → "hesitation", berisik → "abnormal noise", warning/lampu/buzzer nyala → "warning indicator lights" + "buzzer". Keep the operation that triggers it (travel, swing, boom raise).
 Fuels and grades (solar, Dexlite, B50), basic electrical concepts (ampere, CAN bus, relay) and calculations from unit specs (travel time from travel speed) are technical, never off_topic. Questions about the assistant, the user, the time or language are general, never off_topic.
 Examples:
-"berapa berat main pump" → "pump device weight"; "diameter pin bucket" → "bucket pin diameter"; "make up valve di swing" → "swing make-up valve".
+"berapa berat main pump" → "pump device weight"; "diameter pin bucket" → "bucket pin diameter"; "make up valve di swing" → "swing make-up valve"; "spesifikasi umum unit" / "general specification" → "machine specifications operating weight dimensions engine power".
 "handle travel digerakkan mesin ngedrop" → "engine speed drops when traveling"; "tidak bisa maju maupun mundur" → "machine does not move forward or reverse".
 "iya di gigi 2" after an intermittent HST warning above 13 km/h → "HST warning indicator buzzer 2nd speed above 13 km/h". "berapa standarnya" after checking reverse solenoid resistance → "reverse solenoid resistance standard".
 "harga seal kit swing" → "swing motor seal kit price"; a literal PN stays verbatim. Do not pad short queries or drop qualifiers to meet a word count.
@@ -121,7 +125,7 @@ and purpose of the conversation — resolve them from the context.
 A blank screen ("monitor on cuma tidak ada gambarnya", "display has no picture") describes a symptom. A diagram can be helpful for troubleshooting the display. Classify as explicit only if the technician also asks to see a figure.
 
 show:
-- "explicit": the technician asks to SEE something — gambar/foto/skema/diagram/wiring/circuit/pinout/kirim gambar/tampilkan,
+- "explicit": the technician asks to SEE something — gambar/foto/skema/diagram/wiring/circuit/pinout/kirim gambar/tampilkan/ngga ad gmbrnya/give me the detail picture/show me the diagram,
   where a component is (letak/posisi/lokasi/dimana), inner parts/gambar urai.
 - "helpful": not asked, but one official figure clearly helps: how a specific component works, a procedure on a specific component
   (bongkar/pasang/rakit/setel/ukur), a wiring/connector/pin check, a symptom tied to one component or system.
@@ -243,9 +247,10 @@ const MULTI_TECH_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tin
 const MULTI_ATTR_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|tekanan|pressure|torque|torsi|clearance|displacement|kapasitas|capacity|rpm|harga|price|part\s*number|partnumber|pn|spec|ukuran|size)\w*/gi;
 
 const VISUAL_ONLY_CLAUSE_RE = /(?:,|&|\b(?:dan|and|sama|ama|sm|plus|sekalian|beserta)\b)\s*(?:coba\s+|tolong\s+|minta\s+|please\s+)?(?:kirim\w*|tampil\w*|lihat\w*|kasih|show|send)?\s*(?:(?:a|the|its)\s+)?\b(?:gambar\w*|g[bm]r|gbar|gmbr|foto\w*|ilustrasi\w*|pictures?|photos?|images?)\b/gi;
+const PN_AND_PRICE_RE = /\b(?:(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n)\s*(?:dan|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:harga\w*|price\w*|promo)|(?:harga\w*|price\w*|promo)\s*(?:dan|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n))\b/gi;
 
 export function isMultiAspectQuery(q: string): boolean {
-  const cleaned = q.replace(VISUAL_ONLY_CLAUSE_RE, ' ').replace(/\s+/g, ' ').trim();
+  const cleaned = q.replace(VISUAL_ONLY_CLAUSE_RE, ' ').replace(PN_AND_PRICE_RE, 'part number price').replace(/\s+/g, ' ').trim();
   if (!MULTI_CONNECTOR_RE.test(cleaned)) return false;
   if (!MULTI_TECH_RE.test(cleaned)) return false;
   const words = cleaned.split(/\s+/).filter(Boolean).length;

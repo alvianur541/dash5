@@ -24,12 +24,12 @@ export { unitFeatureIntent, serviceIntervalHours, namedManualCategory, resolveFa
 export { analyzeIntent } from '../src/intent';
 export { promoAktif, tanpaHargaDb, hargaPromo, PROMO_BERAKHIR, PROMO_KATEGORI } from '../src/promo';
 export { fetchHexParts, hargaWeb, blokHargaWeb, resetHargaWebCache, pilihPnHarga, MINTA_HARGA_RE, lengkapiHarga } from '../src/rag';
-export { resolveQuestion, lengkapiRiwayatFoto } from '../src/question';
+export { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest } from '../src/question';
 export { SYSTEM_PROMPT, salamWaktu } from '../src/constants';
 export { groundClaim, auditMeasurements, guardMeasurements } from '../src/grounding';
 export { stage } from '../src/telemetry';
 export { symptomSnippet } from '../src/rag/symptom';
 export { registerEvidence, evidenceFor, evidenceBlocks } from '../src/evidence';
 export { tighteningTorqueRows } from '../src/tightening';
-export { selectFigures, sesuaikanKonteks, konteksGambar, figurePromptNote, lookupFigures, rpcTerms, intentCadangan, intentDariRag, saringDenganJawaban, FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, potonganKatalog, cocokKatalog, petakanKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, kodePart, pilihFotoPart } from '../src/figures';
+export { selectFigures, sesuaikanKonteks, konteksGambar, figurePromptNote, lookupFigures, rpcTerms, intentCadangan, intentDariRag, saringDenganJawaban, FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, MAX_PHOTO_FIGURES, CATATAN_GAMBAR_MENYUSUL, potonganKatalog, cocokKatalog, petakanKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, kodePart, pilihFotoPart } from '../src/figures';
 export { analyzeFigureIntent } from '../src/intent';

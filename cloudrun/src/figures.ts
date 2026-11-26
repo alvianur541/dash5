@@ -24,7 +24,7 @@ export interface FigureResult {
 }
 
 export const MAX_FIGURES = 2;
-export const MAX_PHOTO_FIGURES = 30;
+export const MAX_PHOTO_FIGURES = 12;
 export const MAX_SUGGESTIONS = 3;
 export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 3000;
 
@@ -68,8 +68,8 @@ const grupAssy = (c: FigureCandidate) => `${c.kategori}|${c.title.replace(/\s+�
 const katalogParts = (kategori: string) => kategori === 'PARTS CATALOG' || kategori === 'ENGINE PARTS CATALOG';
 
 function unitLain(title: string, model?: string): boolean {
-  const asal = /^ZX(\d{2,3})/i.exec(model ?? '')?.[1];
-  const disebut = [...title.matchAll(/\bZX\s?(\d{2,3})[A-Z]*/gi)].map(m => m[1]);
+  const asal = /^(?:ZX|ZAXIS)\s*(\d{2,3})/i.exec(model ?? '')?.[1];
+  const disebut = [...title.matchAll(/\b(?:ZX|ZAXIS)\s*(\d{2,3})[A-Z]*/gi)].map(m => m[1]);
   return !!asal && disebut.length > 0 && !disebut.includes(asal);
 }
 
@@ -159,6 +159,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (titleAssemblies.length && !titleAssemblies.includes(assembly)) return null;
     if (!titleAssemblies.length && it.purpose === 'cara_kerja' && !manualAssemblies(kw.join(' ')).includes(assembly)) return null;
   }
+  if (!c.pn_hit && /\balarm\b/i.test(c.title) && !/\b(?:alarm|buzzer|warning)\b/i.test(it.component)) return null;
   const hay = norm(`${c.title} ${kw.join(' ')} ${c.fig_code ?? ''}${legend}`);
   const judul = norm(judulRingkas(c.title));
   if (it.purpose === 'troubleshooting' && /\((?:component|machine performance|operational performance) test\)/i.test(c.title)) {
@@ -179,10 +180,13 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   const cocok = c.pn_hit || (words.length > 0 && cov === 1) || (words.length >= 3 && cov >= 0.66 && inti.every(x => hit.includes(x)))
     || semanticMatch || (!words.length && w > 0 && (it.purpose === 'foto_unit' || it.purpose === 'spesifikasi'));
   if (!cocok) return null;
-  const frasa = words.length >= 2 && judul.includes(` ${words.join(' ')} `) ? 2 : 0;
+  const frasa = words.length >= 2 && judul.includes(` ${words.join(' ')} `) ? 3 : 0;
   const diJudul = words.filter(x => ada(x, judul)).length;
   let skor = w + cov * 4 + frasa + diJudul * 0.8 + Math.min(c.lex_rank, 1) + (c.cos_sim ?? 0) * 2 - c.title.length / 2000;
-  if (it.purpose === 'foto_unit' && !words.length && /\b(?:foto (?:sampul|pembuka)|tampak (?:depan|samping|belakang)|cover photo)\b/i.test(c.title)) skor += 3;
+  if (it.purpose === 'foto_unit' && !words.length) {
+    if (/\b(?:foto (?:sampul|pembuka)|tampak (?:depan|samping|belakang)|cover photo)\b/i.test(c.title)) skor += 3;
+    if (/\b(?:pabrik|lini perakitan|assembly line|factory)\b/i.test(c.title)) skor -= 3;
+  }
   if (c.pn_hit) skor += 10;
   const prosedur = JUDUL_PROSEDUR[it.purpose];
   if (prosedur) {
@@ -550,14 +554,14 @@ const TUJUAN_RE: Array<[RegExp, FigurePurpose]> = [
   [/\b(?:urai\w*|exploded|part\s*number|dalaman|inner)\b/i, 'urai'], [/\b(?:cara\s+kerja|fungsi\w*|prinsip)\b/i, 'cara_kerja'],
   [/\b(?:foto\w*|photo\w*)\b/i, 'foto_unit'],
 ];
-const BUANG_RE = /\b(?:gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|pictures?|images?|drawings?|schematics?|photos?|send|show|please|the|of|me|skema\w*|diagram\w*|wiring|circuit\w*|rangkaian|konektor\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|tolong|coba|kirim\w*|tampilkan|lihat|minta|cek|cara|kerja|fungsi\w*|detail|dong|ya|nya|di|ke|dan|yang|yg|untuk|utk|ada|mana|mna|saya|sy)\b/gi;
+const BUANG_RE = /\b(?:lanjutan\s+teknisi|gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|pictures?|images?|drawings?|schematics?|photos?|send|show|give|please|the|of|me|skema\w*|diagram\w*|wiring|circuit\w*|rangkaian|konektor\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|tolong|coba|kirim\w*|tampilkan|lihat|minta|cek|cara|kerja|fungsi\w*|detail(?:ed)?|dong|ya|nya|di|ke|dan|yang|yg|untuk|utk|ada?|ngga?k?|gak|ga|mana|mna|saya|sy|berat|weight|berapa|brp)\b/gi;
 
 export function intentCadangan(text: string): FigureIntent | null {
   if (!wantsFigure(text)) return null;
   const purpose = TUJUAN_RE.find(([re]) => re.test(text))?.[1] ?? 'umum';
   return {
     show: 'explicit', purpose,
-    component: text.replace(BUANG_RE, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' '),
+    component: text.replace(BUANG_RE, ' ').replace(/[:;,?!]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' '),
     system: /\b(?:harness|air conditioner|ac)\b/i.test(text) ? 'listrik'
       : /\b(?:injection|injeksi|yanmar|4tnv88)\b/i.test(text) ? ''
       : /\b(?:hidrolik|hydraulic|pompa|pump|valve|cylinder|silinder|swing|travel)\b/i.test(text) ? 'hidrolik'
@@ -631,7 +635,7 @@ export function figurePromptNote(r: FigureResult | null): string {
   const asked = r.intent.show === 'explicit';
   const semua = r.figures;
   if (semua.length) {
-    const lines = semua.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}${f.kategori === FOTO_PART ? '' : `, hal. ${f.pageNum}`}`);
+    const lines = semua.map((f, i) => `${i + 1}. ${f.title} — ${f.kategori}, ${f.docName}${f.kategori === FOTO_PART || /\bhal\.\s*[0-9a-z]/i.test(f.title) ? '' : `, hal. ${f.pageNum}`}`);
     let sisa = 2400;
     const legends = semua.filter(f => f.legend?.trim()).map(f => {
       const potong = f.legend!.slice(0, Math.min(f.kind === 'exploded' ? 1400 : 750, sisa));
@@ -651,4 +655,4 @@ export function figurePromptNote(r: FigureResult | null): string {
   return '\n\n[GAMBAR TIDAK TERSEDIA DI INDEKS GAMBAR untuk permintaan ini. Jawab dengan teks saja dan katakan terus terang pencarian ini belum menemukan gambar yang cocok. JANGAN mendeskripsikan gambar seolah-olah terlampir.]';
 }
 
-export const CATATAN_GAMBAR_MENYUSUL = '\n\n[Gambar manual dicari terpisah oleh aplikasi dan, bila ada, tampil sendiri di dalam jawaban. JANGAN membahas status gambar sama sekali: jangan bilang gambar sedang diproses, menyusul, akan dilampirkan, terlampir, atau tidak tersedia, dan JANGAN menggambarkan isi gambar/bagan seolah kamu melihatnya ("bagan menunjukkan…", "perhatikan posisi … pada gambar"). Langsung jawab isi teknisnya dari data, dan JANGAN menulis link/URL.]';
+export const CATATAN_GAMBAR_MENYUSUL = '\n\n[Gambar manual dicari terpisah oleh aplikasi dan, bila ada, tampil sendiri di dalam jawaban. JANGAN membahas status gambar sama sekali: jangan bilang gambar sedang diproses, menyusul, akan dilampirkan, terlampir, tidak tersedia, atau bahwa format chat ini berbasis teks / tidak bisa mengirim gambar, dan JANGAN menggambarkan isi gambar/bagan seolah kamu melihatnya ("bagan menunjukkan…", "perhatikan posisi … pada gambar"). Langsung jawab isi teknisnya dari data, dan JANGAN menulis link/URL.]';

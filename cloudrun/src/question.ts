@@ -122,9 +122,9 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
 export function drawingOnlyRequest(text: string): boolean {
   const words = text.toLowerCase().replace(/\b(?:d?workshop|shop|engine|operator|technical)\s+(?:manual|kanual)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/);
-  const picture = /^(?:g+ambar(?:nya|ny)?|gbr|gmbr|diagram)$/;
+  const picture = /^(?:g+amb?a?[rt](?:nya|ny)?|g[bm]r(?:nya|ny)?|gmbr(?:nya|ny)?|diagram(?:nya|ny)?|foto(?:nya|ny)?|pictures?|images?|photos?|drawings?|schematics?)$/;
   return words.some(w => picture.test(w)) && words.every(w => picture.test(w)
-    || /^(?:tolong|coba|cari|kirim(?:kan)?|tampilkan|mana|mna|detail(?:nya|ny)?|desain|dong|donk|ya|itu|yang|tadi|ko[kq]|ngga?k?|nggak|belum|blm|ada|nya?|di)$/.test(w));
+    || /^(?:tolong|coba|cari|kirim(?:kan|in)?|tampilkan|tampilin|kasih|lihat|mana|mna|detail(?:ed|nya|ny)?|desain|dong|donk|ya|itu|ini|yang|yg|tadi|ko[kq]|ngga?k?|nggak|ga|gak|enggak|tidak|tdk|belum|blm|ada?|nya?|di|please|pls|give|me|show|send|the|a|an|its|this|that|where|is|any|no|can|could|you|of)$/.test(w));
 }
 
 const RETRY_REQUEST = /^(?:coba )?(?:cek|cari|periksa) (?:lagi|ulang)[.!?]*$/i;

@@ -50,15 +50,34 @@ export async function exactPartRows(pn: string, model: string): Promise<HybridRe
   const bulletin = isPartBulletin(pn);
   const suffix = bulletin ? '' : '(?:-?[A-Z]{1,4})?';
   const yanmar = /^(YNM\d{6})-?(\d{5})$/i.exec(pn);
-  const literal = yanmar ? `${yanmar[1]}-?${yanmar[2]}` : pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fiveFive = !yanmar ? /^(\d[0-9A-Z]{4})-?(\d{5})$/i.exec(pn) : null;
+  const kcmEngine = !yanmar ? /^(?:YZ)?(\d{10})$/i.exec(pn) : null;
+  const literal = yanmar
+    ? `${yanmar[1]}-?${yanmar[2]}`
+    : fiveFive && kcmEngine
+      ? `(?:YZ)?${fiveFive[1]}-?${fiveFive[2]}`
+      : fiveFive
+        ? `${fiveFive[1]}-?${fiveFive[2]}`
+        : kcmEngine
+          ? `(?:YZ)?${kcmEngine[1]}`
+          : pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const variants = yanmar
+    ? [`${yanmar[1]}-${yanmar[2]}`, `${yanmar[1]}${yanmar[2]}`]
+    : fiveFive && kcmEngine
+      ? [`${fiveFive[1]}-${fiveFive[2]}`, `${fiveFive[1]}${fiveFive[2]}`, `YZ${kcmEngine[1]}`]
+      : fiveFive
+        ? [`${fiveFive[1]}-${fiveFive[2]}`, `${fiveFive[1]}${fiveFive[2]}`]
+        : kcmEngine
+          ? [`YZ${kcmEngine[1]}`, kcmEngine[1]]
+          : [pn];
   const pas = new RegExp(`(?:^|[^0-9A-Z])#?${literal}${suffix}(?![0-9A-Z])`, 'i');
   const sumber = bulletin ? ['TECHNICAL NEWS'] : SUMBER_PN;
   const urutan = (d: { metadata?: any }) => sumber.indexOf(d.metadata?.Kategori);
   try {
     const query = sb().from('documents').select('id, content, metadata')
       .contains('metadata', bulletin ? { Model: model, Kategori: 'TECHNICAL NEWS' } : { Model: model });
-    const { data } = await (yanmar
-      ? query.or(`content.ilike.%${yanmar[1]}-${yanmar[2]}%,content.ilike.%${yanmar[1]}${yanmar[2]}%`)
+    const { data } = await (variants.length > 1 && typeof query.or === 'function'
+      ? query.or(variants.map(v => `content.ilike.%${escapeLike(v)}%`).join(','))
       : query.ilike('content', `%${escapeLike(pn)}%`)).limit(40);
     const cocok = ((data ?? []) as Array<{ content: string; metadata?: any }>)
       .filter(d => d?.content && d.metadata?.Model === model && urutan(d) >= 0 && pas.test(d.content))
