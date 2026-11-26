@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent } from 'react';
-import { Pause, Rotate3d } from 'lucide-react';
 
 const FRAME_DEGREES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] as const;
 const FRAME_URLS = FRAME_DEGREES.map(d => `/unit-models/zx200-360/${String(d).padStart(3, '0')}.webp`);
 const FRAME_COUNT = FRAME_DEGREES.length;
 const STEP_DEG = 360 / FRAME_COUNT;
 const INITIAL_DEG = 60;
+const FRAME_ZOOM = 1.15;
 
 function normDeg(d: number): number {
   const r = d % 360;
@@ -120,11 +120,11 @@ export function UnitTurntable() {
 
           const drawImg = (im: HTMLImageElement | null, alpha: number) => {
             if (!im || !im.naturalWidth) return;
-            const scale = Math.min(w / im.naturalWidth, h / im.naturalHeight);
+            const scale = Math.min(w / im.naturalWidth, h / im.naturalHeight) * FRAME_ZOOM;
             const dw = im.naturalWidth * scale;
             const dh = im.naturalHeight * scale;
             ctx.globalAlpha = alpha;
-            ctx.drawImage(im, (w - dw) * 0.5, (h - dh) * 0.5, dw, dh);
+            ctx.drawImage(im, (w - dw) * 0.5, (h - dh) * 0.5 - dh * 0.01, dw, dh);
           };
 
           if (blend <= 0.001 || im0 === im1) {
@@ -176,7 +176,7 @@ export function UnitTurntable() {
     e.stopPropagation();
     const dx = e.clientX - s.lastX;
     s.lastX = e.clientX;
-    const width = Math.max(180, stageRef.current?.clientWidth ?? 320);
+    const width = Math.max(180, stageRef.current?.clientWidth ?? 360);
     const delta = (dx / width) * 360 * 1.1;
     s.angle = normDeg(s.angle + delta);
     s.vel = delta * 42;
@@ -193,7 +193,7 @@ export function UnitTurntable() {
     }
   }, []);
 
-  const stopTouch = useCallback((e: TouchEvent<HTMLDivElement>) => {
+  const stopTouch = useCallback((e: TouchEvent<HTMLElement>) => {
     e.stopPropagation();
   }, []);
 
@@ -215,7 +215,7 @@ export function UnitTurntable() {
   }, [toggleSpin]);
 
   return (
-    <div className="unit-turntable">
+    <div className="unit-turntable" onTouchStart={stopTouch} onTouchEnd={stopTouch}>
       <div
         ref={stageRef}
         className="unit-turntable-stage"
@@ -230,8 +230,6 @@ export function UnitTurntable() {
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        onTouchStart={stopTouch}
-        onTouchEnd={stopTouch}
         onKeyDown={onKeyDown}
       >
         {!ready && (
@@ -246,18 +244,21 @@ export function UnitTurntable() {
         )}
         <canvas ref={canvasRef} className="unit-turntable-canvas" aria-hidden="true" />
       </div>
-      <div className="unit-turntable-controls">
-        <button
-          type="button"
-          className={autoSpin ? 'unit-turntable-pill is-spinning' : 'unit-turntable-pill'}
-          onClick={toggleSpin}
-          aria-pressed={autoSpin}
-          aria-label={autoSpin ? 'Hentikan putaran 360 derajat' : 'Putar 360 derajat otomatis'}
-        >
-          {autoSpin ? <Pause size={12} strokeWidth={2.3} aria-hidden="true" /> : <Rotate3d size={13} strokeWidth={2.1} aria-hidden="true" />}
-          <span>{autoSpin ? 'Stop 360°' : 'Putar 360°'}</span>
-        </button>
-      </div>
+      <button
+        type="button"
+        className={autoSpin ? 'unit-turntable-line is-spinning' : 'unit-turntable-line'}
+        onClick={toggleSpin}
+        aria-pressed={autoSpin}
+        aria-label={autoSpin ? 'Hentikan putaran 360 derajat' : 'Putar 360 derajat otomatis'}
+      >
+        <svg viewBox="0 0 240 20" fill="none" aria-hidden="true">
+          <path d="M 16 6 Q 58 13.5 96 14.8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M 144 14.8 Q 182 13.5 224 6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M 21 3.6 L 15.2 6 L 20.2 9.4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M 219 3.6 L 224.8 6 L 219.8 9.4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span className="unit-turntable-deg">360°</span>
+      </button>
     </div>
   );
 }

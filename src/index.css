@@ -694,12 +694,12 @@ img {
 .unit-turntable {
   display: grid;
   justify-items: center;
-  gap: 6px;
+  margin-bottom: -4px;
 }
 .unit-turntable-stage {
   position: relative;
-  width: min(78cqw, 54cqh, 390px);
-  aspect-ratio: 720 / 424;
+  width: min(92cqw, 72cqh, 520px);
+  aspect-ratio: 720 / 410;
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
@@ -721,41 +721,51 @@ img {
   object-fit: contain;
   pointer-events: none;
 }
-.unit-turntable-controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.unit-turntable-fallback {
+  transform: scale(1.15) translateY(-1%);
 }
-.unit-turntable-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--border-main);
-  background: var(--bg-card);
-  color: var(--text-muted);
-  font: 550 11.5px/1 var(--font-ui);
-  letter-spacing: 0.01em;
-  word-spacing: normal;
+.unit-turntable-line {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(56cqw, 224px);
+  height: 22px;
+  margin-top: -6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: color-mix(in srgb, var(--text-muted) 58%, transparent);
   cursor: pointer;
-  transition: background-color 140ms, border-color 140ms, color 140ms, transform 100ms;
+  transition: color 160ms ease, opacity 160ms ease;
 }
-.unit-turntable-pill:active { transform: scale(0.96); }
-.unit-turntable-pill.is-spinning {
+.unit-turntable-line::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+.unit-turntable-line svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.unit-turntable-deg {
+  position: absolute;
+  bottom: 0;
+  font: 550 10.5px/1 var(--font-ui);
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  word-spacing: normal;
+}
+.unit-turntable-line.is-spinning {
   color: var(--accent-main);
-  background: color-mix(in srgb, var(--accent-main) 10%, var(--bg-card));
-  border-color: color-mix(in srgb, var(--accent-main) 34%, transparent);
 }
 @media (hover: hover) {
-  .unit-turntable-pill:hover {
-    color: var(--text-primary);
-    background: var(--bg-card-hover);
+  .unit-turntable-line:hover {
+    color: var(--text-secondary);
   }
-  .unit-turntable-pill.is-spinning:hover {
+  .unit-turntable-line.is-spinning:hover {
     color: var(--accent-main);
-    background: color-mix(in srgb, var(--accent-main) 16%, var(--bg-card));
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -765,8 +775,8 @@ img {
   }
 }
 @container welcome (max-height: 240px) {
-  .unit-turntable-stage { width: min(144px, 44cqh); }
-  .unit-turntable-controls { display: none; }
+  .unit-turntable-stage { width: min(176px, 50cqh); }
+  .unit-turntable-line { display: none; }
 }
 @container welcome (max-height: 145px) {
   .unit-turntable { display: none; }
