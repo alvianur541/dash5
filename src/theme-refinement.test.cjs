@@ -34,8 +34,8 @@ test('user bubbles have dedicated neutral surfaces and AA body text in both them
   const bubble = css.match(/\.user-bubble \{([^}]+)\}/)[1];
   assert.match(bubble, /background: var\(--bg-user-bubble\)/);
   assert.match(bubble, /box-shadow: inset 0 0 0 1px var\(--border-user-bubble\)/);
-  assert.match(bubble, /padding: 9px 14px/);
-  assert.match(bubble, /font-size: 14px; font-weight: 400; line-height: 1\.65/);
+  assert.match(bubble, /padding: 10px 18px/);
+  assert.match(bubble, /font-size: 15px; font-weight: 400; line-height: 1\.65/);
   assert.match(bubble, /color: var\(--text-primary\)/);
 });
 
@@ -66,12 +66,12 @@ test('landing font roles use versioned self-hosted woff2 files', () => {
   assert.match(read('lib/tableImage.ts'), /const MONO = '"Geist Mono"/);
 });
 
-test('14px uniform sans conversation has a distinct heading hierarchy and dense mono PN tables', () => {
-  assert.match(css, /\.markdown-body \{\s*font-family: var\(--font-sans\);\s*font-size: 14px/);
-  assert.match(css, /\.markdown-body h2 \{ font-size: 16\.5px; \}/);
+test('15px uniform sans conversation has a distinct heading hierarchy and dense mono PN tables', () => {
+  assert.match(css, /\.markdown-body \{\s*font-family: var\(--font-sans\);\s*font-size: 15px/);
+  assert.match(css, /\.markdown-body h2 \{ font-size: 17\.5px; \}/);
   assert.match(css, /\.markdown-body code \{\s*font-family: var\(--font-mono\)/);
   assert.match(css, /\.markdown-body table \{[^}]*width: max-content;\s*min-width: 100%/);
-  assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: 12\.5px; \}/);
+  assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: 13px;/);
 });
 
 test('theme switch fades every color together, quickly, and stays instant for reduced motion', () => {

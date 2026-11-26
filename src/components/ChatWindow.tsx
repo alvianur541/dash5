@@ -3,7 +3,7 @@ import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, 
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Tag, Mic } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
 import { AnswerStatus } from './AnswerStatus';
@@ -90,6 +90,7 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
       </div>
       {onSave && (
         <div className="table-tools">
+          {sticky && <span className="table-tools-hint">Ketuk PN untuk salin</span>}
           <button
             className="table-expand-btn"
             onClick={() => {
@@ -99,7 +100,7 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
             aria-label="Simpan tabel jadi gambar"
             title="Simpan gambar"
           >
-            <ImageDown size={13} />
+            <ImageDown size={14} />
             <span>Simpan gambar</span>
           </button>
         </div>
@@ -115,15 +116,14 @@ const PN_SUFFIX_RE = /^\d{5,}[A-Z]{1,4}$/;
 const isValue = (t: string) => t.length <= LONG_CODE && !PN_SUFFIX_RE.test(t) && /\s|[a-zµ°Ω%]/i.test(t) && VALUE_RE.test(t);
 const stripParens = (t: string) => t.replace(/^\(\s*/, '').replace(/\s*\)\.?$/, '');
 
-function Cite({ text, inline = false }: { text: string; inline?: boolean }) {
-  const label = stripParens(text);
-  return <span className="md-cite">{inline ? `(${label})` : label}</span>;
+function Cite({ text }: { text: string }) {
+  return <span className="md-cite"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{stripParens(text)}</span>;
 }
 
 const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle)\b[^()]{0,140}\))/;
 
 function withCites(children: ReactNode): ReactNode {
-  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} inline /> : part));
+  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : part));
   if (typeof children === 'string') return INLINE_CITE_RE.test(children) ? split(children, 'c') : children;
   if (Array.isArray(children)) return children.map((c, i) => (typeof c === 'string' && INLINE_CITE_RE.test(c) ? split(c, `c${i}`) : c));
   return children;
@@ -133,7 +133,7 @@ function CodeSpan({ children }: { children?: ReactNode }) {
   const toast = useToast();
   const text = typeof children === 'string' ? children : Array.isArray(children) ? children.join('') : String(children ?? '');
   const t = text.trim();
-  if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <Cite text={t} inline />;
+  if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <Cite text={t} />;
   if (isValue(t)) return <span className="md-val">{t}</span>;
   const copyable = PN_CODE_RE.test(t) && /\d/.test(text);
   if (!copyable) return <code className={t.length > LONG_CODE ? 'code-long' : undefined}>{children}</code>;
@@ -206,13 +206,13 @@ export const MD_COMPONENTS: Components = {
     const t = nodeText(node as HNode).trim();
     if (RP_CELL_RE.test(t)) return <td {...rest} className="md-num md-price" style={{ ...rest.style, textAlign: 'right' }}>{tanpaRp(children)}</td>;
     if (PRICE_STATUS_RE.test(t)) return <td {...rest} className="md-price-note" style={{ ...rest.style, textAlign: 'right' }}>{children}</td>;
-    const cls = NUM_CELL_RE.test(t) ? 'md-num' : t.length > 44 ? 'md-long' : t.length > 16 && /\s/.test(t) ? 'md-text' : undefined;
+    const cls = NUM_CELL_RE.test(t) ? 'md-num' : t.length > 34 ? 'md-long' : t.length > 16 && /\s/.test(t) ? 'md-text' : undefined;
     return <td {...rest} className={cls}>{children}</td>;
   },
   th: ({ node, children, ...rest }) => {
     const m = nodeText(node as HNode).trim().match(PRICE_HEAD_RE);
     if (!m) return <th {...rest}>{children}</th>;
-    return <th {...rest} style={{ ...rest.style, textAlign: 'right' }}>{`${m[1]} IDR`}</th>;
+    return <th {...rest} className="md-price-col" style={{ ...rest.style, textAlign: 'right' }}>{`${m[1]} IDR`}</th>;
   },
   table: ({ children }) => <TableBlock sticky={stickyClass(children)}>{children}</TableBlock>,
   code: ({ children }) => <CodeSpan>{children}</CodeSpan>,
