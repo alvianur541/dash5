@@ -103,7 +103,27 @@ export function MessageInput({
   const fileInputRef     = useRef<HTMLInputElement>(null);
   const textareaRef      = useRef<HTMLTextAreaElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef   = useRef<MediaStream | null>(null);
   const chunksRef        = useRef<Blob[]>([]);
+  const mountedRef       = useRef(true);
+  const flashTimerRef    = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      const rec = mediaRecorderRef.current;
+      if (rec) {
+        rec.ondataavailable = null;
+        rec.onstop = null;
+        if (rec.state !== 'inactive') { try { rec.stop(); } catch {} }
+        mediaRecorderRef.current = null;
+      }
+      mediaStreamRef.current?.getTracks().forEach(t => t.stop());
+      mediaStreamRef.current = null;
+    };
+  }, []);
 
   useEffect(() => () => { if (pendingImage) URL.revokeObjectURL(pendingImage.url); }, [pendingImage]);
 
@@ -155,8 +175,13 @@ export function MessageInput({
   };
 
   const flash = (msg: string) => {
+    if (!mountedRef.current) return;
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     setTranscribeError(msg);
-    setTimeout(() => setTranscribeError(null), 3000);
+    flashTimerRef.current = setTimeout(() => {
+      flashTimerRef.current = null;
+      if (mountedRef.current) setTranscribeError(null);
+    }, 3000);
   };
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -170,6 +195,7 @@ export function MessageInput({
     if (file.size > MAX_SIZE_BYTES) { flash(`Gambar terlalu besar (maks 5MB). Ukuran file: ${(file.size / 1024 / 1024).toFixed(1)}MB.`); return; }
 
     const { file: ready, compressed } = await compressImage(file);
+    if (!mountedRef.current) return;
     if (!compressed) flash('Foto tidak bisa dikecilkan — dikirim dengan ukuran asli.');
     setPendingImage({ file: ready, url: URL.createObjectURL(ready) });
     textareaRef.current?.focus();
@@ -179,6 +205,8 @@ export function MessageInput({
     setTranscribeError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) { stream.getTracks().forEach(t => t.stop()); return; }
+      mediaStreamRef.current = stream;
       const recorder = new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
@@ -186,12 +214,16 @@ export function MessageInput({
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
       recorder.onstop = async () => {
         stream.getTracks().forEach(t => t.stop());
+        if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+        if (mediaRecorderRef.current === recorder) mediaRecorderRef.current = null;
+        if (!mountedRef.current) return;
         setRecordingState('transcribing');
         const mimeType = recorder.mimeType || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type: mimeType });
         try {
           const base64 = await blobToBase64(blob);
           const text = await transcribeWithProxy(base64, mimeType);
+          if (!mountedRef.current) return;
           if (text) {
             const currentInput = textareaRef.current?.value?.trim() || '';
             const combined = currentInput ? `${currentInput} ${text}` : text;
@@ -217,7 +249,7 @@ export function MessageInput({
         } catch {
           flash('Suara gagal diproses. Coba ulangi.');
         } finally {
-          setRecordingState('idle');
+          if (mountedRef.current) setRecordingState('idle');
         }
       };
       recorder.start();

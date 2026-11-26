@@ -73,7 +73,7 @@ Output exactly one line of JSON with these three fields only: {"shouldSearch":<b
     const res = await stage('intent', () => callProxy({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       systemInstruction: { parts: [{ text: systemPrompt }] },
-      generationConfig: { maxOutputTokens: 200, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
+      generationConfig: { maxOutputTokens: 200, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
     }, false, INTENT_MODEL));
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     const jsonStart = raw.indexOf('{');
@@ -175,7 +175,7 @@ export async function analyzeFigureIntent(userInput: string, history: Message[])
     const res = await stage('figure_intent', () => callProxy({
       contents: [{ role: 'user', parts: [{ text: `${ctx ? `Conversation so far:\n${ctx}\n\n` : ''}Technician message: "${userInput}"` }] }],
       systemInstruction: { parts: [{ text: FIGURE_INTENT_PROMPT }] },
-      generationConfig: { maxOutputTokens: 160, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
+      generationConfig: { maxOutputTokens: 160, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
     }, false, INTENT_MODEL));
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []);
     const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
@@ -330,7 +330,7 @@ Single information-need → return ONE item:
     const res = await stage('intent', () => callProxy({
       contents: [{ role: 'user', parts: [{ text: userMsg }] }],
       systemInstruction: { parts: [{ text: SYS }] },
-      generationConfig: { maxOutputTokens: 150, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
+      generationConfig: { maxOutputTokens: 150, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
     }, false, INTENT_MODEL));
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     const start = raw.indexOf('['), end = raw.lastIndexOf(']');

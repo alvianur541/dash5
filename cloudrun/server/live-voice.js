@@ -79,7 +79,7 @@ function registerLiveVoice(server, { verifyToken, units, enabled = process.env.L
       history = [...history, lastUtterance].slice(-20);
       inputText = '';
     };
-    let idle;
+    let idle, setupTimer;
     const send = data => { if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 1024 * 1024) ws.send(JSON.stringify(data)); else stop(); };
     const stop = (message, reason = message ? 'server' : 'closed') => {
       if (stopped) return; stopped = true;
@@ -88,7 +88,7 @@ function registerLiveVoice(server, { verifyToken, units, enabled = process.env.L
       usageLog(row);
       if (ready && store) Promise.resolve().then(() => store(req, row)).catch(() => {});
       if (message) send({ type: 'error', message });
-      clearTimeout(auth); clearTimeout(verify); clearTimeout(idle); clearTimeout(max); clearTimeout(warn);
+      clearTimeout(auth); clearTimeout(verify); clearTimeout(setupTimer); clearTimeout(idle); clearTimeout(max); clearTimeout(warn);
       for (const c of calls.values()) c.abort(); calls.clear();
       if (user) users.delete(user);
       if (upstream) { upstream.on('error', () => {}); upstream.terminate(); }
@@ -123,7 +123,7 @@ function registerLiveVoice(server, { verifyToken, units, enabled = process.env.L
           bahasa = [...history].reverse().filter(h => h.role === 'user').map(h => detectLang(h.content)).find(Boolean) || null;
           upstream = await connect(m.unit, { lang: bahasa });
           if (stopped) { upstream.on('error', () => {}); return upstream.terminate(); }
-          const setupTimer = setTimeout(() => stop('Live belum tersedia. Gunakan chat teks.', 'setup-timeout'), setupMs);
+          setupTimer = setTimeout(() => stop('Live belum tersedia. Gunakan chat teks.', 'setup-timeout'), setupMs);
           upstream.on('close', (code, why) => { clearTimeout(setupTimer); upClose = `${code}:${String(why).slice(0, 120)}`; stop('Live terputus. Gunakan chat teks.', 'upstream-close'); });
           upstream.on('error', err => { clearTimeout(setupTimer); upClose = `error:${String(err?.message).slice(0, 120)}`; stop('Live belum tersedia. Gunakan chat teks.', 'upstream-error'); });
           upstream.on('message', async raw => {
@@ -191,6 +191,12 @@ function registerLiveVoice(server, { verifyToken, units, enabled = process.env.L
               }
             } catch { stop('Live mengirim respons tidak valid.', 'bad-upstream-frame'); }
           });
+          return;
+        }
+        if (m.type === 'auth_refresh' && typeof m.token === 'string' && m.token.length <= 4000) {
+          const checkReq = { headers: { authorization: `Bearer ${m.token}` } };
+          const ok = await new Promise(resolve => verifyToken(checkReq, { status: () => ({ json: () => resolve(false) }) }, () => resolve(true)));
+          if (!stopped && ok && checkReq.authUser?.id === user) req.authToken = checkReq.authToken;
           return;
         }
         if (!ready || upstream.readyState !== WebSocket.OPEN) throw new Error('not ready');

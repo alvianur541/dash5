@@ -14,7 +14,7 @@ async function harness(over = {}) {
     useEffect(fn, deps) { const i = slot++; if (!slots[i] || deps.some((d, n) => d !== slots[i][n])) { slots[i] = deps; effects.push(fn); } },
     response: { text: 'fixture' },
     fetchSessionData(id) { return new Promise(resolve => requests.push({ id, resolve })); },
-    saveSession(_userId, _sessionId, _model, messages) { saved.push(messages); return []; },
+    saveSession(_userId, _sessionId, _model, messages, title) { saved.push({ messages, title }); return []; },
     ...over,
   };
   const stubs = {
@@ -43,7 +43,7 @@ test('visible completed answer preserves the same persisted message ID', async (
   for (let i = 0; i < 100 && !h.saved.length; i++) await new Promise(r => setTimeout(r, 5));
   await new Promise(r => setTimeout(r, 5));
   const visible = h.render().messages.find(m => m.role === 'assistant');
-  const persisted = h.saved[0]?.find(m => m.role === 'assistant');
+  const persisted = h.saved[0]?.messages.find(m => m.role === 'assistant');
   assert.ok(visible); assert.ok(persisted);
   assert.equal(visible.id, persisted.id);
   assert.equal(visible.content, persisted.content);
@@ -54,9 +54,20 @@ test('recorded STT source survives in the visible and persisted user message', a
   assert.equal(h.render().handleSendMessage('Cek pilot pressure', undefined, 'voice'), true);
   for (let i = 0; i < 100 && !h.saved.length; i++) await new Promise(r => setTimeout(r, 5));
   const visible = h.render().messages.find(m => m.role === 'user');
-  const persisted = h.saved[0]?.find(m => m.role === 'user');
+  const persisted = h.saved[0]?.messages.find(m => m.role === 'user');
   assert.equal(visible?.source, 'voice');
   assert.equal(persisted?.source, 'voice');
+});
+
+test('follow-up message preserves first user prompt as session title', async () => {
+  const h = await harness();
+  assert.equal(h.render().handleSendMessage('Berapa part number seal kit swing motor?'), true);
+  for (let i = 0; i < 100 && h.saved.length < 1; i++) await new Promise(r => setTimeout(r, 5));
+  h.render();
+  assert.equal(h.render().handleSendMessage('harganya?'), true);
+  for (let i = 0; i < 100 && h.saved.length < 2; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(h.saved[0].title, 'Berapa part number seal kit swing motor?');
+  assert.equal(h.saved[1].title, 'Berapa part number seal kit swing motor?');
 });
 
 test('A to B to A navigation rejects the first stale A response', async () => {

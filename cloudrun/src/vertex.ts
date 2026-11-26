@@ -23,6 +23,7 @@ export interface VRequest {
   generationConfig?: {
     maxOutputTokens?: number;
     temperature?: number;
+    responseMimeType?: string;
     thinkingConfig?: { thinkingLevel: ThinkingLevel };
   };
 }

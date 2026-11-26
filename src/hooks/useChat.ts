@@ -207,7 +207,8 @@ export function useChat(user: User, isOnline: boolean) {
     setAgentEvents([]);
 
     const userName = (user.displayName || 'Operator').split(' ')[0];
-    const rawTitle = content.trim() || (attachmentUrls.length > 0 ? '[Gambar]' : 'New chat');
+    const firstUserText = currentMessages.find(m => m.role === 'user' && m.content.trim())?.content.trim() || content.trim();
+    const rawTitle = firstUserText || (attachmentUrls.length > 0 ? '[Gambar]' : 'New chat');
     const sessionTitle = rawTitle.length > 60 ? rawTitle.slice(0, 57) + '...' : rawTitle;
 
     const persist = (fullText: string, figures?: Message['figures'], usul?: Message['figureSuggestions']) => {
@@ -290,6 +291,7 @@ export function useChat(user: User, isOnline: boolean) {
       upsertAssistant(fullText);
     } else {
       await pacer.finish(fullText);
+      if (!ownsSession()) { release(); return; }
       upsertAssistant(fullText, figures, usul);
       try { navigator.vibrate?.([12, 40, 12]); } catch {}
     }

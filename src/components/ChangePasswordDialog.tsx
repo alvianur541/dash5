@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { m, AnimatePresence } from 'motion/react';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { supabase } from '../services/supabase';
@@ -22,19 +22,23 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const close = () => {
+  const close = useCallback(() => {
     if (loading) return;
+    if (closeTimerRef.current) { clearTimeout(closeTimerRef.current); closeTimerRef.current = null; }
     setPwNew(''); setPwConfirm(''); setError(null); setSuccess(false);
     onClose();
-  };
+  }, [loading, onClose]);
+
+  useEffect(() => () => { if (closeTimerRef.current) clearTimeout(closeTimerRef.current); }, []);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [open, close]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,7 +52,10 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
     setLoading(false);
     if (err) { setError(pwErrorText(err.message)); return; }
     setSuccess(true);
-    setTimeout(() => { setPwNew(''); setPwConfirm(''); setSuccess(false); onClose(); }, 1500);
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      setPwNew(''); setPwConfirm(''); setSuccess(false); onClose();
+    }, 1500);
   };
 
   return (

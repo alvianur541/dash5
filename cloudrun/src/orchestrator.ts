@@ -125,10 +125,12 @@ function systemFor(unit: UnitModel, casual: boolean, need?: PromptNeed): Pick<VR
 const PARTS_DATA_RE = /PARTS CATALOG|ENGINE PARTS|HARGA HEXINDOPARTS|PROMO|DAFTAR PARTS|\bCPM\b|svc:/i;
 const FAULT_DATA_RE = /fault code|error code|\[KODE/i;
 
-function sanitize(input: string): string {
+const INTERNAL_TAG_INJECT_RE = /\[(?:SYSTEM|INSTRUCTION|NEW\s+INSTRUCTION|OVERRIDE|IGNORE\s+PREVIOUS|DATA\s+(?:MANUAL|PARTS)[^\]]*|HARGA\s+HEXINDOPARTS[^\]]*|CONFIDENCE:[^\]]*|GAMBAR\s+(?:MANUAL|TIDAK|URAI)[^\]]*|CATATAN(?:\s+KASUS)?:?[^\]]*|SUMBER\s+EKSTERNAL[^\]]*|PERMINTAAN\s+TERJEMAH[^\]]*|PERINGATAN\s+SISTEM[^\]]*|KODE\s+(?:TIDAK|BELUM)[^\]]*|ASPEK\s+\d[^\]]*|PERTANYAAN\s+MULTI-ASPEK[^\]]*|SIMTOM\s+MANUAL[^\]]*|PETUNJUK\s+KIT[^\]]*|ENGINE\s+MANUAL[^\]]*|Fault\s+Code:[^\]]*|Teknisi:[^\]]*|BAHASA:[^\]]*|LANGUAGE:[^\]]*|MODE\s+SUARA:[^\]]*)[^\]]*\]/gi;
+
+export function sanitize(input: string): string {
   return input
     .slice(0, 4000)
-    .replace(/\[(?:SYSTEM|INSTRUCTION|NEW\s+INSTRUCTION|OVERRIDE|IGNORE\s+PREVIOUS)[^\]]*\]/gi, '[blocked]')
+    .replace(INTERNAL_TAG_INJECT_RE, '[blocked]')
     .replace(/<\|[^|]*\|>/g, '[blocked]')
     .trim();
 }

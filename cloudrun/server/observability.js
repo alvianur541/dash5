@@ -3,7 +3,7 @@ const { GOOGLE_RANK_MODEL, SUPABASE_ANON_KEY, SUPABASE_URL, USAGE_LOG_ON } = req
 
 const { namaModel } = require('../dist/orchestrator.cjs');
 
-const _stat = { mulai: Date.now(), req: [], err: [] };
+const _stat = { mulai: Date.now(), req: [], err: [], transcribe: [] };
 
 const JENDELA_MS = 15 * 60 * 1000;
 
@@ -49,15 +49,18 @@ function registerMetrics(app) {
       web_pelengkap: ['off', 'medium'].includes((process.env.WEB_PELENGKAP || '').toLowerCase()) ? process.env.WEB_PELENGKAP.toLowerCase() : 'low',
     };
     const uptime = Math.round((Date.now() - _stat.mulai) / 1000);
-    if (!operator(req)) return res.json({ status: 'ok', uptime_detik: uptime, config });
+    if (!operator(req)) return res.json({ status: 'ok', uptime_detik: uptime, config: { model: config.model, fallback: config.fallback } });
     const batas = Date.now() - JENDELA_MS;
     const r = _stat.req.filter(x => x.t >= batas);
     const e = _stat.err.filter(x => x.t >= batas);
+    const tr = _stat.transcribe.filter(x => x.t >= batas);
     const ttft = r.map(x => x.ttft).filter(Boolean);
     const total = r.map(x => x.total);
+    const ragMs = r.map(x => x.rag).filter(Boolean);
+    const rerankMs = r.map(x => x.rerank).filter(Boolean);
     const perUnit = {};
     const perRoute = {};
-    let biaya = 0, tokenIn = 0, tokenOut = 0, fallback = 0, degraded = 0;
+    let biaya = 0, tokenIn = 0, tokenOut = 0, fallback = 0, degraded = 0, groundingUnknown = 0;
     const sebabFallback = {};
     for (const x of r) {
       perUnit[x.unit] = (perUnit[x.unit] || 0) + 1;
@@ -69,6 +72,7 @@ function registerMetrics(app) {
         sebabFallback[s] = (sebabFallback[s] || 0) + 1;
       }
       if (x.degraded) degraded++;
+      if (x.groundingUnknown) groundingUnknown += x.groundingUnknown;
     }
     const menit = Math.max(1, Math.min(15, (Date.now() - _stat.mulai) / 60000));
     res.json({
@@ -77,18 +81,21 @@ function registerMetrics(app) {
       jendela: '15 menit terakhir',
       trafik: {
         request: r.length,
+        transcribe: tr.length,
         per_menit: Number((r.length / menit).toFixed(2)),
         per_unit: perUnit,
         per_route: perRoute,
       },
       latensi_ms: {
         ttft_p50: persentil(ttft, 0.5), ttft_p90: persentil(ttft, 0.9), ttft_max: ttft.length ? Math.max(...ttft) : 0,
+        rag_p50: persentil(ragMs, 0.5), rerank_p50: persentil(rerankMs, 0.5),
         total_p50: persentil(total, 0.5), total_p90: persentil(total, 0.9), total_max: total.length ? Math.max(...total) : 0,
       },
       kualitas: {
         fallback_model: fallback,
         fallback_sebab: sebabFallback,
         rerank_degraded: degraded,
+        grounding_unknown: groundingUnknown,
         error: e.length,
         error_terakhir: e.slice(-3).map(x => ({ sebab: x.sebab, unit: x.unit, menit_lalu: Math.round((Date.now() - x.t) / 60000) })),
       },

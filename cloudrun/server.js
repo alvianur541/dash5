@@ -25,7 +25,7 @@ const FIGURES_AUTO = process.env.MANUAL_FIGURES_AUTO !== 'false';
 const WEB_EXCLUDE_DOMAINS = (process.env.WEB_EXCLUDE_DOMAINS
   ?? 'scribd.com,slideshare.net,studocu.com,manualslib.com,heavyequipmentforums.com,reddit.com,quora.com,youtube.com,facebook.com,instagram.com,tiktok.com,pinterest.com,alibaba.com,aliexpress.com,ebay.com,amazon.com,tokopedia.com,shopee.co.id,bukalapak.com')
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-let webExcludeDitolak = false;
+const webExcludeDitolak = new Set();
 
 const UJI_MODEL = /^[a-z0-9.-]{3,60}$/.test(process.env.UJI_MODEL || '') ? process.env.UJI_MODEL : '';
 const UJI_MODEL_USERS = new Set((process.env.UJI_MODEL_USERS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
@@ -122,7 +122,9 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
   if (!ASK_MODELS.has(unit)) return res.status(400).json({ error: 'Model unit tidak dikenal' });
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return res.status(503).json({ error: 'Supabase belum dikonfigurasi' });
 
-  const userName = (typeof b.userName === 'string' ? b.userName.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 40) : '') || 'Teknisi';
+  const rawName = (req.authUser.user_metadata && typeof req.authUser.user_metadata.display_name === 'string' && req.authUser.user_metadata.display_name.trim())
+    || (typeof b.userName === 'string' ? b.userName : '');
+  const userName = rawName.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 40) || 'Teknisi';
   const akun = (req.authUser.email || '').split('@')[0].replace(/[^\w.+-]/g, '').slice(0, 64) || req.authUser.id;
   const history  = (Array.isArray(b.history) ? b.history.slice(-HISTORY_MAX_MSG) : [])
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -176,11 +178,11 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     meta: {},
     deadlineAt,
     aborted: () => ctrl.signal.aborted,
-    embed: (text) => embedQuery(text, 'RETRIEVAL_QUERY'),
+    embed: (text) => embedQuery(text, 'RETRIEVAL_QUERY', ctrl.signal),
     webPrice: (pn) => orch.fetchHexParts(pn, ctrl.signal),
     rerank: async (query, documents, topN) => {
       try {
-        return { results: await orch.stage('rerank', () => googleRerank(query, documents, topN), { provider: 'google' }), source: 'google' };
+        return { results: await googleRerank(query, documents, topN, ctrl.signal), source: 'google' };
       } catch (err) {
         console.warn('[rerank] Google gagal (%s)', err.message);
         return { results: [], error: err.message || 'Rerank gagal' };
@@ -195,24 +197,26 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       const signal = AbortSignal.any([callCtrl.signal, ctrl.signal]);
       try {
         const upstream = await vertexFetch(model, payload, { stream: false, signal, label: '/v1/ask' });
-        const data = await upstream.json();
-        if (!upstream.ok) throw new Error(`Vertex AI error ${upstream.status}: ${JSON.stringify(data)}`);
+        const raw = await upstream.text();
+        let data = null;
+        try { data = JSON.parse(raw); } catch {}
+        if (!upstream.ok || !data) throw new Error(`Vertex AI error ${upstream.status}: ${(data ? JSON.stringify(data) : raw).slice(0, 300)}`);
         return data;
       } finally { clearTimeout(timer); }
     },
     stream: async (body, model, onChunk, opts = {}) => {
       if (!ALLOWED_MODELS.has(model) && model !== orch.INTENT_MODEL && model !== modelUji) throw new Error(`Model tidak diizinkan: ${model}`);
       const payload = { ...body };
-      const saring = opts.enableGoogleSearch && !webExcludeDitolak && WEB_EXCLUDE_DOMAINS.length > 0;
+      const saring = opts.enableGoogleSearch && !webExcludeDitolak.has(model) && WEB_EXCLUDE_DOMAINS.length > 0;
       if (opts.enableGoogleSearch) payload.tools = [...(payload.tools || []), { googleSearch: saring ? { exclude_domains: WEB_EXCLUDE_DOMAINS } : {} }];
       const signal = opts.signal ? AbortSignal.any([opts.signal, ctrl.signal]) : ctrl.signal;
       let ditolak = false;
       await vertexStreamParsed(model, payload, c => {
-        if (saring && c.code === 400) { ditolak = true; return; }
+        if (saring && c.code === 400 && (!c.error || /exclude_domains|googleSearch|invalid|unknown/i.test(c.error))) { ditolak = true; return; }
         onChunk(c);
       }, signal, requestId);
       if (ditolak) {
-        webExcludeDitolak = true;
+        webExcludeDitolak.add(model);
         console.warn('[web] exclude_domains ditolak model %s — pencarian diulang tanpa saringan situs', model);
         await vertexStreamParsed(model, { ...body, tools: [...(body.tools || []), { googleSearch: {} }] }, onChunk, signal, requestId);
       }
@@ -255,9 +259,10 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       ttft, totalMs, biaya, sessionId: typeof b.sessionId === 'string' ? b.sessionId.slice(0, 100) : null, source: b.source === 'live' ? 'live' : undefined,
     });
     catatStat(_stat.req, {
-      t: Date.now(), ttft, total: totalMs, unit, route: m.route || '-',
+      t: Date.now(), ttft, total: totalMs, rag: m.msRag || 0, rerank: m.msRerank || 0, unit, route: m.route || '-',
       in: deps.usage.input, out: deps.usage.output,
       cost: biaya, fallback: !!m.fallbackTo, sebabFallback: m.fallbackSebab || null, degraded: m.degraded === true,
+      groundingUnknown: m.groundingUnknown || 0,
     });
     const usulGambar = Array.isArray(m.figureSuggestions) ? m.figureSuggestions : [];
     if ((Array.isArray(m.figures) && m.figures.length) || usulGambar.length) sseWrite(res, 'figures', { figures: m.figures || [], suggestions: usulGambar });
@@ -307,7 +312,8 @@ require('./server/live-voice').registerLiveVoice(server, {
         const lines = buffer.split('\n'); buffer = lines.pop() || '';
         for (const line of lines) {
           if (!line.startsWith('data: ')) continue;
-          const event = JSON.parse(line.slice(6));
+          let event;
+          try { event = JSON.parse(line.slice(6)); } catch { continue; }
           if (event.ev === 'error') throw new Error('Technical agent failed');
           if (event.ev === 'meta' && typeof event.full === 'string') answer = event.full;
         }

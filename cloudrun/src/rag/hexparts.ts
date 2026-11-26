@@ -5,13 +5,9 @@ interface WebPart { pn: string; nama: string; harga: string }
 
 const URL_CARI = 'https://hexindoparts.com/products?query=';
 const BATAS_MS = 3_000;
-const CACHE_MS = 6 * 3600_000;
-const CACHE_KOSONG_MS = 3600_000;
-const CACHE_MAX = 500;
-
 const PARALEL = 6;
 const JEDA_ULANG_MS = 400;
-let caches = new WeakMap<object, Map<string, { t: number; v: WebPart[] }>>();
+let caches = new WeakMap<object, Map<string, WebPart[]>>();
 
 export type HasilWeb = Map<string, WebPart[] | null>;
 
@@ -80,17 +76,17 @@ export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilW
   let gagal = 0;
   const satu = async (pn: string): Promise<void> => {
     const c = cache.get(pn);
-    if (c && Date.now() - c.t < (c.v.length ? CACHE_MS : CACHE_KOSONG_MS)) { hasil.set(pn, c.v); return; }
+    if (c) { hasil.set(pn, c); return; }
     for (let coba = 1; coba <= 2; coba++) {
+      if (request.aborted?.()) { hasil.set(pn, null); return; }
       try {
         const v = await cari(pn);
-        if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
-        cache.set(pn, { t: Date.now(), v });
+        cache.set(pn, v);
         hasil.set(pn, v);
         return;
       } catch (err) {
         console.warn('[hexparts] %s gagal (coba %d): %s', pn, coba, (err as Error)?.message);
-        if (coba === 1) await new Promise(r => setTimeout(r, JEDA_ULANG_MS));
+        if (coba === 1 && !request.aborted?.()) await new Promise(r => setTimeout(r, JEDA_ULANG_MS));
       }
     }
     gagal++;

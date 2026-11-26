@@ -1,5 +1,5 @@
 import type { ManualTopic } from '../question';
-import { evidenceDocument, registerEvidence } from '../evidence';
+import { evidenceDocument, evidenceFor, registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, rerankDocs } from './rerank';
 import { RAGResult, type SearchResult, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
 import { SYMPTOM_RE, escapeLike, isFaultCode, isFrontAttachmentPinSpec, manualTerms } from './terms';
@@ -113,6 +113,8 @@ export async function searchEngineManual(
     hasResults: top.length > 0,
     confidence: effectiveConfidence,
     topScore,
+    evidence: top.map(t => ({ ...evidenceFor(t.content), score: t.score, score_source: source })),
+    rerankSource: source,
     ...(rerankErr ? { ragError: rerankErr } : {}),
   };
 }

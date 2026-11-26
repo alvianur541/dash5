@@ -23,7 +23,7 @@ export async function stage<T>(name: StageName, fn: () => Promise<T>, fields: St
 export function instrumentDeps(d: Deps): Deps {
   const { embed, rerank, generate, stream, webPrice } = d;
   d.embed = text => stage('embed', () => embed(text));
-  d.rerank = (query, docs, topN) => stage('rerank', () => rerank(query, docs, topN), { document_count: docs.length, input_bytes: Buffer.byteLength(docs.join('')) });
+  d.rerank = (query, docs, topN) => stage('rerank', () => rerank(query, docs, topN), { provider: 'google', document_count: docs.length, input_bytes: Buffer.byteLength(docs.join('')) });
   d.generate = (body, model, search) => stage('generate', () => generate(body, model, search), { model, thinking: body?.generationConfig?.thinkingConfig?.thinkingLevel });
   d.stream = (body, model, onChunk, opts) => stage('stream', () => stream(body, model, onChunk, opts), { model, thinking: body?.generationConfig?.thinkingConfig?.thinkingLevel });
   if (webPrice) d.webPrice = pn => stage('web_price', () => webPrice(pn));

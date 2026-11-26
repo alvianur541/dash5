@@ -31,10 +31,9 @@ async function resolveUpstream(model, { stream }) {
     if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
     const base = `${modelBase(model)}/publishers/google/models/${model}:${action}${query}`;
     if (VERTEX_API_KEY) {
-      const sep = query ? '&' : '?';
       return {
-        url: base + sep + `key=${VERTEX_API_KEY}`,
-        headers: { 'Content-Type': 'application/json' },
+        url: base,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': VERTEX_API_KEY },
       };
     }
     const token = await getAccessToken();
@@ -152,7 +151,7 @@ async function vertexFetch(model, body, { stream, signal, label }) {
   return upstream;
 }
 
-async function embedQuery(query, taskType = 'RETRIEVAL_QUERY') {
+async function embedQuery(query, taskType = 'RETRIEVAL_QUERY', signal) {
   if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
   const url =
     `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}` +
@@ -166,13 +165,15 @@ async function embedQuery(query, taskType = 'RETRIEVAL_QUERY') {
       instances: [{ content: query, task_type: taskType }],
       parameters: { outputDimensionality: 3072 },
     }),
-  }, undefined, '/v1/embed');
+  }, signal, '/v1/embed');
   const msEmb = Date.now() - tEmb;
   if (msEmb > 3000) console.warn('[upstream] LAMBAT /v1/embed fetch=%dms', msEmb);
-  const data = await upstream.json();
-  if (!upstream.ok) {
-    console.error('Vertex embed error:', JSON.stringify(data));
-    const e = new Error('Embedding gagal');
+  const raw = await upstream.text();
+  let data = null;
+  try { data = JSON.parse(raw); } catch {}
+  if (!upstream.ok || !data) {
+    console.error('Vertex embed error HTTP %d:', upstream.status, (data ? JSON.stringify(data) : raw).slice(0, 300));
+    const e = new Error(`Embedding gagal (HTTP ${upstream.status})`);
     e.status = upstream.status; e.data = data;
     throw e;
   }
@@ -198,7 +199,7 @@ function rankTitle(content) {
   return chapter ? `Section: ${chapter[1]} - ${chapter[2]}`.slice(0, 200) : '';
 }
 
-async function googleRerank(query, documents, topN) {
+async function googleRerank(query, documents, topN, signal) {
   if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
   const token = await getAccessToken();
   const records = documents.map((content, i) => {
@@ -206,12 +207,14 @@ async function googleRerank(query, documents, topN) {
     return title ? { id: String(i), title, content } : { id: String(i), content };
   });
   return retryRank(async () => {
+  if (signal && signal.aborted) throw new Error('Rerank dibatalkan');
+  const reqSignal = signal ? AbortSignal.any([AbortSignal.timeout(GOOGLE_RANK_TIMEOUT_MS), signal]) : AbortSignal.timeout(GOOGLE_RANK_TIMEOUT_MS);
   const upstream = await fetch(
     `https://discoveryengine.googleapis.com/v1/projects/${PROJECT_ID}/locations/global/rankingConfigs/default_ranking_config:rank`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'x-goog-user-project': PROJECT_ID },
       body: JSON.stringify({ model: GOOGLE_RANK_MODEL, query, topN, ignoreRecordDetailsInResponse: true, records }),
-      signal: AbortSignal.timeout(GOOGLE_RANK_TIMEOUT_MS),
+      signal: reqSignal,
     });
   const data = await upstream.json().catch(() => ({}));
   if (!upstream.ok) {

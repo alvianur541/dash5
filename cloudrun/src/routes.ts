@@ -182,22 +182,27 @@ export function detectFaultCodeInQuery(trimmed: string) {
 
 async function augmentWithEngineManual(
   tmContent: string,
+  tmEvidence: EvidenceDocument[] | undefined,
   faultQuery: string,
   model: UnitModel,
   emit: AgentEventEmit = () => {},
-): Promise<string> {
+): Promise<{ content: string; evidence: EvidenceDocument[] }> {
+  const baseEvidence = tmEvidence ?? evidenceBlocks(tmContent);
   const pCodes = extractRelatedPCodes(tmContent, extractSearchTerms(faultQuery));
-  if (pCodes.length === 0) return tmContent;
+  if (pCodes.length === 0) return { content: tmContent, evidence: baseEvidence };
   emit({ type: 'tool_call', tool: 'search_engine_manual' });
   try {
     const emResult = await searchEngineManual(pCodes, model);
     emit({ type: 'tool_result', tool: 'search_engine_manual', found: emResult.hasResults });
-    return emResult.hasResults
-      ? `${tmContent}\n\n---\n\n[ENGINE MANUAL]\n${emResult.content}`
-      : tmContent;
+    if (!emResult.hasResults) return { content: tmContent, evidence: baseEvidence };
+    const emEvidence = emResult.evidence ?? evidenceBlocks(emResult.content);
+    return {
+      content: `${tmContent}\n\n---\n\n[ENGINE MANUAL]\n${emResult.content}`,
+      evidence: [...baseEvidence, ...emEvidence],
+    };
   } catch (err) {
     console.warn('[augmentWithEngineManual] 2nd-pass skipped:', err instanceof Error ? err.message : String(err));
-    return tmContent;
+    return { content: tmContent, evidence: baseEvidence };
   }
 }
 
@@ -220,9 +225,14 @@ export async function resolveFaultCodeQuery(
     return { type: 'rag_canned', text: faultCodeNotFoundTemplate(faultQuery, model, lang) };
   }
 
-  const augmented = await augmentWithEngineManual(ragResult.content, faultQuery, model, emit);
+  const augmented = await augmentWithEngineManual(ragResult.content, ragResult.evidence, faultQuery, model, emit);
   return {
-    type: 'rag_found', content: augmented, dataLabel: RAG_LABEL.manual,
+    type: 'rag_found',
+    content: augmented.content,
+    evidence: augmented.evidence,
+    dataLabel: RAG_LABEL.manual,
+    confidence: ragResult.confidence,
+    rerankSource: ragResult.rerankSource,
     rerankDegraded: isRerankError(ragResult.ragError),
   };
 }
@@ -244,8 +254,15 @@ export async function resolveFaultCodes(codes: string[], model: UnitModel, emit:
   const found = results.filter(r => r.type === 'rag_found');
   const blocks = results.map((r, i) => `[Fault Code: ${codes[i]}]\n${r.type === 'rag_found' ? r.content : r.text}`);
   if (!found.length) return { type: 'rag_canned', text: results.map(r => r.type === 'rag_canned' ? r.text : '').join('\n\n') };
-  return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: blocks.join('\n\n'),
-    evidence: found.flatMap(r => r.evidence ?? evidenceBlocks(r.content)), rerankDegraded: found.some(r => r.rerankDegraded) };
+  return {
+    type: 'rag_found',
+    dataLabel: RAG_LABEL.manual,
+    content: blocks.join('\n\n'),
+    evidence: found.flatMap(r => r.evidence ?? evidenceBlocks(r.content)),
+    confidence: weakestConfidence(found.map(r => r.confidence)),
+    rerankSource: found.find(r => r.rerankSource)?.rerankSource,
+    rerankDegraded: found.some(r => r.rerankDegraded),
+  };
 }
 
 export const SERVICE_INTERVAL_RE = /\b(\d{3,5})\s*(?:jam|hm|h(?:our)?r?|hours?)\b|\b(?:servis|service|maintenance|perawatan|pm|ps|pms|paket|pket|pkt)\s*(\d{3,5})\b/i;

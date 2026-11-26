@@ -77,7 +77,7 @@ async function verify(complaint: string, cands: Entry[]): Promise<Entry[]> {
   const res = await callProxy({
     contents: [{ role: 'user', parts: [{ text: `Complaint: "${complaint}"\n\nCandidates:\n${list}` }] }],
     systemInstruction: { parts: [{ text: VERIFY_SYS }] },
-    generationConfig: { maxOutputTokens: 40, temperature: 0, thinkingConfig: { thinkingLevel: 'minimal' } },
+    generationConfig: { maxOutputTokens: 40, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
   }, false, INTENT_MODEL);
   const raw = getText(res.candidates?.[0]?.content?.parts ?? []);
   const arr = raw.match(/\[[\d,\s]*\]/)?.[0];

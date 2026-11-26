@@ -370,6 +370,9 @@ export function ChatWindow({
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const toast = useToast();
   const [savedImage, setSavedImage] = useState<{ url: string; name: string; blob: Blob } | null>(null);
+  const savedImageUrlRef = useRef<string | null>(null);
+  savedImageUrlRef.current = savedImage?.url ?? null;
+  useEffect(() => () => { if (savedImageUrlRef.current) URL.revokeObjectURL(savedImageUrlRef.current); }, []);
   const closeImage = useCallback(() => {
     setSavedImage(prev => { if (prev) URL.revokeObjectURL(prev.url); return null; });
   }, []);

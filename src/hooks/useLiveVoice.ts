@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAuthToken } from '../services/supabase';
+import { getAuthToken, supabase } from '../services/supabase';
 import { authHeaders, PROXY_URL } from '../services/ai';
 import { pcm16, createMonoResampler, createEchoGate, liveSocketUrl, louderOutput } from '../lib/liveAudio';
 import { createLiveTranscript } from '../lib/liveTranscript';
@@ -42,12 +42,15 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
     const gate = createEchoGate(400);
     let skipTurn = false;
     let stopped = false, stream: MediaStream | undefined, ws: WebSocket | undefined, processor: ScriptProcessorNode | undefined;
-    let audio: AudioContext | undefined;
+    let audio: AudioContext | undefined, connectTimeout: ReturnType<typeof setTimeout> | undefined;
+    let authSub: { unsubscribe(): void } | undefined;
     const playing = new Set<AudioBufferSourceNode>(); let next = 0;
     const clear = () => { for (const source of playing) { try { source.stop(); } catch {} } playing.clear(); next = audio?.currentTime ?? 0; };
     const hidden = () => { if (document.hidden) stop(); };
     const stop = (error?: string) => {
       if (stopped) return; stopped = true; busyRef.current = false;
+      clearTimeout(connectTimeout);
+      authSub?.unsubscribe(); authSub = undefined;
       document.removeEventListener('visibilitychange', hidden);
       clear(); if (processor) { processor.onaudioprocess = null; processor.disconnect(); }
       stream?.getTracks().forEach(track => track.stop());
@@ -67,10 +70,17 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
       const token = await getAuthToken(); if (stopped) return;
       if (!token) throw new Error('Login tidak tersedia.');
       ws = new WebSocket(liveSocketUrl(location.href, import.meta.env.VITE_LIVE_BACKEND_URL));
-      const timeout = setTimeout(() => stop('Live belum tersedia. Gunakan chat teks.'), 35000);
+      connectTimeout = setTimeout(() => stop('Live belum tersedia. Gunakan chat teks.'), 35000);
+      if (supabase) {
+        authSub = supabase.auth.onAuthStateChange((event, session) => {
+          if (!stopped && event === 'TOKEN_REFRESHED' && session?.access_token && ws?.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'auth_refresh', token: session.access_token }));
+          }
+        }).data.subscription;
+      }
       ws.onopen = () => { if (!stopped) ws?.send(JSON.stringify({ type: 'auth', token, unit, history })); };
-      ws.onerror = () => { clearTimeout(timeout); stop('Koneksi Live gagal. Gunakan chat teks.'); };
-      ws.onclose = () => { clearTimeout(timeout); if (!stopped) stop('Live terputus. Gunakan chat teks.'); };
+      ws.onerror = () => { clearTimeout(connectTimeout); stop('Koneksi Live gagal. Gunakan chat teks.'); };
+      ws.onclose = () => { clearTimeout(connectTimeout); if (!stopped) stop('Live terputus. Gunakan chat teks.'); };
       ws.onmessage = async event => {
         try {
           const m = JSON.parse(event.data);
@@ -78,7 +88,7 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
           if (m.type === 'searching') { transcript.searching(); setPhase('searching'); return; }
           if (m.type === 'answer' && typeof m.text === 'string') { for (const msg of transcript.answer(m.text)) cb.current.onMessage(msg); setPhase(playing.size ? 'speaking' : 'listening'); return; }
           if (m.type === 'ready') {
-            clearTimeout(timeout);
+            clearTimeout(connectTimeout);
             if (stopped) return;
             const input = ctx.createMediaStreamSource(mic);
             processor = ctx.createScriptProcessor(2048, 1, 1);
@@ -117,7 +127,7 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
             gate.speakingUntil(Date.now() + (next - ctx.currentTime) * 1000);
             setPhase('speaking');
           }
-        } catch { stop('Suara tidak tersedia atau izin mikrofon ditolak. Gunakan chat teks.'); }
+        } catch { stop('Gangguan audio Live. Gunakan chat teks.'); }
       };
     } catch { stop('Mikrofon tidak tersedia atau izin ditolak. Gunakan chat teks.'); }
   }, [unit]);

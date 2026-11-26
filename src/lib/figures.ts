@@ -88,11 +88,15 @@ async function remember(cacheName: string, path: string, blob: Blob): Promise<vo
   } catch { /* kuota penuh / mode privat: abaikan, gambar tetap tampil dari memori */ }
 }
 
-/** Object URL untuk gambar; dari memori → Cache Storage → unduh (sesi user). */
+/** Object URL untuk gambar; dari memori (LRU) → Cache Storage → unduh (sesi user). */
 export function figureObjectUrl(path: string): Promise<string> {
   if (!isFigurePath(path)) return Promise.reject(new Error('Path gambar tidak valid'));
   const known = objectUrls.get(path);
-  if (known) return Promise.resolve(known);
+  if (known) {
+    objectUrls.delete(path);
+    objectUrls.set(path, known);
+    return Promise.resolve(known);
+  }
   const running = inflight.get(path);
   if (running) return running;
   const p = (async () => {
@@ -102,6 +106,14 @@ export function figureObjectUrl(path: string): Promise<string> {
       void remember(RECENT_CACHE, path, blob);
     }
     const url = URL.createObjectURL(blob);
+    if (objectUrls.size >= RECENT_MAX) {
+      const oldest = objectUrls.keys().next().value;
+      if (oldest !== undefined) {
+        const oldUrl = objectUrls.get(oldest);
+        objectUrls.delete(oldest);
+        if (oldUrl) URL.revokeObjectURL(oldUrl);
+      }
+    }
     objectUrls.set(path, url);
     return url;
   })().finally(() => inflight.delete(path));
