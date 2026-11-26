@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
           importScripts: ['/sw-cache-cleanup-v1.js'],
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,html,woff2}', 'unit-families/*.webp', 'unit-models/*.webp', 'unit-models/zx200-360/*.webp', 'hexindo-*-3d-*-v2.webp'],
+          globPatterns: ['**/*.{js,css,html,woff2}', 'unit-families/*.webp', 'unit-models/*.webp', 'unit-models/zx200-360/062.webp', 'hexindo-*-3d-*-v2.webp'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/(?:api|v1|supabase)(?:\/|$)/],
           runtimeCaching: [
@@ -32,6 +32,15 @@ export default defineConfig(({ mode }) => {
             {
               urlPattern: /^https:\/\/[^/]+\/(?:api|v1|supabase)(?:\/|$)/i,
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/unit-models\/zx200-360\/\d{3}\.webp$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'unit-360-v2',
+                expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
             },
             {
               urlPattern: /^https:\/\/dash5\.my\.id\/(?!api\/|v1\/|rest\/|auth\/|storage\/|realtime\/).*/i,

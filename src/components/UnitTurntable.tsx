@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent } from 'react';
 
-const FRAME_DEGREES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] as const;
+const FRAME_DEGREES = [
+  0, 26, 44, 62, 90, 105, 122, 138, 152, 166,
+  180, 195, 212, 226, 240, 256, 270, 285, 300, 318, 335,
+] as const;
 const FRAME_URLS = FRAME_DEGREES.map(d => `/unit-models/zx200-360/${String(d).padStart(3, '0')}.webp`);
 const FRAME_COUNT = FRAME_DEGREES.length;
-const STEP_DEG = 360 / FRAME_COUNT;
-const INITIAL_DEG = 60;
+const HERO_INDEX = 3;
+const INITIAL_DEG = FRAME_DEGREES[HERO_INDEX];
 const FRAME_ZOOM = 1.15;
 
 function normDeg(d: number): number {
@@ -17,23 +20,68 @@ function smoothstep(a: number, b: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function findSpan(angle: number): { i0: number; i1: number; frac: number } {
+  const a = normDeg(angle);
+  for (let i = 0; i < FRAME_COUNT; i++) {
+    const d0 = FRAME_DEGREES[i];
+    const next = (i + 1) % FRAME_COUNT;
+    const d1 = next === 0 ? 360 : FRAME_DEGREES[next];
+    if (a >= d0 && a < d1) {
+      return { i0: i, i1: next, frac: (a - d0) / (d1 - d0) };
+    }
+  }
+  return { i0: FRAME_COUNT - 1, i1: 0, frac: 0 };
+}
+
+function nearestIndex(angle: number): number {
+  const a = normDeg(angle);
+  let best = 0;
+  let bestDist = 360;
+  for (let i = 0; i < FRAME_COUNT; i++) {
+    const raw = Math.abs(FRAME_DEGREES[i] - a);
+    const dist = Math.min(raw, 360 - raw);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function nearestLoaded(imgs: (HTMLImageElement | null)[], index: number): HTMLImageElement | null {
+  if (imgs[index]) return imgs[index];
+  for (let offset = 1; offset < FRAME_COUNT; offset++) {
+    const right = imgs[(index + offset) % FRAME_COUNT];
+    if (right) return right;
+    const left = imgs[(index - offset + FRAME_COUNT) % FRAME_COUNT];
+    if (left) return left;
+  }
+  return null;
+}
+
 export function UnitTurntable() {
   const stageRef = useRef<HTMLDivElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dotRef = useRef<SVGCircleElement>(null);
   const imgsRef = useRef<(HTMLImageElement | null)[]>(Array(FRAME_COUNT).fill(null));
   const stateRef = useRef({
-    angle: INITIAL_DEG,
+    angle: INITIAL_DEG as number,
     targetAngle: null as number | null,
     vel: 0,
     dragging: false,
     lastX: 0,
     autoSpin: false,
     ready: false,
+    tiltX: 0,
+    tiltY: 0,
+    targetTiltX: 0,
+    targetTiltY: 0,
   });
 
   const [autoSpin, setAutoSpin] = useState(false);
   const [ready, setReady] = useState(false);
-  const [displayDeg, setDisplayDeg] = useState(INITIAL_DEG);
+  const [displayDeg, setDisplayDeg] = useState<number>(INITIAL_DEG);
 
   const toggleSpin = useCallback(() => {
     setAutoSpin(prev => {
@@ -49,26 +97,39 @@ export function UnitTurntable() {
 
   useEffect(() => {
     let active = true;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const loadedImgs: (HTMLImageElement | null)[] = Array(FRAME_COUNT).fill(null);
     imgsRef.current = loadedImgs;
 
-    FRAME_URLS.forEach((src, idx) => {
+    const loadIndex = (idx: number, highPriority = false) => {
       const img = new Image();
       img.decoding = 'async';
+      if (highPriority) img.fetchPriority = 'high';
       img.onload = () => {
         if (!active) return;
         loadedImgs[idx] = img;
-        if (idx === 2 && !stateRef.current.ready) {
+        if (idx === HERO_INDEX && !stateRef.current.ready) {
           stateRef.current.ready = true;
           setReady(true);
         }
       };
-      img.src = src;
-    });
+      img.src = FRAME_URLS[idx];
+    };
+
+    loadIndex(HERO_INDEX, true);
+    for (let i = 0; i < FRAME_COUNT; i += 2) {
+      if (i !== HERO_INDEX) loadIndex(i);
+    }
+    const midTimer = window.setTimeout(() => {
+      if (!active) return;
+      for (let i = 1; i < FRAME_COUNT; i += 2) {
+        if (i !== HERO_INDEX) loadIndex(i);
+      }
+    }, 100);
 
     let rafId = 0;
     let lastTime = performance.now();
-    let lastShownDeg = INITIAL_DEG;
+    let lastShownDeg: number = INITIAL_DEG;
 
     const draw = (now: number) => {
       if (!active) return;
@@ -78,21 +139,31 @@ export function UnitTurntable() {
       const s = stateRef.current;
       if (s.targetAngle !== null) {
         const diff = ((s.targetAngle - s.angle + 540) % 360) - 180;
-        if (Math.abs(diff) < 0.35) {
+        if (Math.abs(diff) < 0.25) {
           s.angle = normDeg(s.targetAngle);
           s.targetAngle = null;
         } else {
-          s.angle = normDeg(s.angle + diff * Math.min(1, dt * 11));
+          s.angle = normDeg(s.angle + diff * Math.min(1, dt * 12));
         }
       } else if (s.autoSpin && !s.dragging) {
-        s.angle = normDeg(s.angle + 44 * dt);
+        s.angle = normDeg(s.angle + 40 * dt);
       } else if (!s.dragging && Math.abs(s.vel) > 0.05) {
         s.angle = normDeg(s.angle + s.vel * dt);
-        s.vel *= Math.pow(0.04, dt);
-        if (Math.abs(s.vel) < 1.2) {
+        s.vel *= Math.pow(0.045, dt);
+        if (Math.abs(s.vel) < 1.1) {
           s.vel = 0;
-          s.targetAngle = normDeg(Math.round(s.angle / STEP_DEG) * STEP_DEG);
+          s.targetAngle = FRAME_DEGREES[nearestIndex(s.angle)];
         }
+      }
+
+      if (!reducedMotion && tiltRef.current) {
+        const dragTiltY = Math.max(-3.2, Math.min(3.2, s.vel * 0.012));
+        const goalX = s.targetTiltX;
+        const goalY = s.dragging ? dragTiltY : s.targetTiltY + dragTiltY * 0.5;
+        const k = Math.min(1, dt * 9);
+        s.tiltX += (goalX - s.tiltX) * k;
+        s.tiltY += (goalY - s.tiltY) * k;
+        tiltRef.current.style.transform = `perspective(1100px) rotateX(${s.tiltX.toFixed(2)}deg) rotateY(${s.tiltY.toFixed(2)}deg)`;
       }
 
       const stage = stageRef.current;
@@ -109,14 +180,38 @@ export function UnitTurntable() {
         if (ctx) {
           ctx.clearRect(0, 0, w, h);
           const a = normDeg(s.angle);
-          const fPos = (a / 360) * FRAME_COUNT;
-          const i0 = Math.floor(fPos) % FRAME_COUNT;
-          const i1 = (i0 + 1) % FRAME_COUNT;
-          const frac = fPos - Math.floor(fPos);
-          const blend = smoothstep(0.32, 0.68, frac);
+          const rad = (a * Math.PI) / 180;
+          const footprint = 0.24 + 0.14 * Math.abs(Math.sin(rad));
+          const isLight = document.documentElement.classList.contains('light-theme');
 
-          const im0 = imgsRef.current[i0] ?? imgsRef.current[2];
-          const im1 = imgsRef.current[i1] ?? im0;
+          ctx.save();
+          const gx = w * 0.5;
+          const gy = h * 0.895;
+          const rx = w * footprint;
+          const ry = h * 0.052;
+          ctx.translate(gx, gy);
+          ctx.scale(1, ry / rx);
+          const grad = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+          if (isLight) {
+            grad.addColorStop(0, 'rgba(18, 16, 14, 0.22)');
+            grad.addColorStop(0.55, 'rgba(18, 16, 14, 0.09)');
+            grad.addColorStop(1, 'rgba(18, 16, 14, 0)');
+          } else {
+            grad.addColorStop(0, 'rgba(217, 119, 87, 0.14)');
+            grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.05)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          }
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          const { i0, i1, frac } = findSpan(a);
+          const blend = smoothstep(0.28, 0.72, frac);
+
+          const im0 = nearestLoaded(imgsRef.current, i0);
+          const im1 = nearestLoaded(imgsRef.current, i1);
 
           const drawImg = (im: HTMLImageElement | null, alpha: number) => {
             if (!im || !im.naturalWidth) return;
@@ -124,7 +219,7 @@ export function UnitTurntable() {
             const dw = im.naturalWidth * scale;
             const dh = im.naturalHeight * scale;
             ctx.globalAlpha = alpha;
-            ctx.drawImage(im, (w - dw) * 0.5, (h - dh) * 0.5 - dh * 0.01, dw, dh);
+            ctx.drawImage(im, (w - dw) * 0.5, (h - dh) * 0.5 - dh * 0.012, dw, dh);
           };
 
           if (blend <= 0.001 || im0 === im1) {
@@ -132,11 +227,28 @@ export function UnitTurntable() {
           } else if (blend >= 0.999) {
             drawImg(im1, 1);
           } else {
-            drawImg(im0, 1 - blend * 0.5);
+            drawImg(im0, 1 - blend * 0.42);
             drawImg(im1, blend);
           }
           ctx.globalAlpha = 1;
         }
+      }
+
+      if (dotRef.current) {
+        const t = normDeg(s.angle) / 360;
+        const p0x = 16;
+        const p1x = 120;
+        const p2x = 224;
+        const p0y = 6;
+        const p1y = 18;
+        const p2y = 6;
+        const omt = 1 - t;
+        const dx = omt * omt * p0x + 2 * omt * t * p1x + t * t * p2x;
+        const dy = omt * omt * p0y + 2 * omt * t * p1y + t * t * p2y;
+        const centerDist = Math.abs(dx - 120);
+        dotRef.current.setAttribute('cx', dx.toFixed(1));
+        dotRef.current.setAttribute('cy', dy.toFixed(1));
+        dotRef.current.setAttribute('opacity', centerDist < 22 ? '0' : '0.9');
       }
 
       const rounded = Math.round(normDeg(s.angle)) % 360;
@@ -151,6 +263,7 @@ export function UnitTurntable() {
     rafId = requestAnimationFrame(draw);
     return () => {
       active = false;
+      window.clearTimeout(midTimer);
       cancelAnimationFrame(rafId);
     };
   }, []);
@@ -172,14 +285,27 @@ export function UnitTurntable() {
 
   const onPointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
     const s = stateRef.current;
+    const stage = stageRef.current;
+    if (stage && e.pointerType === 'mouse' && !s.dragging) {
+      const rect = stage.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+      const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+      s.targetTiltY = nx * 2.4;
+      s.targetTiltX = -ny * 1.6;
+    }
     if (!s.dragging) return;
     e.stopPropagation();
     const dx = e.clientX - s.lastX;
     s.lastX = e.clientX;
-    const width = Math.max(180, stageRef.current?.clientWidth ?? 360);
-    const delta = (dx / width) * 360 * 1.1;
+    const width = Math.max(180, stage?.clientWidth ?? 380);
+    const delta = (dx / width) * 360 * 1.05;
     s.angle = normDeg(s.angle + delta);
-    s.vel = delta * 42;
+    s.vel = delta * 40;
+  }, []);
+
+  const onPointerLeave = useCallback(() => {
+    stateRef.current.targetTiltX = 0;
+    stateRef.current.targetTiltY = 0;
   }, []);
 
   const endDrag = useCallback((e: PointerEvent<HTMLDivElement>) => {
@@ -187,9 +313,9 @@ export function UnitTurntable() {
     if (!s.dragging) return;
     e.stopPropagation();
     s.dragging = false;
-    if (Math.abs(s.vel) < 14) {
+    if (Math.abs(s.vel) < 12) {
       s.vel = 0;
-      s.targetAngle = normDeg(Math.round(s.angle / STEP_DEG) * STEP_DEG);
+      s.targetAngle = FRAME_DEGREES[nearestIndex(s.angle)];
     }
   }, []);
 
@@ -207,7 +333,8 @@ export function UnitTurntable() {
       }
       s.vel = 0;
       const dir = e.key === 'ArrowRight' ? 1 : -1;
-      s.targetAngle = normDeg((Math.round(s.angle / STEP_DEG) + dir) * STEP_DEG);
+      const nextIdx = (nearestIndex(s.angle) + dir + FRAME_COUNT) % FRAME_COUNT;
+      s.targetAngle = FRAME_DEGREES[nextIdx];
     } else if (e.key === ' ') {
       e.preventDefault();
       toggleSpin();
@@ -230,19 +357,22 @@ export function UnitTurntable() {
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        onPointerLeave={onPointerLeave}
         onKeyDown={onKeyDown}
       >
-        {!ready && (
-          <img
-            className="unit-turntable-fallback"
-            src={FRAME_URLS[2]}
-            alt=""
-            draggable={false}
-            width={720}
-            height={424}
-          />
-        )}
-        <canvas ref={canvasRef} className="unit-turntable-canvas" aria-hidden="true" />
+        <div ref={tiltRef} className="unit-turntable-tilt">
+          {!ready && (
+            <img
+              className="unit-turntable-fallback"
+              src={FRAME_URLS[HERO_INDEX]}
+              alt=""
+              draggable={false}
+              width={860}
+              height={506}
+            />
+          )}
+          <canvas ref={canvasRef} className="unit-turntable-canvas" aria-hidden="true" />
+        </div>
       </div>
       <button
         type="button"
@@ -256,6 +386,7 @@ export function UnitTurntable() {
           <path d="M 144 14.8 Q 182 13.5 224 6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
           <path d="M 21 3.6 L 15.2 6 L 20.2 9.4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M 219 3.6 L 224.8 6 L 219.8 9.4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle ref={dotRef} cx="50" cy="10.2" r="2.2" fill="var(--accent-main)" opacity="0.9" />
         </svg>
         <span className="unit-turntable-deg">360°</span>
       </button>

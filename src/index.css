@@ -711,6 +711,11 @@ img {
   outline-offset: 4px;
   border-radius: 14px;
 }
+.unit-turntable-tilt {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
 .unit-turntable-canvas,
 .unit-turntable-fallback {
   position: absolute;
@@ -722,7 +727,7 @@ img {
   pointer-events: none;
 }
 .unit-turntable-fallback {
-  transform: scale(1.15) translateY(-1%);
+  transform: scale(1.15) translateY(-1.2%);
 }
 .unit-turntable-line {
   position: relative;
