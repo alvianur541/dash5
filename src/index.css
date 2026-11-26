@@ -694,12 +694,12 @@ img {
 .unit-turntable {
   display: grid;
   justify-items: center;
-  margin-bottom: -4px;
+  margin-bottom: -2px;
 }
 .unit-turntable-stage {
   position: relative;
-  width: min(92cqw, 72cqh, 520px);
-  aspect-ratio: 720 / 410;
+  width: min(96cqw, 86cqh, 600px);
+  aspect-ratio: 900 / 520;
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
@@ -726,23 +726,22 @@ img {
   object-fit: contain;
   pointer-events: none;
 }
-.unit-turntable-fallback {
-  transform: scale(1.15) translateY(-1.2%);
-}
 .unit-turntable-line {
   position: relative;
   display: grid;
   place-items: center;
-  width: min(56cqw, 224px);
+  width: min(60cqw, 240px);
   height: 22px;
-  margin-top: -6px;
+  margin-top: -2px;
   padding: 0;
   border: none;
   background: transparent;
   color: color-mix(in srgb, var(--text-muted) 58%, transparent);
-  cursor: pointer;
+  cursor: grab;
+  touch-action: pan-y;
   transition: color 160ms ease, opacity 160ms ease;
 }
+.unit-turntable-line:active { cursor: grabbing; }
 .unit-turntable-line::after {
   content: "";
   position: absolute;
@@ -779,8 +778,11 @@ img {
     animation: unit-roll-in 850ms cubic-bezier(.22,.7,.25,1) both;
   }
 }
+@container welcome (max-height: 360px) {
+  .unit-turntable-stage { width: min(86cqw, 64cqh, 420px); }
+}
 @container welcome (max-height: 240px) {
-  .unit-turntable-stage { width: min(176px, 50cqh); }
+  .unit-turntable-stage { width: min(190px, 52cqh); }
   .unit-turntable-line { display: none; }
 }
 @container welcome (max-height: 145px) {
