@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { Sidebar } from './components/Sidebar';
+import { ExcavatorPreview } from './components/ExcavatorPreview';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
 import { LiveBar } from './components/LiveVoice';
@@ -231,7 +232,9 @@ export default function App() {
         {welcome && (
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
-              <UnitIcon key={selectedModel} model={selectedModel} width={224} />
+              {selectedModel === 'ZX200-5G'
+                ? <ExcavatorPreview />
+                : <UnitIcon key={selectedModel} model={selectedModel} width={224} />}
               <h1 id="welcome-title" style={{ '--len': greetingHead.length + greetingTail.length } as CSSProperties}>
                 {greetingHead}
                 <span className="welcome-title-tail">{greetingTail}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span></span>
