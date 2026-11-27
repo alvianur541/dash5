@@ -27,6 +27,12 @@ test('AI answers share Plus Jakarta Sans with input while codes and numbers use 
   assert.doesNotMatch(css, /Source Serif 4|--font-serif/);
 });
 
+test('source tag keeps its book icon glued to the first word when the line wraps', () => {
+  const chat = read('components/ChatWindow.tsx');
+  assert.match(chat, /<span className="md-cite-head"><BookOpen size=\{11\.5\}[^>]*\/>\{head\}<\/span>\{rest\}/);
+  assert.equal(property('.markdown-body .md-cite-head', 'white-space'), 'nowrap');
+});
+
 test('heading size, weight and spacing establish a relative hierarchy', () => {
   const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
   assert.deepEqual(sizes, [17, 16, 15]);

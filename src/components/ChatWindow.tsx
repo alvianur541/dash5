@@ -115,7 +115,11 @@ const isValue = (t: string) => t.length <= LONG_CODE && !PN_SUFFIX_RE.test(t) &&
 const stripParens = (t: string) => t.replace(/^\(\s*/, '').replace(/\s*\)\.?$/, '');
 
 function Cite({ text }: { text: string }) {
-  return <span className="md-cite"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{stripParens(text)}</span>;
+  const label = stripParens(text);
+  const cut = label.search(/\s/);
+  const head = cut < 0 ? label : label.slice(0, cut);
+  const rest = cut < 0 ? '' : label.slice(cut);
+  return <span className="md-cite"><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</span>;
 }
 
 const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle|MANUAL|CATALOG|KATALOG|BULLETIN|NEWS|BROSUR|PROMO|DIAGRAM|PRINCIPLE|OH Package|OH PACKAGE|Periodic Maintenance)\b[^()]{0,140}\))/;

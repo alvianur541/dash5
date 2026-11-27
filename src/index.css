@@ -163,6 +163,7 @@ img {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+.markdown-body .md-cite-head { white-space: nowrap; }
 .markdown-body .md-cite svg {
   display: inline-block;
   vertical-align: -0.14em;
