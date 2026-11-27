@@ -59,6 +59,11 @@ module.exports = async function () {
     t(fastTechnicalQuery('bagaimana kondisinya swing motor') === null, 'pertanyaan terbuka tetap lewat analyzeIntent');
     t(fastTechnicalQuery('berapa berat swing motor dan travel motor') === null, 'pertanyaan multi/konjungsi tidak masuk fast-path');
     t(fastTechnicalQuery('bandingkan tekanan pompa 1 vs pompa 2') === null, 'pertanyaan perbandingan tetap lewat analyzeIntent');
+    t(fastTechnicalQuery('pilot pressure travel 4.0') === null, 'kasus nyata: laporan hasil ukur berangka desimal tidak masuk fast-path');
+    t(fastTechnicalQuery('tekanan pump 1 34 MPa') === null, 'nilai ukur bersatuan dari teknisi tetap lewat analyzeIntent');
+    t(fastTechnicalQuery('Beratny brpa') === null, 'kasus nyata: salah ketik "brpa" tidak dianggap komponen');
+    t(fastTechnicalQuery('berat swing motor brpa') === 'swing motor weight', 'salah ketik berapa dibuang, komponen tetap dikenali');
+    t(fastTechnicalQuery('kapasitas fuel tank ZX200-5G') === 'capacity fuel tank', 'kode unit bukan nilai ukur');
   }
 
   {

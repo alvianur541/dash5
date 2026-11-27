@@ -47,11 +47,15 @@ const GENERAL_SPEC_RE = /^(?:(?:tolong|coba|cek|info|minta|please|can\s+you|coul
 const FAST_DISQUALIFY_RE = /\b(?:bandingkan|compare|vs|beda|perbedaan|cara|how|kenapa|knp|why|bagaimana|gimana|gmna|gmn|jika|kalau|kalo|klo|saat|ketika|kondisi|muncul|setelah|sesudah|sebelum|dan|serta|sama|sekalian|atau|or|bukan|tapi|tetapi|namun|karena)\b/i;
 const FAST_SPEC_ATTR_RE = /\b(?:berat\w*|weight|bobot|kapasitas|capacity|torsi|torque|tekanan|pressure|clearance|celah|diameter|dimensi|dimensions?|ukuran|panjang|length|lebar|width|tinggi|height|tebal|thickness|bore|stroke|displacement|ampere|amper|voltage|tegangan|resistance|resistansi|hambatan|tahanan|cycle\s*time|waktu\s+siklus|track\s+sag|working\s+ranges?|jangkauan|konsumsi\s+(?:solar|bbm|bahan\s+bakar)|fuel\s+consumption)\b/i;
 
+const FAST_MEASURED_VALUE_RE = /\d+[.,]\d+|\b\d+\s*(?:mpa|kpa|bar|psi|kgf|volt|v|ohm|Ω|rpm|°c|amp|a)\b/i;
+const FAST_BERAPA_TYPO_RE = /\b(?:brpa|berpa|brapa|brp|berapakah)\b/gi;
+
 export function fastTechnicalQuery(raw: string): string | null {
   const cleaned = raw.trim();
   if (!cleaned || cleaned.length > 110 || cleaned.includes('\n') || manualTestPoints(cleaned).length) return null;
   if (GENERAL_SPEC_RE.test(cleaned)) return 'machine specifications operating weight dimensions engine power';
-  const stripped = stripModelFromQuery(cleaned);
+  if (FAST_MEASURED_VALUE_RE.test(stripModelFromQuery(cleaned))) return null;
+  const stripped = stripModelFromQuery(cleaned).replace(FAST_BERAPA_TYPO_RE, ' ').replace(/\s+/g, ' ').trim();
   const words = stripped.split(/\s+/).filter(Boolean);
   if (words.length < 2 || words.length > 9 || FAST_DISQUALIFY_RE.test(stripped)) return null;
   if (!FAST_SPEC_ATTR_RE.test(stripped)) return null;
