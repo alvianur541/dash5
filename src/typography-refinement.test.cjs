@@ -33,6 +33,16 @@ test('source tag keeps its book icon glued to the first word when the line wraps
   assert.equal(property('.markdown-body .md-cite-head', 'white-space'), 'nowrap');
 });
 
+test('English price labels get the same table styling and image-footer notes as Indonesian ones', () => {
+  const chat = read('components/ChatWindow.tsx');
+  const status = new RegExp(chat.match(/const PRICE_STATUS_RE = \/(.+)\/i;/)[1], 'i');
+  for (const s of ['Belum tersedia', 'Gagal dicek, kirim ulang', 'Ketik PN untuk cek', 'Not available', 'Check failed, please resend', 'Type the PN to check']) assert.ok(status.test(s), s);
+  const src = new RegExp(chat.match(/const PRICE_SRC_RE = \/(.+)\/i;/)[1], 'i');
+  assert.ok(src.test('Price source: Hexindoparts.com') && src.test('Sumber harga: Hexindoparts.com'));
+  const note = new RegExp(chat.match(/const NOTE_RE = \/(.+)\/gim;/)[1], 'im');
+  for (const s of ['Prices exclude VAT.', 'Harga belum termasuk PPN.', 'Promo period: 5 November 2026 – 31 December 2026']) assert.ok(note.test(s), s);
+});
+
 test('heading size, weight and spacing establish a relative hierarchy', () => {
   const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
   assert.deepEqual(sizes, [17, 16, 15]);

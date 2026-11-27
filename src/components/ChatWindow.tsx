@@ -62,7 +62,7 @@ function stickyClass(children: ReactNode): string | undefined {
   return c ? `sticky-pn sticky-col-${c}` : undefined;
 }
 
-const NOTE_RE = /^[\s*>|-]*((?:periode|masa berlaku|berlaku)[^\n|]{0,110}|[^\n|]{0,60}(?:belum termasuk|exclude|excl\.?)\s*ppn[^\n|]{0,40}|[^\n|]{0,60}hexindoparts\.com[^\n|]{0,110}|[^\n|]{0,60}belum tersedia di[^\n|]{0,110})$/gim;
+const NOTE_RE = /^[\s*>|-]*((?:periode|masa berlaku|berlaku|promo period|valid)[^\n|]{0,110}|[^\n|]{0,60}(?:belum termasuk|exclude|excl\.?)\s*(?:ppn|vat)[^\n|]{0,40}|[^\n|]{0,60}hexindoparts\.com[^\n|]{0,110}|[^\n|]{0,60}belum tersedia di[^\n|]{0,110})$/gim;
 
 function tableNotes(content: string): string[] {
   const seen = new Set<string>();
@@ -175,7 +175,7 @@ const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?
 const TOTAL_ROW_RE = /^(?:sub-?total|total)\b/i;
 
 const RP_CELL_RE = /^rp\.?\s?[\d.,]+$/i;
-const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|ketik pn untuk cek|not available)\.?$/i;
+const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|ketik pn untuk cek|not available|check failed(, please resend)?|type the pn to check)\.?$/i;
 const PRICE_HEAD_RE = /^(harga(?:\s+satuan|\s+total)?|sub-?total|total|(?:unit\s+)?price)(?:\s*\(?(?:rp|idr)\)?)?$/i;
 const tanpaRp = (c: React.ReactNode): React.ReactNode =>
   typeof c === 'string' ? c.replace(/^\s*rp\.?\s?/i, '')

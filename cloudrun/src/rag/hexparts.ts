@@ -352,8 +352,9 @@ function barisSebelumnya(text: string): Array<{ pn: string; qty: number; shown: 
   return out;
 }
 
-export async function lengkapiHarga(text: string, promo: Map<string, Set<string>> = new Map(), sebelumnya = ''): Promise<string> {
-  const failed = 'Gagal dicek, kirim ulang';
+export async function lengkapiHarga(text: string, promo: Map<string, Set<string>> = new Map(), sebelumnya = '', lang: 'id' | 'en' = 'id'): Promise<string> {
+  const failed = lang === 'en' ? 'Check failed, please resend' : 'Gagal dicek, kirim ulang';
+  const kosong = lang === 'en' ? 'Not available' : 'Belum tersedia';
   const baris = text.split('\n');
   const angka = (s: string) => s.replace(/\D/g, '');
   const rupiah = (d: string) => `Rp ${Number(d).toLocaleString('id-ID')}`;
@@ -423,7 +424,7 @@ export async function lengkapiHarga(text: string, promo: Map<string, Set<string>
         if (p && hp.size > 1) { r.cells[n] = ` ${rupiah(p)} `; akhir = p; } else r.cells[n] = ' - ';
       } else if (!cell.trim() && normalDiisi) continue;
       else {
-        r.cells[n] = ` ${v == null ? failed : pas ? pas.harga : 'Belum tersedia'} `;
+        r.cells[n] = ` ${v == null ? failed : pas ? pas.harga : kosong} `;
         akhir = webD || null;
       }
       if (!isPromoCol) normalDiisi = true;

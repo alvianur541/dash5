@@ -36,7 +36,7 @@ function pick<T>(lang: Lang, opts: { id: T; en: T }): T {
 export function langDirective(lang: Lang): string {
   return pick(lang, {
     id: '[BAHASA: Teknisi menulis dalam bahasa Indonesia. Tulis SELURUH jawaban dalam bahasa Indonesia, walau jawaban sebelumnya berbahasa lain. Istilah teknis (nama komponen, part, sistem, gejala, besaran ukur, item monitor) TETAP English persis seperti di manual/katalog — jangan diterjemahkan dan jangan diberi padanan Indonesia. Salin part number, kode, angka, dan satuan persis.]',
-    en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English — headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly.]',
+    en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English — headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly. Fixed labels from the instructions MUST be in English too: price table `| Part Number | Part Name | Qty | Price | Remarks |`; price status cells `Not available` / `Check failed, please resend` / `Type the PN to check`; note lines `Price source: Hexindoparts.com` and `Prices exclude VAT.`; promo dates in English (e.g. 5 November 2026 – 31 December 2026); check-step labels **Preparation**, **Condition**, **How to check**, **Result and action**; fault code labels **Description** · **Condition** · **Symptom on unit** · **Manual action**, headings `## Code X` and `### Check steps`.]',
   });
 }
 

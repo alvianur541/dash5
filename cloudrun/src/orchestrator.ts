@@ -12,7 +12,7 @@ import { hargaPromo, promoAktif, tanpaHargaDb } from './promo';
 import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, namaModel, resetUsage, toInlineData } from './vertex';
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
-import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate } from './templates';
+import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate, type Lang } from './templates';
 import { lookupFigures, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, kodePart, fotoPartUntuk, pilihFotoPart, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
@@ -83,9 +83,9 @@ const userTag = (userName: string, history: Message[]) =>
   `[Teknisi: ${userName} | ${jakartaTime()} WIB | Model AI: ${namaModel(MODEL)}${
     history.some(m => m.role === 'assistant') ? ' | Jawaban lanjutan: JANGAN buka dengan salam waktu atau nama' : ` | Waktu sekarang: ${salamWaktu().toLowerCase()}`}]`;
 
-async function lengkapiHargaAman(text: string, data = '', history: Message[] = []): Promise<string> {
+async function lengkapiHargaAman(text: string, data = '', history: Message[] = [], lang: Lang = 'id'): Promise<string> {
   const sebelumnya = history.filter(m => m.role === 'assistant').slice(-2).map(m => m.content).join('\n\n');
-  try { return await lengkapiHarga(text, promoAktif() ? hargaPromo(data) : new Map(), sebelumnya); } catch (err) {
+  try { return await lengkapiHarga(text, promoAktif() ? hargaPromo(data) : new Map(), sebelumnya, lang); } catch (err) {
     console.warn('[harga-susulan] gagal: %s', (err as Error)?.message);
     return text;
   }
@@ -439,7 +439,7 @@ export async function generateResponseStream(
     generationConfig:  { maxOutputTokens, temperature: 0.3, thinkingConfig: { thinkingLevel } },
   }, output.chunk, pakaiWeb);
   output.flush();
-  const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), ragContent, history));
+  const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), ragContent, history, lang));
   const jawaban = verified.text;
   const figTelatMentah = figRes ? null : figPromise ? await figPromise : null;
   const figTelat = figTelatMentah
@@ -671,7 +671,7 @@ export async function generateResponse(
   const output = measurementOutput(photoEvidence ? guardMeasurements(photoEvidence, model, userInput, lang) : null, onChunk);
   const generated = await callProxyStream(body, output.chunk);
   output.flush();
-  const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), dataFoto, history));
+  const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), dataFoto, history, lang));
   if (verified.withheld) {
     deps().meta.groundingUnknown = verified.withheld;
     console.info('[grounding] photo withheld=%d', verified.withheld);
