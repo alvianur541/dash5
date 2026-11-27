@@ -18,15 +18,9 @@ export default defineConfig(({ mode }) => {
           skipWaiting: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,woff2}', 'unit-families/*.webp', 'unit-models/*.webp', 'hexindo-*-3d-*-v2.webp'],
-          globIgnores: ['assets/machine-viewer-*.js'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/(?:api|v1|supabase)(?:\/|$)/],
           runtimeCaching: [
-            {
-              urlPattern: ({ sameOrigin, url }) => sameOrigin && /^\/assets\/(?:machine-viewer-[\w-]+\.js|zx200-[\w-]+\.glb)$/.test(url.pathname),
-              handler: 'CacheFirst',
-              options: { cacheName: 'unit-viewer', expiration: { maxEntries: 4 } },
-            },
             {
               urlPattern: /^https:\/\/[^/]+\/(rest|auth|storage|realtime)\/v1\//i,
               handler: 'NetworkOnly',
@@ -97,7 +91,6 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (!id.includes('/node_modules/')) return;
-            if (id.includes('/node_modules/@google/model-viewer/')) return 'machine-viewer';
             if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-core';
             if (/\/node_modules\/(react-markdown|remark-gfm|rehype-sanitize)\//.test(id)) return 'markdown';
             if (id.includes('/node_modules/motion')) return 'motion';
