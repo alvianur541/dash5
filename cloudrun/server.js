@@ -3,19 +3,32 @@ const express = require('express');
 const { setGlobalDispatcher, Agent } = require('undici');
 
 setGlobalDispatcher(new Agent({
-  keepAliveTimeout: 10_000,
-  keepAliveMaxTimeout: 10_000,
+  keepAliveTimeout: 30_000,
+  keepAliveMaxTimeout: 30_000,
   connect: { timeout: 10_000 },
 }));
 
 const orch = require('./dist/orchestrator.cjs');
 const { rateLimit, securityHeaders, verifyToken } = require('./server/auth');
-const { ALLOWED_MODELS, BASE64_RE, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, REQUEST_DEADLINE_MS, RERANKER, SUPABASE_ANON_KEY, SUPABASE_URL, UPSTREAM_TIMEOUT_MS, imageMagicMatches } = require('./server/config');
+const { ALLOWED_MODELS, BASE64_RE, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, REQUEST_DEADLINE_MS, SUPABASE_ANON_KEY, SUPABASE_URL, UPSTREAM_TIMEOUT_MS, imageMagicMatches } = require('./server/config');
 const { _stat, catatLive, catatPemakaian, catatStat, registerMetrics, ringkasTanya } = require('./server/observability');
-const { cohereRerank, embedQuery, getAccessToken, googleRerank, vertexFetch } = require('./server/upstream');
+const { embedQuery, getAccessToken, googleRerank, vertexFetch } = require('./server/upstream');
 const registerTranscribe = require('./server/transcribe');
 
 const ASK_MODELS = new Set(orch.UNIT_MODELS);
+
+const FIGURES_ON = process.env.ENABLE_MANUAL_FIGURES === 'true';
+const FIGURES_MODELS = new Set((process.env.MANUAL_FIGURES_MODELS ?? 'ZX200-5G,ZX48U-5A').split(',').map(s => s.trim()).filter(Boolean));
+const FIGURES_AUTO_ON_PN = process.env.MANUAL_FIGURES_AUTO_ON_PN === 'true';
+const FIGURES_AUTO = process.env.MANUAL_FIGURES_AUTO !== 'false';
+
+const WEB_EXCLUDE_DOMAINS = (process.env.WEB_EXCLUDE_DOMAINS
+  ?? 'scribd.com,slideshare.net,studocu.com,manualslib.com,heavyequipmentforums.com,reddit.com,quora.com,youtube.com,facebook.com,instagram.com,tiktok.com,pinterest.com,alibaba.com,aliexpress.com,ebay.com,amazon.com,tokopedia.com,shopee.co.id,bukalapak.com')
+  .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+const webExcludeDitolak = new Set();
+
+const UJI_MODEL = /^[a-z0-9.-]{3,60}$/.test(process.env.UJI_MODEL || '') ? process.env.UJI_MODEL : '';
+const UJI_MODEL_USERS = new Set((process.env.UJI_MODEL_USERS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
 
 const app = express();
 let requestCount = 0;
@@ -31,7 +44,7 @@ app.use((req, res, next) => (BIG_BODY_PATHS.has(req.path) ? next() : smallJson(r
 securityHeaders(app);
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
-app.get('/v1/live/access', verifyToken, (req, res) => res.json({
+app.get('/v1/live/access', verifyToken, rateLimit, (req, res) => res.json({
   allowed: process.env.LIVE_VOICE_ENABLED === 'true' && require('./server/live-voice').liveAllowed(req.authUser.id),
 }));
 
@@ -89,7 +102,13 @@ async function vertexStreamParsed(model, body, onChunk, signal, requestId) {
         }
         const parts = (cand && cand.content && cand.content.parts) || [];
         const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('');
-        onChunk({ text, usageMetadata: json.usageMetadata, live: true, finishReason: cand && cand.finishReason });
+        const gm = cand && cand.groundingMetadata;
+        const sources = gm && Array.isArray(gm.groundingChunks)
+          ? gm.groundingChunks.filter(g => g && g.web).map(g => ({ title: g.web.title, uri: g.web.uri })) : undefined;
+        if (gm && Array.isArray(gm.webSearchQueries) && gm.webSearchQueries.length) {
+          console.info('[web] rid=%s cari=%s', requestId, JSON.stringify(gm.webSearchQueries).slice(0, 300));
+        }
+        onChunk({ text, usageMetadata: json.usageMetadata, live: true, finishReason: cand && cand.finishReason, sources });
       }
     }
   } finally {
@@ -103,11 +122,15 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
   if (!ASK_MODELS.has(unit)) return res.status(400).json({ error: 'Model unit tidak dikenal' });
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return res.status(503).json({ error: 'Supabase belum dikonfigurasi' });
 
-  const userName = (typeof b.userName === 'string' ? b.userName.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 40) : '') || 'Teknisi';
+  const rawName = (req.authUser.user_metadata && typeof req.authUser.user_metadata.display_name === 'string' && req.authUser.user_metadata.display_name.trim())
+    || (typeof b.userName === 'string' ? b.userName : '');
+  const userName = rawName.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 40) || 'Teknisi';
+  const akun = (req.authUser.email || '').split('@')[0].replace(/[^\w.+-]/g, '').slice(0, 64) || req.authUser.id;
   const history  = (Array.isArray(b.history) ? b.history.slice(-HISTORY_MAX_MSG) : [])
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
     .map(m => ({ role: m.role, content: m.content.slice(0, HISTORY_MAX_CHARS) }));
-  const think    = ['low', 'medium', 'high'].includes(b.think) ? b.think : null;
+  const think    = ['low', 'medium'].includes(b.think) ? b.think : null;
+  const modelUji = b.uji === true && UJI_MODEL && UJI_MODEL_USERS.has(akun.toLowerCase()) ? UJI_MODEL : null;
   const rawImages = Array.isArray(b.attachments) ? b.attachments.slice(0, 1) : [];
   const images = [];
   for (const a of rawImages) {
@@ -148,30 +171,26 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     requestId,
     supabase,
     thinkOverride: think,
-    langHint: ['id', 'en', 'ja'].includes(b.lang) ? b.lang : undefined,
+    modelUji,
+    langHint: ['id', 'en'].includes(b.lang) ? b.lang : undefined,
+    audience: req.authUser.app_metadata?.audience === 'customer' ? 'customer' : 'technician',
+    figures: { enabled: FIGURES_ON && b.source !== 'live' && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN, auto: FIGURES_AUTO },
     usage: orch.newUsage(),
     meta: {},
-    richAnswersEnabled: process.env.RICH_ANSWERS_ENABLED !== 'false' && b.source !== 'live' && images.length === 0,
     deadlineAt,
-    embed: (text) => embedQuery(text, 'RETRIEVAL_QUERY'),
+    aborted: () => ctrl.signal.aborted,
+    embed: (text) => embedQuery(text, 'RETRIEVAL_QUERY', ctrl.signal),
     webPrice: (pn) => orch.fetchHexParts(pn, ctrl.signal),
     rerank: async (query, documents, topN) => {
-      if (RERANKER === 'google') {
-        try {
-          return { results: await orch.stage('rerank', () => googleRerank(query, documents, topN), { provider: 'google' }), source: 'google' };
-        } catch (err) {
-          console.warn('[rerank] Google gagal (%s) — cadangan Cohere', err.message);
-        }
-      }
       try {
-        const data = await orch.stage('rerank', () => cohereRerank(query, documents, topN), { provider: 'cohere', recovery: RERANKER === 'google' });
-        return { results: (data.results || []).map(r => ({ index: r.index, score: r.relevance_score })), source: 'cohere' };
+        return { results: await googleRerank(query, documents, topN, ctrl.signal), source: 'google' };
       } catch (err) {
+        console.warn('[rerank] Google gagal (%s)', err.message);
         return { results: [], error: err.message || 'Rerank gagal' };
       }
     },
     generate: async (body, model, enableGoogleSearch) => {
-      if (!ALLOWED_MODELS.has(model) && model !== orch.INTENT_MODEL) throw new Error(`Model tidak diizinkan: ${model}`);
+      if (!ALLOWED_MODELS.has(model) && model !== orch.INTENT_MODEL && model !== modelUji) throw new Error(`Model tidak diizinkan: ${model}`);
       const payload = { ...body };
       if (enableGoogleSearch) payload.tools = [...(payload.tools || []), { googleSearch: {} }];
       const callCtrl = new AbortController();
@@ -179,17 +198,29 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       const signal = AbortSignal.any([callCtrl.signal, ctrl.signal]);
       try {
         const upstream = await vertexFetch(model, payload, { stream: false, signal, label: '/v1/ask' });
-        const data = await upstream.json();
-        if (!upstream.ok) throw new Error(`Vertex AI error ${upstream.status}: ${JSON.stringify(data)}`);
+        const raw = await upstream.text();
+        let data = null;
+        try { data = JSON.parse(raw); } catch {}
+        if (!upstream.ok || !data) throw new Error(`Vertex AI error ${upstream.status}: ${(data ? JSON.stringify(data) : raw).slice(0, 300)}`);
         return data;
       } finally { clearTimeout(timer); }
     },
     stream: async (body, model, onChunk, opts = {}) => {
-      if (!ALLOWED_MODELS.has(model) && model !== orch.INTENT_MODEL) throw new Error(`Model tidak diizinkan: ${model}`);
+      if (!ALLOWED_MODELS.has(model) && model !== orch.INTENT_MODEL && model !== modelUji) throw new Error(`Model tidak diizinkan: ${model}`);
       const payload = { ...body };
-      if (opts.enableGoogleSearch) payload.tools = [...(payload.tools || []), { googleSearch: {} }];
+      const saring = opts.enableGoogleSearch && !webExcludeDitolak.has(model) && WEB_EXCLUDE_DOMAINS.length > 0;
+      if (opts.enableGoogleSearch) payload.tools = [...(payload.tools || []), { googleSearch: saring ? { exclude_domains: WEB_EXCLUDE_DOMAINS } : {} }];
       const signal = opts.signal ? AbortSignal.any([opts.signal, ctrl.signal]) : ctrl.signal;
-      await vertexStreamParsed(model, payload, onChunk, signal, requestId);
+      let ditolak = false;
+      await vertexStreamParsed(model, payload, c => {
+        if (saring && c.code === 400 && (!c.error || /exclude_domains|googleSearch|invalid|unknown/i.test(c.error))) { ditolak = true; return; }
+        onChunk(c);
+      }, signal, requestId);
+      if (ditolak) {
+        webExcludeDitolak.add(model);
+        console.warn('[web] exclude_domains ditolak model %s — pencarian diulang tanpa saringan situs', model);
+        await vertexStreamParsed(model, { ...body, tools: [...(body.tools || []), { googleSearch: {} }] }, onChunk, signal, requestId);
+      }
     },
   };
 
@@ -212,33 +243,36 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     }, { process_first_request: processFirstRequest }));
     const totalMs = Date.now() - tMulai;
     const m = deps.meta;
+    const jawabanAkhir = modelUji && answer ? `${answer.trimEnd()}\n\nModel uji: ${m.modelUsed || '-'} · huruf pertama ${(ttft / 1000).toFixed(1)} dtk · selesai ${(totalMs / 1000).toFixed(1)} dtk` : answer;
     const biaya = deps.usage.cost || 0;
     console.info(
       '[ask] rid=%s user=%s unit=%s q="%s" route=%s conf=%s model=%s ' +
       'ttft=%d rag=%d rerank=%d total=%d in=%d out=%d calls=%d cost=%s%s%s',
-      requestId, userName, unit, ringkasTanya(userInput, images.length),
+      requestId, akun, unit, ringkasTanya(userInput, images.length),
       m.route || '-', m.confidence || '-', m.modelUsed || orch.MODEL,
       ttft, m.msRag || 0, m.msRerank || 0, totalMs,
       deps.usage.input, deps.usage.output, deps.usage.calls,
       biaya.toFixed(5),
-      m.degraded ? ' degraded=1' : '',
+      (m.degraded ? ' degraded=1' : '') + (m.figureTrigger ? ` figs=${m.figureTrigger}` : ''),
       m.fallbackTo ? ` fallback=${m.fallbackTo}${m.fallbackSebab ? `(${m.fallbackSebab})` : ''}` : '');
     catatPemakaian(req, {
       requestId, userName, unit, usage: deps.usage, meta: m,
-      ttft, totalMs, biaya, sessionId: typeof b.sessionId === 'string' ? b.sessionId : null, source: b.source === 'live' ? 'live' : undefined,
+      ttft, totalMs, biaya, sessionId: typeof b.sessionId === 'string' ? b.sessionId.slice(0, 100) : null, source: b.source === 'live' ? 'live' : undefined,
     });
     catatStat(_stat.req, {
-      t: Date.now(), ttft, total: totalMs, unit, route: m.route || '-',
+      t: Date.now(), ttft, total: totalMs, rag: m.msRag || 0, rerank: m.msRerank || 0, unit, route: m.route || '-',
       in: deps.usage.input, out: deps.usage.output,
       cost: biaya, fallback: !!m.fallbackTo, sebabFallback: m.fallbackSebab || null, degraded: m.degraded === true,
+      groundingUnknown: m.groundingUnknown || 0,
     });
+    const usulGambar = Array.isArray(m.figureSuggestions) ? m.figureSuggestions : [];
+    if ((Array.isArray(m.figures) && m.figures.length) || usulGambar.length) sseWrite(res, 'figures', { figures: m.figures || [], suggestions: usulGambar });
     sseWrite(res, 'meta', {
       usage: deps.usage,
       model: deps.meta.modelUsed || orch.MODEL,
-      cacheable: deps.meta.cacheable === true,
-      full: answer,
+      cacheable: deps.meta.cacheable === true && !modelUji,
+      full: jawabanAkhir,
     });
-    if (deps.meta.presentation) sseWrite(res, 'presentation', { presentation: deps.meta.presentation });
   } catch (err) {
     if (ctrl.signal.aborted && !deadlineHit) {
       console.info('[ask] rid=%s dibatalkan klien setelah %dms', requestId, Date.now() - tMulai);
@@ -247,7 +281,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     const kuota = err && err.message === 'KUOTA_PENUH';
     const sebab = deadlineHit ? 'deadline' : kuota ? 'kuota-penuh' : 'exception';
     console.error('[ask-error] rid=%s user=%s unit=%s q="%s" after=%dms sebab=%s | %s',
-      requestId, userName, unit, ringkasTanya(userInput, images.length), Date.now() - tMulai, sebab,
+      requestId, akun, unit, ringkasTanya(userInput, images.length), Date.now() - tMulai, sebab,
       (err && err.stack) || err);
     catatStat(_stat.err, { t: Date.now(), unit, sebab });
     sseWrite(res, 'error', { message: kuota ? 'KUOTA_PENUH' : deadlineHit ? 'Waktu proses habis — coba kirim ulang pertanyaanmu.' : 'Gagal memproses pertanyaan.' });
@@ -279,9 +313,9 @@ require('./server/live-voice').registerLiveVoice(server, {
         const lines = buffer.split('\n'); buffer = lines.pop() || '';
         for (const line of lines) {
           if (!line.startsWith('data: ')) continue;
-          const event = JSON.parse(line.slice(6));
+          let event;
+          try { event = JSON.parse(line.slice(6)); } catch { continue; }
           if (event.ev === 'error') throw new Error('Technical agent failed');
-          if (event.ev === 'text') answer += event.text || '';
           if (event.ev === 'meta' && typeof event.full === 'string') answer = event.full;
         }
       }

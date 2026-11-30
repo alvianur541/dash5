@@ -4,6 +4,8 @@ set -uo pipefail
 RUNS="${1:-5}"
 PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
 BASELINE="${BASELINE:-gemini-3.7-flash}"
+THINK="${THINK:-low}"
+case "$THINK" in low|medium|high) ;; *) echo "THINK harus low, medium, atau high"; exit 1;; esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SYS="$ROOT/cloudrun/src/constants.ts"
 
@@ -19,8 +21,15 @@ cat > "$TMP/uji.py" <<'PY'
 import json, os, re, statistics, sys, time, urllib.error, urllib.request
 
 project, runs, baseline, extra, sysfile = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+think = os.environ.get("THINK", "low")
 H = {"Authorization": "Bearer " + os.environ["TOKEN"], "Content-Type": "application/json"}
-BASE = f"https://aiplatform.googleapis.com/v1beta1/projects/{project}/locations/global/publishers/google/models"
+if os.environ.get("PRIORITY") == "1":
+    H["X-Vertex-AI-LLM-Shared-Request-Type"] = "priority"
+G4 = os.environ.get("GEMINI4_LOCATION", "us")
+def BASE_FOR(m):
+    if m.startswith("gemini-4-") and G4 in ("us", "eu"):
+        return f"https://aiplatform.{G4}.rep.googleapis.com/v1/projects/{project}/locations/{G4}/publishers/google/models"
+    return f"https://aiplatform.googleapis.com/v1beta1/projects/{project}/locations/global/publishers/google/models"
 
 def call(url, body=None, headers=H, timeout=150):
     data = json.dumps(body).encode() if body is not None else None
@@ -60,18 +69,18 @@ for guess in ("gemini-3.8-flash", "gemini-3.8-flash-preview"):
     cands.append(guess)
 cands = list(dict.fromkeys(c for c in cands if c))[:6]
 
-print("\n[2] Ketersediaan (generateContent @ global, thinking low) ...")
+print(f"\n[2] Ketersediaan (generateContent @ global; gemini-4 @ {G4}, thinking low) ...")
 avail = []
 for m in cands:
     body = {"contents": [{"role": "user", "parts": [{"text": "Balas satu kata: OK"}]}],
             "generationConfig": {"maxOutputTokens": 256, "thinkingConfig": {"thinkingLevel": "low"}}}
     try:
-        d = json.load(call(f"{BASE}/{m}:generateContent", body))
+        d = json.load(call(f"{BASE_FOR(m)}/{m}:generateContent", body))
         parts = ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])
         ok = any(p.get("text", "").strip() and not p.get("thought") for p in parts)
         body["generationConfig"]["thinkingConfig"]["thinkingLevel"] = "minimal"
         try:
-            call(f"{BASE}/{m}:generateContent", body).read()
+            call(f"{BASE_FOR(m)}/{m}:generateContent", body).read()
             mini = "diterima"
         except urllib.error.HTTPError as e:
             mini = f"DITOLAK ({e.code})"
@@ -101,11 +110,11 @@ question = (
 def one(m):
     body = {"systemInstruction": {"parts": [{"text": sys_text}]},
             "contents": [{"role": "user", "parts": [{"text": question}]}],
-            "generationConfig": {"maxOutputTokens": 4096, "temperature": 0.3, "thinkingConfig": {"thinkingLevel": "low"}}}
+            "generationConfig": {"maxOutputTokens": 4096 if think == "low" else 8192, "temperature": 0.3, "thinkingConfig": {"thinkingLevel": think}}}
     t0 = time.time()
     first, usage, chars, finish = None, {}, 0, None
     try:
-        r = call(f"{BASE}/{m}:streamGenerateContent?alt=sse", body)
+        r = call(f"{BASE_FOR(m)}/{m}:streamGenerateContent?alt=sse", body)
         hdr = time.time() - t0
         for raw in r:
             line = raw.decode("utf-8", "ignore").strip()
@@ -131,7 +140,7 @@ def one(m):
     except Exception as e:
         return {"ok": False, "err": str(e)[:90]}
 
-print(f"\n[3] Latensi streaming — 1 pemanasan + {runs} run per model, bergiliran ...")
+print(f"\n[3] Latensi streaming (thinking {think}) — 1 pemanasan + {runs} run per model, bergiliran ...")
 res = {m: [] for m in avail}
 for r in range(runs + 1):
     for m in avail:
@@ -164,5 +173,5 @@ print("\n  Catatan: di produksi, waktu ke huruf pertama bertambah ~2-4 dtk (anal
       "\n  Bandingkan antar model pada tabel yang sama, bukan dengan angka produksi.")
 PY
 
-echo "Project: $PROJECT | pembanding: $BASELINE | run: $RUNS"
-TOKEN="$TOKEN" python3 "$TMP/uji.py" "$PROJECT" "$RUNS" "$BASELINE" "${MODELS:-}" "$SYS"
+echo "Project: $PROJECT | pembanding: $BASELINE | run: $RUNS | priority: ${PRIORITY:-0} | gemini-4 lewat: ${GEMINI4_LOCATION:-us}"
+GEMINI4_LOCATION="${GEMINI4_LOCATION:-us}" TOKEN="$TOKEN" THINK="$THINK" PRIORITY="${PRIORITY:-0}" python3 "$TMP/uji.py" "$PROJECT" "$RUNS" "$BASELINE" "${MODELS:-}" "$SYS"

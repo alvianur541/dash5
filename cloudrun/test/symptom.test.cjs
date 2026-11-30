@@ -2,6 +2,7 @@ const { findSymptomSections, isSymptomQuery, resetSymptomIndex, wantsNumeric, ge
 
 const E10 = 'Section: TROUBLESHOOTING E-10 - When traveling or operating front attachment\nModel: ZX200-5G\nKategori: TROUBLESHOOTING\nSymptom: When traveling or operating front attachment with engine running at slow idle, engine hunts.';
 const NGEDROP = 'Section: TROUBLESHOOTING HIDROLIK - Semua Gerakan Lemah / Tenaga Turun / Engine Ngedrop\nModel: ZX200-5G\nKategori: Circuit Diagram\nGejala: seluruh gerakan terasa lemah, engine ngedrop saat beban.';
+const INDEKS = 'Section: TROUBLESHOOTING B - SYMPTOM INDEX (E, A, F, S, T, Blade, Boom Swing)\nModel: ZX200-5G\nKategori: TECHNICAL MANUAL\nE-1 Starter does not rotate. E-2 Engine does not start.';
 const KORELASI = 'Section: TROUBLESHOOTING B - CORRELATION TABLE Engine & Actuator (E-10 to A-7)\nModel: ZX200-5G\nKategori: TROUBLESHOOTING\nTrouble Symptom E-13 E-14';
 const HST_WARN = 'Section: TROUBLESHOOTING C - MALFUNCTION OF HST WARNING INDICATOR\nModel: ZW140\nKategori: TROUBLESHOOTING\nAlthough HST is not abnormal, indicator lights. Check if voltage at terminal #1 of HST warning relay (CR10) is 24V.';
 
@@ -50,6 +51,12 @@ module.exports = async function () {
   t(!isSymptomQuery('berat swing motor') && !isSymptomQuery('harga oli hidrolik drum') && !isSymptomQuery('coba jelaskan fungsi dari regenerative valve'),
     'cek berat / harga / fungsi bukan keluhan');
 
+  {
+    const { d } = mockDeps([[]], { supabase: fakeSupabase([E10]), generate: judge('[1]'),
+      rerank: async q => { if (q === 'engine hunts') throw new Error('timeout'); return { source: 'google', results: [{ index: 0, score: 0.9 }] }; } });
+    const found = await run(d, 'ZX200-5G', ['engine hunts', 'mesin ngedrop'], 'mesin ngedrop', 'mesin ngedrop');
+    t(found[0] === E10, 'satu kueri simtom gagal, kandidat dari kueri lain tetap diverifikasi');
+  }
   t(!wantsNumeric('engine speed drops when traveling'), '"engine speed drops" tidak memesan slot tabel angka');
   t(wantsNumeric('swing motor weight') && wantsNumeric('engine speed standard'), 'pertanyaan berat / standar tetap memesan slot angka');
 
@@ -57,16 +64,19 @@ module.exports = async function () {
     resetSymptomIndex();
     const calls = [], seen = [], asked = [];
     const { d } = mockDeps([[]], {
-      supabase: fakeSupabase([E10, NGEDROP, KORELASI], calls),
+      supabase: fakeSupabase([E10, NGEDROP, KORELASI, INDEKS], calls),
       rerank: rankerBy({ 'E-10': 0.41, 'Engine Ngedrop': 0.18 }, seen),
       generate: judge('[2]', asked),
     });
     const r = await run(d, 'ZX200-5G', ['engine speed drops when traveling', 'Rpm engine drop saat handle travel digerakkn'], 'Rpm engine drop saat handle travel digerakkn', 'Rpm engine drop');
     t(r.length === 1 && r[0] === NGEDROP, 'skor rendah (0,18) tapi dipilih verifikator → "Engine Ngedrop" disisipkan');
     t(seen.length === 2 && seen.includes('Rpm engine drop saat handle travel digerakkn'), 'kandidat dicari dengan kalimat Inggris DAN kalimat asli teknisi');
-    t(asked[0]?.includes('Engine Ngedrop') && !asked[0]?.includes('CORRELATION'), 'verifikator melihat judul kandidat; tabel korelasi tidak ikut');
+    t(asked[0]?.includes('Engine Ngedrop') && !asked[0]?.includes('CORRELATION') && !asked[0]?.includes('SYMPTOM INDEX'), 'verifikator melihat judul kandidat; tabel korelasi & daftar gejala tidak ikut');
     t(calls.some(c => c[0] === 'filter' && c[2] === 'imatch' && c[3].startsWith('^Section: (TROUBLESHOOT')), 'indeks diambil lewat regex judul Section');
     t(calls.some(c => c[0] === 'contains' && c[2].Model === 'ZX200-5G'), 'indeks difilter per unit');
+    const re = new RegExp(calls.find(c => c[0] === 'filter' && c[2] === 'imatch')[3], 'i');
+    t(['Section: AIR CONDITIONER - BLOWER MOTOR DOES NOT ROTATE', 'Section: AIR CONDITIONER - BLOWER MOTOR NOT ROTATING', 'Section: AIR CONDITIONER - FAULTY COOLING DIAGNOSIS (1-3)', 'Section: AIR CONDITIONER - COMPRESSOR CLUTCH NOT ON', 'Section: TROUBLESHOOTING B - S-1 Swing is slow or unmoving.'].every(s => re.test(s)), 'section AC bergejala (ZX48U/ZX65USB/ZX200) ikut indeks');
+    t(!re.test('Section: AIR CONDITIONER - REFRIGERANT CHARGING PROCEDURE (Part 1)') && !re.test('Section: AIR CONDITIONER - COMPONENT NAMES, ELECTRICAL CIRCUIT COMPONENTS'), 'prosedur isi freon & daftar komponen AC bukan gejala');
     await run(d, 'ZX200-5G', ['engine drops'], 'mesin ngedrop', 'mesin ngedrop');
     t(calls.filter(c => c[0] === 'filter').length === 1, 'indeks di-cache, database tidak dibaca ulang');
   }

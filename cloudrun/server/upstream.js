@@ -1,4 +1,4 @@
-const { COHERE_KEYS, COHERE_RERANK_MODEL, GEMINI_API_KEY, GOOGLE_RANK_MODEL, LOCATION, PROJECT_ID, UPSTREAM_429_BACKOFF_MS, UPSTREAM_429_RETRIES, VERTEX_API_KEY } = require('./config');
+const { GOOGLE_RANK_MODEL, LOCATION, PROJECT_ID, UPSTREAM_429_BACKOFF_MS, UPSTREAM_429_RETRIES, VERTEX_API_KEY } = require('./config');
 
 const { GoogleAuth } = require('google-auth-library');
 
@@ -12,19 +12,28 @@ async function getAccessToken() {
   return token;
 }
 
+const GLOBAL_MODEL_RE = /^gemini-(?:[3-9]|[1-9][0-9])(?:[.-]|$)/;
+const GEMINI4_RE = /^gemini-4-/;
+const GEMINI4_LOCATION = ['us', 'eu', 'global'].includes(process.env.GEMINI4_LOCATION) ? process.env.GEMINI4_LOCATION : 'us';
+
+function modelBase(model) {
+  const loc = GEMINI4_RE.test(model) ? GEMINI4_LOCATION : 'global';
+  return loc === 'global'
+    ? `https://aiplatform.googleapis.com/v1beta1/projects/${PROJECT_ID}/locations/global`
+    : `https://aiplatform.${loc}.rep.googleapis.com/v1/projects/${PROJECT_ID}/locations/${loc}`;
+}
+
 async function resolveUpstream(model, { stream }) {
   const action = stream ? 'streamGenerateContent' : 'generateContent';
   const query  = stream ? '?alt=sse' : '';
 
-  if (model.startsWith('gemini-3')) {
+  if (GLOBAL_MODEL_RE.test(model)) {
     if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
-    const base = `https://aiplatform.googleapis.com/v1beta1/projects/${PROJECT_ID}`
-               + `/locations/global/publishers/google/models/${model}:${action}${query}`;
+    const base = `${modelBase(model)}/publishers/google/models/${model}:${action}${query}`;
     if (VERTEX_API_KEY) {
-      const sep = query ? '&' : '?';
       return {
-        url: base + sep + `key=${VERTEX_API_KEY}`,
-        headers: { 'Content-Type': 'application/json' },
+        url: base,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': VERTEX_API_KEY },
       };
     }
     const token = await getAccessToken();
@@ -44,6 +53,8 @@ async function resolveUpstream(model, { stream }) {
 }
 
 const STALL_MS_NONSTREAM     = 8_000;
+const STALL_MS_EMBED         = 3_500;
+const STALL_MS_INTENT        = 4_500;
 
 const envMs = (name, fallback, max) => Math.min(Math.max(Number(process.env[name]) || fallback, 1_000), max);
 const STALL_MS_STREAM_CEPAT  = envMs('STALL_MS_STREAM_CEPAT', 5_000, 10_000);
@@ -62,8 +73,9 @@ async function fetchAntiMacet(url, opts, signal, label, stallMs = STALL_MS_NONST
   const batalSemua = () => { for (const c of ctrls) c.abort(); };
   if (signal) signal.addEventListener('abort', batalSemua);
 
+  let menang = false;
   try {
-    return await new Promise((resolve, reject) => {
+    const res = await new Promise((resolve, reject) => {
       const tutup = (fn, nilai, menang) => {
         if (selesai) return;
         selesai = true;
@@ -105,8 +117,10 @@ async function fetchAntiMacet(url, opts, signal, label, stallMs = STALL_MS_NONST
         () => tutup(reject, errTerakhir || new Error('Upstream tidak menjawab')), BATAS_TOTAL_MS));
       kirim();
     });
+    menang = true;
+    return res;
   } finally {
-    if (signal) signal.removeEventListener('abort', batalSemua);
+    if (signal && !menang) signal.removeEventListener('abort', batalSemua);
   }
 }
 
@@ -118,10 +132,12 @@ async function vertexFetch(model, body, { stream, signal, label }) {
   const tFetch = Date.now();
   const lvl = body && body.generationConfig && body.generationConfig.thinkingConfig
     ? body.generationConfig.thinkingConfig.thinkingLevel : undefined;
-  const mikirPanjang = lvl === 'medium' || lvl === 'high';
+  const cariWeb = Array.isArray(body && body.tools) && body.tools.some(t => t && t.googleSearch);
+  const mikirPanjang = lvl === 'medium' || lvl === 'high' || cariWeb;
   const stallMs = !stream
-    ? STALL_MS_NONSTREAM
+    ? (/flash-lite/i.test(model) ? STALL_MS_INTENT : STALL_MS_NONSTREAM)
     : (mikirPanjang ? STALL_MS_STREAM_MIKIR : STALL_MS_STREAM_CEPAT);
+  if (stream && process.env.VERTEX_PRIORITY === 'on' && GLOBAL_MODEL_RE.test(model)) headers['X-Vertex-AI-LLM-Shared-Request-Type'] = 'priority';
   let upstream = await fetchAntiMacet(url, { method: 'POST', headers, body: payload }, signal, label, stallMs);
   const msFetch = Date.now() - tFetch;
   if (msAuth > 1000 || msFetch > 3000) {
@@ -137,45 +153,7 @@ async function vertexFetch(model, body, { stream, signal, label }) {
   return upstream;
 }
 
-async function geminiEmbed(query, taskType = 'RETRIEVAL_QUERY') {
-  const tEmb = Date.now();
-  const upstream = await fetchAntiMacet(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
-      body: JSON.stringify({
-        model: 'models/gemini-embedding-001',
-        content: { parts: [{ text: query }] },
-        taskType,
-        outputDimensionality: 3072,
-      }),
-    }, undefined, '/v1/embed-gemini');
-  const msEmb = Date.now() - tEmb;
-  if (msEmb > 3000) console.warn('[upstream] LAMBAT /v1/embed-gemini fetch=%dms', msEmb);
-  const data = await upstream.json();
-  if (!upstream.ok) {
-    const e = new Error('Gemini embed gagal');
-    e.status = upstream.status; e.data = data;
-    throw e;
-  }
-  const values = data?.embedding?.values;
-  if (!Array.isArray(values) || values.length !== 3072) throw new Error('Gemini embed: values invalid');
-  return values;
-}
-
-async function embedQuery(query, taskType = 'RETRIEVAL_QUERY') {
-  if (GEMINI_API_KEY) {
-    try {
-      return await geminiEmbed(query, taskType);
-    } catch (err) {
-      console.warn('[embed] AI Studio gagal (%s) — fallback Vertex', err?.status ?? err?.message);
-    }
-  }
-  return vertexEmbed(query, taskType);
-}
-
-async function vertexEmbed(query, taskType = 'RETRIEVAL_QUERY') {
+async function embedQuery(query, taskType = 'RETRIEVAL_QUERY', signal) {
   if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
   const url =
     `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}` +
@@ -189,49 +167,21 @@ async function vertexEmbed(query, taskType = 'RETRIEVAL_QUERY') {
       instances: [{ content: query, task_type: taskType }],
       parameters: { outputDimensionality: 3072 },
     }),
-  }, undefined, '/v1/embed');
+  }, signal, '/v1/embed', STALL_MS_EMBED);
   const msEmb = Date.now() - tEmb;
   if (msEmb > 3000) console.warn('[upstream] LAMBAT /v1/embed fetch=%dms', msEmb);
-  const data = await upstream.json();
-  if (!upstream.ok) {
-    console.error('Vertex embed error:', JSON.stringify(data));
-    const e = new Error('Embedding gagal');
+  const raw = await upstream.text();
+  let data = null;
+  try { data = JSON.parse(raw); } catch {}
+  if (!upstream.ok || !data) {
+    console.error('Vertex embed error HTTP %d:', upstream.status, (data ? JSON.stringify(data) : raw).slice(0, 300));
+    const e = new Error(`Embedding gagal (HTTP ${upstream.status})`);
     e.status = upstream.status; e.data = data;
     throw e;
   }
-  return (data && data.predictions && data.predictions[0] &&
-          data.predictions[0].embeddings && data.predictions[0].embeddings.values) || [];
-}
-
-const RERANK_TIMEOUT_MS = 8_000;
-
-async function cohereRerank(query, documents, topN) {
-  if (COHERE_KEYS.length === 0) { const e = new Error('COHERE_API_KEY not configured'); e.status = 500; throw e; }
-  for (const key of COHERE_KEYS) {
-    try {
-      const upstream = await fetch('https://api.cohere.com/v2/rerank', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
-        body: JSON.stringify({ model: COHERE_RERANK_MODEL, query, documents, top_n: topN }),
-        signal: AbortSignal.timeout(RERANK_TIMEOUT_MS),
-      });
-      if (upstream.status === 429 || upstream.status === 401 || upstream.status === 403) {
-        console.warn('Cohere key gagal (status %d), coba key berikutnya...', upstream.status);
-        continue;
-      }
-      const data = await upstream.json();
-      if (!upstream.ok) { const e = new Error('Rerank gagal'); e.status = upstream.status; e.data = data; throw e; }
-      return data;
-    } catch (err) {
-      if (err.status) throw err;
-      if (err.name === 'TimeoutError') throw new Error(`Rerank timeout (${RERANK_TIMEOUT_MS / 1000}s)`);
-      console.warn('Cohere key error, trying next:', err);
-    }
-  }
-  console.error('All Cohere keys rate limited');
-  const e = new Error('Rerank rate limit reached. Coba lagi dalam 1 menit.');
-  e.status = 429;
-  throw e;
+  const values = data?.predictions?.[0]?.embeddings?.values;
+  if (!Array.isArray(values) || values.length !== 3072) throw new Error('Embedding: values invalid');
+  return values;
 }
 
 const GOOGLE_RANK_TIMEOUT_MS = 4_000;
@@ -251,7 +201,7 @@ function rankTitle(content) {
   return chapter ? `Section: ${chapter[1]} - ${chapter[2]}`.slice(0, 200) : '';
 }
 
-async function googleRerank(query, documents, topN) {
+async function googleRerank(query, documents, topN, signal) {
   if (!PROJECT_ID) throw new Error('GOOGLE_CLOUD_PROJECT env var not set');
   const token = await getAccessToken();
   const records = documents.map((content, i) => {
@@ -259,12 +209,14 @@ async function googleRerank(query, documents, topN) {
     return title ? { id: String(i), title, content } : { id: String(i), content };
   });
   return retryRank(async () => {
+  if (signal && signal.aborted) throw new Error('Rerank dibatalkan');
+  const reqSignal = signal ? AbortSignal.any([AbortSignal.timeout(GOOGLE_RANK_TIMEOUT_MS), signal]) : AbortSignal.timeout(GOOGLE_RANK_TIMEOUT_MS);
   const upstream = await fetch(
     `https://discoveryengine.googleapis.com/v1/projects/${PROJECT_ID}/locations/global/rankingConfigs/default_ranking_config:rank`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'x-goog-user-project': PROJECT_ID },
       body: JSON.stringify({ model: GOOGLE_RANK_MODEL, query, topN, ignoreRecordDetailsInResponse: true, records }),
-      signal: AbortSignal.timeout(GOOGLE_RANK_TIMEOUT_MS),
+      signal: reqSignal,
     });
   const data = await upstream.json().catch(() => ({}));
   if (!upstream.ok) {
@@ -276,4 +228,4 @@ async function googleRerank(query, documents, topN) {
   });
 }
 
-module.exports = { STALL_MAX, cohereRerank, retryRank, embedQuery, fetchAntiMacet, getAccessToken, googleRerank, resolveUpstream, vertexFetch };
+module.exports = { STALL_MAX, retryRank, embedQuery, fetchAntiMacet, getAccessToken, googleRerank, resolveUpstream, vertexFetch };

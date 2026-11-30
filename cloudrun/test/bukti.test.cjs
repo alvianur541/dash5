@@ -19,6 +19,55 @@ const blok = [
      const audit=b.auditMeasurements(torqueAnswer,[torqueDoc],'ZW140');
      t(audit.checked===3 && audit.supported===3 && audit.unknown===0,
        'multiline HST torque answer inherits its component and validates values against the same table row');
+     const guard = b.guardMeasurements(docs, 'ZX48U-5A', 'hasil ukur 66 mm', 'id');
+     t(guard('Boom cylinder bore: **90 mm**.').withheld===0, 'keeps the sourced bore');
+     t(guard('Boom cylinder bore: 80 mm.').withheld===1, 'rejects a source value for the neighboring component');
+     t(guard('Boom cylinder stroke: 90 mm.').withheld===1, 'rejects a value when the sourced attribute is different');
+     t(guard('Hasil ukur tercatat 66 mm.').withheld===0 && guard('Spesifikasi bore: 66 mm.').withheld===1,
+       'technician measurement is preserved as observation only');
+     const pressure = b.guardMeasurements([{ ...docs[0], section:'Pump pressure', content:'Pump 2 Neutral: 0 to 1 MPa\nPump 2 Full Stroke: 2.9 to 3.9 MPa\nOil temperature: 50±5 °C' }], 'ZX48U-5A', 'Tekanan pompa 2', 'id');
+     t(pressure('Tekanan pompa 2 saat netral: 0–1 MPa.').withheld===0, 'preserves the actual pressure range across dash formats');
+     t(pressure('Tekanan pompa 1 saat netral: 0–1 MPa.').withheld===1 && pressure('Tekanan pompa 2 saat netral: 2,9–3,9 MPa.').withheld===1,
+       'rejects the same unit and value under a different pump or control position');
+     t(pressure('Tekanan: 0–3,9 MPa.').withheld===1 && pressure('Test pada 5 °C.').withheld===1, 'endpoints and tolerance do not license a new range or nominal');
+     const tableGuard = b.guardMeasurements([torqueDoc], 'ZW140', 'Torsi HST motor', 'en');
+     t(tableGuard('HST motor torque: 232 N⋅m (24 kgf⋅m, 170 lbf⋅ft).').withheld===0, 'all torque units source from the tightening table');
+     const metadata = { Model: 'ZX48U-5A', Kategori: 'WORKSHOP MANUAL' };
+     const row = { id: 1, metadata, content: 'Section: CYLINDER SPECIFICATIONS\nModel: ZX48U-5A\nKategori: WORKSHOP MANUAL\nBoom cylinder bore: 90 mm\nArm cylinder bore: 80 mm' };
+     const query = { select(){return query}, contains(){return query}, ilike(){return query}, filter(){return query}, limit(){return query},
+       then(resolve){return Promise.resolve({ data: [], error: null }).then(resolve)} };
+     const streamed = [];
+     const { d } = b.mockDeps([[]], {
+       supabase: { from: () => query, rpc: async name => ({ data: name === 'match_documents_keyword_ranked' ? [row] : [], error: null }) },
+       generate: async () => ({ candidates:[{ content:{ parts:[{text:'{"shouldSearch":true,"searchType":"technical","optimizedQuery":"boom cylinder bore diameter"}'}] } }] }),
+       rerank: async () => ({source:'google', results:[{index:0,score:0.95}]}),
+       stream: async (_body, _model, send) => {
+         send({text:'Boom cylinder bore: 8'});
+         t(streamed.length===0, 'partial numeric line is held until it can be checked');
+         send({text:'0 mm.\nSesuai manual, boom cylinder bore: 90 mm.', finishReason:'STOP'});
+       },
+     });
+     process.env.GROUNDING_MASK = 'on';
+     let answer;
+     try {
+       answer = await b.runWithDeps(d, () => b.generateResponseStream('ZX48U-5A', 'Teknisi', [], 'berapa diameter bore boom cylinder', part => streamed.push(part)));
+     } finally { delete process.env.GROUNDING_MASK; }
+     t(streamed.join('')===answer && !answer.includes('80 mm') && answer.includes('90 mm') && d.meta.groundingUnknown>0 && d.meta.cacheable!==true,
+       'GROUNDING_MASK=on: keeps valid values, masks the conflicting value in SSE and final, and skips cache');
+     const streamed2 = [];
+     const { d: d2 } = b.mockDeps([[]], {
+       supabase: { from: () => query, rpc: async name => ({ data: name === 'match_documents_keyword_ranked' ? [row] : [], error: null }) },
+       generate: async () => ({ candidates:[{ content:{ parts:[{text:'{"shouldSearch":true,"searchType":"technical","optimizedQuery":"boom cylinder bore diameter"}'}] } }] }),
+       rerank: async () => ({source:'google', results:[{index:0,score:0.95}]}),
+       stream: async (_body, _model, send) => {
+         send({text:'Boom cylinder bore: 8'});
+         t(streamed2.join('').includes('Boom cylinder bore: 8'), 'default: text streams immediately without waiting for the line to end');
+         send({text:'0 mm.\nSesuai manual, boom cylinder bore: 90 mm.', finishReason:'STOP'});
+       },
+     });
+     const answer2 = await b.runWithDeps(d2, () => b.generateResponseStream('ZX48U-5A', 'Teknisi', [], 'berapa diameter bore boom cylinder', part => streamed2.push(part)));
+     t(!answer2.includes('belum terverifikasi') && answer2.includes('80 mm') && d2.meta.groundingUnknown>0 && d2.meta.cacheable!==true,
+       'default: unverified value is only counted (no cache), the answer line is not replaced');
      return done();
     };
     return module.exports;
@@ -166,10 +215,10 @@ const blok = [
      const content='Section: TROUBLESHOOTING E-13 - Engine speed drops\nModel: ZX200-5G\nKategori: TROUBLESHOOTING\nSymptom: Engine speed drops';
      const q={select(){return q},contains(){return q},filter(){return q},limit(){return q},then(f){return Promise.resolve({data:[{id:7000,content}],error:null}).then(f)}};
      let n=0;
-     const {d}=b.mockDeps([], {supabase:{from:()=>q},rerank:async()=>++n===1?{source:'google',results:[{index:0,score:.2}]}:{source:'cohere',results:[{index:0,score:.4}]},generate:async()=>{throw Error('fixture verifier unavailable')}});
+     const {d}=b.mockDeps([], {supabase:{from:()=>q},rerank:async()=>++n===1?{source:'google',results:[{index:0,score:.2}]}:{source:'google',results:[{index:0,score:.25}]},generate:async()=>{throw Error('fixture verifier unavailable')}});
      b.resetSymptomIndex();
      const r=await b.runWithDeps(d,()=>b.findSymptomSections('ZX200-5G',['engine drops','mesin ngedrop'],'mesin ngedrop','mesin ngedrop'));
-     t(r.length===0,'Cohere .40 must not become Google HIGH when verifier fails');
+     t(r.length===0,'Google scores below HIGH must not pass when verifier fails');
      return done();
     };
     return module.exports;
@@ -221,6 +270,13 @@ const blok = [
       const weightHistory = [{ role:'user', content:'travel device' }, { role:'assistant', content:'Bagian mana yang ingin dicek?' }];
       const weight = b.resolveQuestion('berapa beratnya', weightHistory, 'ZX200-5G');
       t(/travel device/i.test(weight.text) && /travel device/i.test(weight.component ?? ''), 'suffix -nya follow-up inherits prior component');
+      const swing = b.resolveQuestion('Fungsi make up valve di swing', weightHistory, 'ZX200-5G');
+      t(swing.assembly === 'swing' && !swing.userContext.length && /make up valve/i.test(swing.component), 'explicit swing assembly wins over unrelated travel history');
+      const followup = b.resolveQuestion('mana gambarnya', [{ role: 'user', content: swing.raw }], 'ZX200-5G');
+      t(followup.assembly === 'swing', 'image follow-up inherits the assembly from the technician’s previous topic');
+      const switchAssembly = b.resolveQuestion('fungsi make up valve di swing yang tadi', [{ role:'user', content:'fungsi make up valve di travel' }], 'ZX200-5G');
+      t(switchAssembly.assembly === 'swing' && !switchAssembly.userContext.length, 'same component name in a different assembly starts fresh');
+      t(!b.resolveQuestion('bandingkan make up valve di swing dan travel', [], 'ZX200-5G').assembly, 'comparison keeps both assemblies in scope');
       return done();
     };
     return module.exports;

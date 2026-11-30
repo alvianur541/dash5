@@ -15,7 +15,7 @@ const ACCENT = '#D97757';
 const PAPER = '#FFFFFF';
 
 const SANS = '"Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif';
-const MONO = 'ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace';
+const MONO = '"Geist Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace';
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9./-]{4,}$/i;
 const NUM_RE = /^(?:rp\.?\s*)?[\d.,%\s-]*\d[\d.,%\s-]*$/i;

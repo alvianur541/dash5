@@ -2,8 +2,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History as HistoryIcon, LayoutGrid, Search, WifiOff } from 'lucide-react';
-import { ExcavatorIcon, WheelLoaderIcon } from './UnitIcons';
+import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Layers3, Sun, Moon, Bookmark, History as HistoryIcon, Search, WifiOff } from 'lucide-react';
+import { setRevealOrigin } from '../lib/revealOrigin';
+import { unitFamily, UnitIcon } from './UnitIcons';
 import { relativeTime } from '../lib/relativeTime';
 import { PocketItem } from '../services/storage';
 import { SupportModal } from './SupportModal';
@@ -24,15 +25,10 @@ function pocketPreview(answer: string): string {
     .join(' ');
 }
 
-export const MODEL_GROUPS: { type: string; models: UnitModel[] }[] = [
-  { type: 'Mini Excavator', models: ['ZX48U-5A', 'ZX65USB-5A'] },
-  { type: 'Medium Excavator', models: ['ZX138MF-5G', 'ZX200-5G'] },
-  { type: 'Wheel Loader', models: ['KCM 60ZV', 'ZW140'] },
-];
-
 interface SidebarProps {
   selectedModel: UnitModel;
-  onSelectModel: (model: UnitModel) => void;
+  onOpenModels: (button: HTMLButtonElement) => void;
+  modelsOpen: boolean;
   onNewChat: () => void;
   sessions: SessionMeta[];
   currentSessionId: string | null;
@@ -51,7 +47,8 @@ interface SidebarProps {
 
 export function Sidebar({
   selectedModel,
-  onSelectModel,
+  onOpenModels,
+  modelsOpen,
   onNewChat,
   sessions,
   currentSessionId,
@@ -76,10 +73,6 @@ export function Sidebar({
   const [showChangePw, setShowChangePw] = useState(false);
   const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
-  const [expandedType, setExpandedType] = useState<string>(() => {
-    const group = MODEL_GROUPS.find(g => g.models.includes(selectedModel));
-    return group?.type ?? MODEL_GROUPS[0].type;
-  });
   const [showHistory, setShowHistory] = useState(true);
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
@@ -104,6 +97,7 @@ export function Sidebar({
   }, []);
 
   const SIDEBAR_W = isMobile ? 300 : 260;
+  const family = unitFamily(selectedModel);
 
   return (
     <>
@@ -137,8 +131,13 @@ export function Sidebar({
         <div style={{ width: SIDEBAR_W }} className="flex flex-col h-full">
 
           <div className="sidebar-header flex items-center justify-between pl-[18px] pr-3 pb-3 shrink-0">
-            <img src="/hexindo-wordmark-v2.png" alt="Hexindo" className="sidebar-wordmark sidebar-wordmark-light" />
-            <img src="/hexindo-wordmark-dark-v2.png" alt="Hexindo" className="sidebar-wordmark sidebar-wordmark-dark" />
+            <img
+              src={theme === 'dark' ? '/hexindo-wordmark-3d-dark-v2.webp' : '/hexindo-wordmark-3d-light-v2.webp'}
+              alt="Hexindo"
+              width={458}
+              height={88}
+              className="sidebar-wordmark"
+            />
             <div className="flex items-center gap-1">
               {!isMobile && onThemeToggle && (
                 <button
@@ -160,60 +159,23 @@ export function Sidebar({
           </div>
 
           <div className="px-2 pt-1 shrink-0">
-            <button onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row">
+            <button onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat">
               <span className="sb-new-icon"><Plus size={15} strokeWidth={2.25} /></span>
               <span>New chat</span>
             </button>
           </div>
 
-          <div className="shrink-0 px-2 pb-1">
-            <p className="sb-head mt-3">
-              <LayoutGrid size={17} /> Model unit
-            </p>
-            <div className="flex flex-col gap-px">
-              {MODEL_GROUPS.map(({ type, models }) => {
-                const isOpen = expandedType === type;
-                return (
-                  <div key={type}>
-                    <button
-                      onClick={() => setExpandedType(isOpen ? '' : type)}
-                      aria-expanded={isOpen}
-                      className="sb-row"
-                    >
-                      {type === 'Wheel Loader' ? <WheelLoaderIcon size={17} /> : <ExcavatorIcon size={17} />}
-                      <span className="flex-1 truncate">{type}</span>
-                      <ChevronRight size={14} className={cn("sb-chevron transition-transform duration-200", isOpen && "rotate-90")} />
-                    </button>
-                    <AnimatePresence initial={false}>
-                      {isOpen && (
-                        <m.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.18 }}
-                          className="overflow-hidden flex flex-col gap-px"
-                        >
-                          {models.map((model) => {
-                            const isActive = model === selectedModel;
-                            return (
-                              <button
-                                key={model}
-                                onClick={() => { onSelectModel(model); setExpandedType(type); if (isMobile) onToggle(); }}
-                                aria-current={isActive}
-                                className={cn("sb-row sb-sub", isActive && "is-active")}
-                              >
-                                <span className={cn("sb-dot", isActive && "is-on")} />
-                                <span className="sb-unit truncate">{model}</span>
-                              </button>
-                            );
-                          })}
-                        </m.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                );
-              })}
-            </div>
+          <div className="sb-unit-selector">
+            <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
+            <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
+              aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelsOpen}>
+              {family && <UnitIcon family={family.kind} width={48} />}
+              <span className="unit-selector-name">
+                <strong className="sb-unit truncate">{selectedModel}</strong>
+                <span>{family?.type}</span>
+              </span>
+              <ChevronsUpDown size={15} aria-hidden="true" />
+            </button>
           </div>
 
           {pocketItems.length > 0 && (
@@ -432,7 +394,7 @@ export function Sidebar({
                       <span>Hapus Semua Riwayat</span>
                     </button>
                     <button
-                      onClick={() => { setShowUserMenu(false); logout(); }}
+                      onClick={e => { setRevealOrigin(e.currentTarget); setShowUserMenu(false); logout(); }}
                       className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors"
                     >
                       <LogOut size={14} className="text-[var(--text-muted)]" />

@@ -1,11 +1,30 @@
 import { createClient } from '@supabase/supabase-js';
 import { Message, UnitModel } from '../types';
 
-const supabaseUrl     = import.meta.env.VITE_SUPABASE_URL;
+const supabaseUrl     = resolveSupabaseUrl(import.meta.env.VITE_SUPABASE_URL);
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+export function resolveSupabaseUrl(raw: string | undefined, origin = typeof window !== 'undefined' ? window.location.origin : ''): string | undefined {
+  if (!raw || !raw.startsWith('/') || !origin) return raw;
+  return new URL(raw, origin).toString().replace(/\/$/, '');
+}
+
+export function adoptAuthToken(storageKey: string, store: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined): void {
+  try {
+    if (!store || store.getItem(storageKey) !== null) return;
+    const other = Object.keys(store).find(k => k !== storageKey && /^sb-.+-auth-token$/.test(k));
+    if (!other) return;
+    const value = store.getItem(other);
+    if (value !== null) store.setItem(storageKey, value);
+    store.removeItem(other);
+  } catch {}
+}
+
+const storageKey = supabaseUrl ? `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token` : undefined;
+if (storageKey) adoptAuthToken(storageKey);
+
 export const supabase = (supabaseUrl && supabaseAnonKey)
-  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: false } })
+  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: false, storageKey } })
   : null;
 
 export async function getAuthToken(): Promise<string | null> {
@@ -44,13 +63,25 @@ export async function saveOrUpdateChatSession(
 export async function fetchUserSessionList(userId: string): Promise<import('../types').SessionMeta[] | null> {
   if (!supabase) return null;
 
-  const { data, error } = await supabase
-    .from('chat_sessions')
-    .select('id, title, model, updated_at, user_id')
-    .eq('user_id', userId)
-    .is('deleted_at', null)
-    .order('updated_at', { ascending: false })
-    .limit(100);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  let result;
+  try {
+    result = await supabase
+      .from('chat_sessions')
+      .select('id, title, model, updated_at, user_id')
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .order('updated_at', { ascending: false })
+      .limit(100)
+      .abortSignal(ctrl.signal);
+  } catch (err) {
+    console.error('Failed to fetch session list:', err instanceof Error ? err.message : String(err));
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+  const { data, error } = result;
 
   if (error) {
     console.error('Failed to fetch session list:', error.message);

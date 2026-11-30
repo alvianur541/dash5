@@ -2,9 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ThinkingLevel } from './vertex';
 import type { ResolvedQuestion } from './question';
 import type { StageEvent } from './telemetry';
-import type { AnswerPresentationV1 } from './types';
+import type { ManualFigureRef } from './figures';
 
-export type RerankSource = 'google' | 'cohere';
+export type RerankSource = 'google';
 
 interface RerankOut { results: { index: number; score: number }[]; error?: string; source?: RerankSource }
 
@@ -17,21 +17,25 @@ export interface Deps {
   stream(body: any, model: string, onChunk: (c: StreamChunk) => void, opts?: StreamOpts): Promise<void>;
   webPrice?(pn: string): Promise<Array<{ pn: string; nama: string; harga: string }>>;
   thinkOverride?: Exclude<ThinkingLevel, 'minimal'> | null;
+  modelUji?: string | null;
   usage: Usage;
   meta: {
     stages?: StageEvent[];
     modelUsed?: string; cacheable?: boolean; route?: string; confidence?: string; degraded?: boolean;
-    groundingUnknown?: number; msRag?: number; msRerank?: number; fallbackTo?: string; fallbackSebab?: string;
-    presentation?: AnswerPresentationV1;
+    groundingUnknown?: number; webSources?: Array<{ title?: string; uri?: string }>; msRag?: number; msRerank?: number; fallbackTo?: string; fallbackSebab?: string;
+    figures?: ManualFigureRef[]; figureSuggestions?: ManualFigureRef[]; figureTrigger?: string;
   };
-  richAnswersEnabled?: boolean;
   resolvedQuestion?: ResolvedQuestion;
   deadlineAt?: number;
-  langHint?: 'id' | 'en' | 'ja';
+  aborted?: () => boolean;
+  langHint?: 'id' | 'en';
+  figures?: { enabled: boolean; autoOnPn?: boolean; auto?: boolean };
+  audience?: 'customer' | 'technician';
 }
 
 interface StreamChunk {
   text?: string; usageMetadata?: any; error?: string; code?: number; live?: boolean; finishReason?: string;
+  sources?: Array<{ title?: string; uri?: string }>;
 }
 interface StreamOpts { enableGoogleSearch?: boolean; signal?: AbortSignal }
 
@@ -48,4 +52,8 @@ export function deps(): Deps {
   const d = store.getStore();
   if (!d) throw new Error('Deps tidak tersedia — orkestrasi harus jalan di dalam runWithDeps().');
   return d;
+}
+
+export function isCustomer(): boolean {
+  return store.getStore()?.audience === 'customer';
 }

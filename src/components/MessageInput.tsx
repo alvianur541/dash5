@@ -1,6 +1,6 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { ArrowUp, AudioLines, Camera, Mic, Loader2, WifiOff, Square, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Camera, Loader2, Mic, Square, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { cn } from '../lib/utils';
 import { Message, UnitModel } from '../types';
@@ -103,7 +103,27 @@ export function MessageInput({
   const fileInputRef     = useRef<HTMLInputElement>(null);
   const textareaRef      = useRef<HTMLTextAreaElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef   = useRef<MediaStream | null>(null);
   const chunksRef        = useRef<Blob[]>([]);
+  const mountedRef       = useRef(true);
+  const flashTimerRef    = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      const rec = mediaRecorderRef.current;
+      if (rec) {
+        rec.ondataavailable = null;
+        rec.onstop = null;
+        if (rec.state !== 'inactive') { try { rec.stop(); } catch {} }
+        mediaRecorderRef.current = null;
+      }
+      mediaStreamRef.current?.getTracks().forEach(t => t.stop());
+      mediaStreamRef.current = null;
+    };
+  }, []);
 
   useEffect(() => () => { if (pendingImage) URL.revokeObjectURL(pendingImage.url); }, [pendingImage]);
 
@@ -155,21 +175,27 @@ export function MessageInput({
   };
 
   const flash = (msg: string) => {
+    if (!mountedRef.current) return;
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     setTranscribeError(msg);
-    setTimeout(() => setTranscribeError(null), 3000);
+    flashTimerRef.current = setTimeout(() => {
+      flashTimerRef.current = null;
+      if (mountedRef.current) setTranscribeError(null);
+    }, 3000);
   };
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files || disabled) return;
+    const file = e.target.files?.[0];
+    if (!file || disabled) return;
     const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
     const MAX_SIZE_BYTES = 5 * 1024 * 1024;
 
-    const file = e.target.files[0];
     e.target.value = '';
     if (!ALLOWED_TYPES.includes(file.type)) { flash('Hanya file gambar (JPG, PNG, WebP) yang diizinkan.'); return; }
     if (file.size > MAX_SIZE_BYTES) { flash(`Gambar terlalu besar (maks 5MB). Ukuran file: ${(file.size / 1024 / 1024).toFixed(1)}MB.`); return; }
 
     const { file: ready, compressed } = await compressImage(file);
+    if (!mountedRef.current) return;
     if (!compressed) flash('Foto tidak bisa dikecilkan — dikirim dengan ukuran asli.');
     setPendingImage({ file: ready, url: URL.createObjectURL(ready) });
     textareaRef.current?.focus();
@@ -179,6 +205,8 @@ export function MessageInput({
     setTranscribeError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) { stream.getTracks().forEach(t => t.stop()); return; }
+      mediaStreamRef.current = stream;
       const recorder = new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
@@ -186,12 +214,16 @@ export function MessageInput({
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
       recorder.onstop = async () => {
         stream.getTracks().forEach(t => t.stop());
+        if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+        if (mediaRecorderRef.current === recorder) mediaRecorderRef.current = null;
+        if (!mountedRef.current) return;
         setRecordingState('transcribing');
         const mimeType = recorder.mimeType || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type: mimeType });
         try {
           const base64 = await blobToBase64(blob);
           const text = await transcribeWithProxy(base64, mimeType);
+          if (!mountedRef.current) return;
           if (text) {
             const currentInput = textareaRef.current?.value?.trim() || '';
             const combined = currentInput ? `${currentInput} ${text}` : text;
@@ -217,7 +249,7 @@ export function MessageInput({
         } catch {
           flash('Suara gagal diproses. Coba ulangi.');
         } finally {
-          setRecordingState('idle');
+          if (mountedRef.current) setRecordingState('idle');
         }
       };
       recorder.start();
@@ -245,11 +277,8 @@ export function MessageInput({
       >
 
         <div className={cn(
-          "relative rounded-[26px] transition-all duration-150 shadow-sm",
-          "bg-[var(--bg-card)] border",
-          isRecording
-            ? "border-red-500/40"
-            : "border-[color-mix(in_srgb,var(--accent-main)_18%,transparent)] focus-within:border-[color-mix(in_srgb,var(--accent-main)_50%,transparent)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent-main)_10%,transparent),0_4px_16px_-6px_color-mix(in_srgb,var(--accent-main)_20%,transparent)]",
+          "composer-surface relative",
+          isRecording && "is-recording",
           disabled && "opacity-60"
         )}>
 
@@ -305,12 +334,13 @@ export function MessageInput({
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
               }}
+              aria-label="Pertanyaan untuk asisten"
               enterKeyHint="send"
               placeholder={
                 isRecording || isTranscribing ? '' :
                 isOffline ? 'Mode offline — chat aktif saat sinyal kembali…' :
                 pendingImage ? 'Keterangan foto (opsional)…' :
-                `Tanyakan tentang unit ${selectedModel}...`
+                `Tanyakan tentang unit ${selectedModel}…`
               }
               rows={1}
               disabled={disabled || isTranscribing}
@@ -332,7 +362,7 @@ export function MessageInput({
                   title="Lampirkan gambar"
                   aria-label="Lampirkan gambar"
                 >
-                  <Camera size={18} />
+                  <Camera size={18} aria-hidden="true" />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -341,22 +371,19 @@ export function MessageInput({
                   accept="image/*"
                   className="hidden"
                 />
+                <button
+                  onClick={toggleRecording}
+                  disabled={disabled || isTranscribing}
+                  className={cn("input-tool-btn", isRecording && "input-tool-btn-rec")}
+                  title={isRecording ? 'Selesai bicara' : 'Bicara'}
+                  aria-label={isRecording ? 'Selesai bicara' : 'Bicara'}
+                >
+                  {isTranscribing
+                    ? <Loader2 size={18} className="animate-spin" />
+                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={18} aria-hidden="true" />
+                  }
+                </button>
               </>
-            )}
-
-            {!isOffline && (
-              <button
-                onClick={toggleRecording}
-                disabled={disabled || isTranscribing}
-                className={cn("input-tool-btn", isRecording && "input-tool-btn-rec")}
-                title={isRecording ? 'Selesai bicara' : 'Bicara'}
-                aria-label={isRecording ? 'Selesai bicara' : 'Bicara'}
-              >
-                {isTranscribing
-                  ? <Loader2 size={18} className="animate-spin" />
-                  : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={18} />
-                }
-              </button>
             )}
 
             <div className="flex-1" />
@@ -369,14 +396,14 @@ export function MessageInput({
                 title="Mulai percakapan Live"
                 aria-label="Mulai percakapan Live"
               >
-                <AudioLines size={16} /><span>Live</span>
+                <AudioLines size={16} aria-hidden="true" /><span>Live</span>
               </button>
             )}
 
             {isStreaming && onStop ? (
               <button
                 onClick={onStop}
-                className="w-[38px] h-[38px] md:w-[34px] md:h-[34px] rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 bg-[var(--text-primary)] text-[var(--bg-app)] hover:opacity-85"
+                className="composer-send composer-stop"
                 title="Hentikan jawaban"
                 aria-label="Hentikan jawaban"
               >
@@ -386,16 +413,11 @@ export function MessageInput({
               <button
                 onClick={handleSend}
                 disabled={!canSend}
-                className={cn(
-                  "w-[38px] h-[38px] md:w-[34px] md:h-[34px] rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 text-white",
-                  canSend
-                    ? "bg-[var(--accent-main)] hover:bg-[var(--accent-active)]"
-                    : "send-btn-inactive cursor-not-allowed"
-                )}
+                className="composer-send"
                 title="Kirim"
                 aria-label="Kirim"
               >
-                <ArrowUp size={17} />
+                <ArrowUp size={17} aria-hidden="true" />
               </button>
             )}
           </div>

@@ -2,6 +2,17 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
+import { clearFigureCaches } from '../lib/figures';
+import { watchIdle, idleExpired, markActive, clearActivity } from '../lib/idleLogout';
+
+async function endSession(): Promise<void> {
+  await supabase?.auth.signOut().catch(() => null);
+  await clearFigureCaches().catch(() => null);
+  try {
+    for (const k of Object.keys(localStorage)) if (/^sb-.+-auth-token/.test(k)) localStorage.removeItem(k);
+  } catch {}
+  clearActivity();
+}
 
 interface AuthUser {
   uid: string;
@@ -55,9 +66,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const timeout = setTimeout(() => setLoading(false), 5000);
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
       clearTimeout(timeout);
-      if (session?.user) setUser(toAuthUser(session.user));
+      if (session?.user && idleExpired()) {
+        await endSession();
+      } else if (session?.user) {
+        setUser(toAuthUser(session.user));
+      }
       setLoading(false);
     }).catch(() => { clearTimeout(timeout); setLoading(false); });
 
@@ -94,13 +109,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    markActive();
     setUser(toAuthUser(data.user));
   };
 
   const logout = async () => {
-    await supabase?.auth.signOut();
+    await endSession();
+    setAuthError(null);
     setUser(null);
   };
+
+  const uid = user?.uid;
+  useEffect(() => {
+    if (!uid) return;
+    return watchIdle(() => { void logout(); });
+  }, [uid]);
 
   return (
     <AuthContext.Provider value={{ user, loading, login, logout, authError }}>

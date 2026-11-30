@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
@@ -9,8 +9,11 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ModelSheet } from './components/ModelSheet';
 import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
-import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown } from 'lucide-react';
-import { m, AnimatePresence } from 'motion/react';
+import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown, Camera, MessageCircleMore } from 'lucide-react';
+import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
+import { getGreeting, splitLastWord } from './lib/greeting';
+import { UnitIcon } from './components/UnitIcons';
+import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
 import { useNetwork } from './hooks/useNetwork';
 import { useTheme } from './hooks/useTheme';
@@ -21,6 +24,26 @@ import { useAppRefresh } from './hooks/useAppRefresh';
 import { useChat } from './hooks/useChat';
 import { useModelSwitch } from './hooks/useModelSwitch';
 import { useLiveVoice } from './hooks/useLiveVoice';
+
+const SCREEN_EASE = [0.22, 1, 0.36, 1] as const;
+const REVEAL_EASE = [0.65, 0, 0.35, 1] as const;
+type Arah = RevealOrigin | null;
+
+const appLayer: Variants = {
+  hidden: (o: Arah): TargetAndTransition => o ? { clipPath: lingkaran(o, 0) } : { opacity: 0, scale: 0.985, filter: 'blur(6px)' },
+  show: (o: Arah): TargetAndTransition => o
+    ? { clipPath: lingkaran(o, o.r), transition: { duration: 0.72, ease: REVEAL_EASE }, transitionEnd: { clipPath: 'none' } }
+    : { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.5, ease: SCREEN_EASE }, transitionEnd: { filter: 'none' } },
+  exit: (o: Arah): TargetAndTransition => o
+    ? { clipPath: [lingkaran(o, o.r), lingkaran(o, 0)], transition: { duration: 0.62, ease: REVEAL_EASE } }
+    : { opacity: 0, scale: 0.97, filter: 'blur(8px)', transition: { duration: 0.34, ease: SCREEN_EASE } },
+};
+
+const loginLayer: Variants = {
+  exit: (o: Arah): TargetAndTransition => o
+    ? { opacity: 0, transition: { delay: 0.62, duration: 0.12 } }
+    : { opacity: 0, scale: 1.04, filter: 'blur(10px)', transition: { duration: 0.36, ease: SCREEN_EASE } },
+};
 
 const LIVE_ENABLED = import.meta.env?.VITE_LIVE_VOICE_ENABLED === 'true';
 
@@ -36,7 +59,7 @@ export default function App() {
     mountedRef, messagesRef, lastSentRef,
     stopStreaming, startNewSession, handleSelectSession,
     confirmDelete, confirmDeleteAll, handleSendMessage, retryLast,
-    liveUpsert, livePersist,
+    liveUpsert, livePersist, refreshSessions,
   } = useChat(user, isOnline);
 
   const onLiveEnd = useCallback((err?: string) => { livePersist(); if (err) setError(err); }, [livePersist, setError]);
@@ -45,6 +68,8 @@ export default function App() {
   const newChat = useCallback(() => { liveStop(); startNewSession(); }, [liveStop, startNewSession]);
   const selectSession = useCallback((id: string) => { liveStop(); return handleSelectSession(id); }, [liveStop, handleSelectSession]);
   useEffect(() => () => liveStop(), [user?.uid, liveStop]);
+
+  const unitTrigger = useRef<HTMLButtonElement>(null);
 
   const onSwitchUnit = useCallback((model: UnitModel) => {
     liveStop();
@@ -55,7 +80,13 @@ export default function App() {
   const { modelSheet, setModelSheet, switchConfirm, setSwitchConfirm, handleSelectModel, confirmSwitch } =
     useModelSwitch({ selected: selectedModel, hasMessages: messages.length > 0, onSwitch: onSwitchUnit });
 
+  function openModels(button: HTMLButtonElement) {
+    unitTrigger.current = button;
+    setModelSheet(true);
+  }
+
   const { isCollapsed: isSidebarCollapsed, setIsCollapsed: setIsSidebarCollapsed, onTouchStart, onTouchEnd } = useSwipeSidebar();
+  useEffect(() => { if (!isSidebarCollapsed) refreshSessions(); }, [isSidebarCollapsed, refreshSessions]);
   const { isRefreshing, refresh: handleRefresh } = useAppRefresh();
 
   const mainRef = useRef<HTMLElement | null>(null);
@@ -66,24 +97,46 @@ export default function App() {
 
   useInputBarHeight(inputBarRef, mainRef, user);
 
-  if (authLoading) {
-    return (
-      <div className="relative h-full flex items-center justify-center bg-[var(--bg-app)]">
-        <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
-      </div>
-    );
-  }
+  const screen = authLoading ? 'loading' : user ? 'app' : 'login';
+  const reduceMotion = useReducedMotion();
+  const arah = useMemo<Arah>(
+    () => (reduceMotion || screen === 'loading' ? null : revealOrigin(window.innerWidth, window.innerHeight)),
+    [screen, reduceMotion],
+  );
+  useEffect(() => { clearRevealOrigin(); }, [screen]);
 
-  if (!user) return <LoginPage theme={theme} onThemeToggle={toggleTheme} />;
+  return (
+    <div className="screen-stage">
+      <AnimatePresence initial={false} custom={arah}>
+        {screen === 'loading' ? (
+          <m.div key="loading" className="screen-layer flex items-center justify-center bg-[var(--bg-app)]"
+            exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+            <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
+          </m.div>
+        ) : !user ? (
+          <m.div key="login" className="screen-layer is-login bg-[var(--bg-app)]" variants={loginLayer} exit="exit">
+            <LoginPage theme={theme} onThemeToggle={toggleTheme} />
+          </m.div>
+        ) : (
+          <m.div key={`app-${user.uid}`} className="screen-layer is-app screen-app"
+            custom={arah} variants={appLayer} initial="hidden" animate="show" exit="exit">
+            {renderApp(user.uid, (user.displayName || 'Operator').split(' ')[0])}
+          </m.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 
-  const userName = (user.displayName || 'Operator').split(' ')[0];
-
+  function renderApp(userUid: string, userName: string) {
+  const welcome = !messages.length && !isTyping && !loadingSession;
+  const [greetingHead, greetingTail] = splitLastWord(getGreeting({ name: userName || 'Operator' }));
   return (
     <>
     <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
       <Sidebar
         selectedModel={selectedModel}
-        onSelectModel={handleSelectModel}
+        modelsOpen={modelSheet}
+        onOpenModels={openModels}
         onNewChat={newChat}
         sessions={sessionList}
         currentSessionId={currentSessionId}
@@ -101,8 +154,6 @@ export default function App() {
       />
 
       <main ref={mainRef} className="flex-1 flex flex-col overflow-hidden min-w-0 relative" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-        {(isTyping || isStreaming) && <div className="stream-progress" aria-hidden="true" />}
-
         <AnimatePresence>
           {isSidebarCollapsed && (
             <m.div
@@ -120,8 +171,17 @@ export default function App() {
                   <RotateCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
                 </button>
               </div>
-              <button className="topbar-center" onClick={() => setModelSheet(true)} aria-label="Ganti unit">
-                <span className="topbar-model-name">{selectedModel}</span>
+              <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelSheet}>
+                <UnitIcon model={selectedModel} width={26} />
+                <span className="topbar-model-slot">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    <m.span key={selectedModel} className="topbar-model-name"
+                      initial={{ y: '90%', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '-90%', opacity: 0 }}
+                      transition={{ type: 'spring', stiffness: 520, damping: 38 }}>
+                      {selectedModel}
+                    </m.span>
+                  </AnimatePresence>
+                </span>
                 <ChevronDown size={14} className="text-[var(--text-muted)]" />
               </button>
               <div className="flex items-center gap-2">
@@ -155,26 +215,45 @@ export default function App() {
           {error}
         </StatusBanner>
 
-        <ChatWindow
-          key={`${user.uid}:${currentSessionId ?? "new"}`}
+        {!welcome && <ChatWindow
+          key={`${userUid}:${currentSessionId ?? "new"}`}
           messages={messages}
           isTyping={isTyping}
           isStreaming={isStreaming}
           selectedModel={selectedModel}
-          userName={userName}
           pocketIds={pocket.pocketIds}
           onTogglePocket={id => pocket.toggle(id, messagesRef.current, selectedModel)}
           agentEvents={agentEvents}
           onResend={text => handleSendMessage(text)}
           loadingSession={loadingSession}
-        />
+        />}
+
+        {welcome && (
+          <section className="welcome-stage" aria-labelledby="welcome-title">
+            <header className="welcome-header">
+              <UnitIcon key={selectedModel} model={selectedModel} width={224} />
+              <h1 id="welcome-title" style={{ '--len': greetingHead.length + greetingTail.length } as CSSProperties}>
+                {greetingHead}
+                <span className="welcome-title-tail">{greetingTail}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span></span>
+              </h1>
+              <p className="welcome-subtitle">
+                Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>,{' '}
+                <span className="welcome-photo-action">atau kirim{' '}
+                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
+                    <Camera size={13} strokeWidth={2.2} aria-hidden="true" /> Foto monitor
+                  </button>
+                </span>
+              </p>
+            </header>
+          </section>
+        )}
 
         <div ref={inputBarRef} className="input-bar-float">
           {liveActive ? (
             <LiveBar phase={livePhase} unit={selectedModel} onStop={liveStop} onInterrupt={liveInterrupt} />
           ) : (
             <MessageInput
-              key={user.uid}
+              key={userUid}
               onSendMessage={handleSendMessage}
               disabled={isTyping}
               selectedModel={selectedModel}
@@ -189,7 +268,11 @@ export default function App() {
 
       <PocketModal item={pocket.pocketView} onClose={() => pocket.setPocketView(null)} onDelete={pocket.remove} />
 
-      <ModelSheet open={modelSheet} selected={selectedModel} onSelect={handleSelectModel} onClose={() => setModelSheet(false)} />
+      <ModelSheet open={modelSheet} trigger={unitTrigger} selected={selectedModel} onClose={() => setModelSheet(false)}
+        onSelect={model => {
+          handleSelectModel(model);
+          if (window.innerWidth < 768) setIsSidebarCollapsed(true);
+        }} />
 
       <ConfirmDialog
         open={!!switchConfirm}
@@ -220,4 +303,5 @@ export default function App() {
     </div>
     </>
   );
+  }
 }

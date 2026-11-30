@@ -1,4 +1,5 @@
 const { AUDIO_MAX_BYTES, AUDIO_MIME_RE, BASE64_RE, PROJECT_ID, TRANSCRIBE_MODEL } = require('./config');
+const obs = require('./observability') || {};
 const { resolveUpstream } = require('./upstream');
 
 module.exports = function registerTranscribe(app, { verifyToken, rateLimit, bigJson }) {
@@ -45,7 +46,7 @@ module.exports = function registerTranscribe(app, { verifyToken, rateLimit, bigJ
           }],
           generationConfig: {
             maxOutputTokens: 1024,
-            ...(TRANSCRIBE_MODEL.startsWith('gemini-3') ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+            ...(/^gemini-(?:[3-9]|[1-9][0-9])(?:[.-]|$)/.test(TRANSCRIBE_MODEL) ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
           },
         }),
       }));
@@ -61,10 +62,12 @@ module.exports = function registerTranscribe(app, { verifyToken, rateLimit, bigJ
       const parts = data.candidates?.[0]?.content?.parts ?? [];
       const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
       console.info('[transcribe] model=%s ms=%d chars=%d', TRANSCRIBE_MODEL, Date.now() - t0, text.length);
+      if (obs.catatStat && obs._stat) obs.catatStat(obs._stat.transcribe, { t: Date.now(), ms: Date.now() - t0, chars: text.length });
       return res.json({ text });
     } catch (err) {
       if (disconnected) return;
       console.error('Transcribe error:', err);
+      if (obs.catatStat && obs._stat) obs.catatStat(obs._stat.err, { t: Date.now(), unit: 'transcribe', sebab: ctrl.signal.aborted ? 'transcribe-timeout' : 'transcribe-error' });
       return res.status(ctrl.signal.aborted ? 504 : 500).json({ error: 'Transcribe gagal. Coba lagi.' });
     } finally {
       clearTimeout(timer);

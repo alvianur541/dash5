@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { deps, type Deps } from './deps';
-type StageName = 'intent' | 'resolve' | 'embed' | 'db_search' | 'rerank' | 'selection' | 'web_price' | 'ocr' | 'generate' | 'stream' | 'first_text' | 'request';
-interface StageFields { lane?: 'image_facts' | 'fault_codes'; provider?: 'google' | 'cohere'; recovery?: boolean; model?: string; thinking?: string; calls?: number; input_bytes?: number; output_bytes?: number; document_count?: number; process_first_request?: boolean }
+type StageName = 'intent' | 'resolve' | 'embed' | 'db_search' | 'rerank' | 'selection' | 'web_price' | 'ocr' | 'generate' | 'stream' | 'first_text' | 'request' | 'figures' | 'figure_intent';
+interface StageFields { op?: 'keyword' | 'vector' | 'evidence' | 'hybrid' | 'warm'; lane?: 'image_facts' | 'fault_codes'; provider?: 'google'; recovery?: boolean; model?: string; thinking?: string; calls?: number; input_bytes?: number; output_bytes?: number; document_count?: number; process_first_request?: boolean }
 export interface StageEvent extends StageFields { rid: string; stage: StageName; start_ms: number; wall_ms: number; outcome: 'ok' | 'error' | 'cancel' }
 const origins = new WeakMap<object, number>();
 export async function stage<T>(name: StageName, fn: () => Promise<T>, fields: StageFields = {}): Promise<T> {
@@ -23,7 +23,7 @@ export async function stage<T>(name: StageName, fn: () => Promise<T>, fields: St
 export function instrumentDeps(d: Deps): Deps {
   const { embed, rerank, generate, stream, webPrice } = d;
   d.embed = text => stage('embed', () => embed(text));
-  d.rerank = (query, docs, topN) => stage('rerank', () => rerank(query, docs, topN), { document_count: docs.length, input_bytes: Buffer.byteLength(docs.join('')) });
+  d.rerank = (query, docs, topN) => stage('rerank', () => rerank(query, docs, topN), { provider: 'google', document_count: docs.length, input_bytes: Buffer.byteLength(docs.join('')) });
   d.generate = (body, model, search) => stage('generate', () => generate(body, model, search), { model, thinking: body?.generationConfig?.thinkingConfig?.thinkingLevel });
   d.stream = (body, model, onChunk, opts) => stage('stream', () => stream(body, model, onChunk, opts), { model, thinking: body?.generationConfig?.thinkingConfig?.thinkingLevel });
   if (webPrice) d.webPrice = pn => stage('web_price', () => webPrice(pn));

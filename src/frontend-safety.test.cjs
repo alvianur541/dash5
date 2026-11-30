@@ -16,6 +16,34 @@ test('startup purges all legacy answer generations without deleting user session
   assert.deepEqual([...entries.keys()], ['dash-sessions-user']);
 });
 
+test('CSP allows no inline script and index.html carries none', () => {
+  const headers = read('../public/_headers');
+  const scriptSrc = headers.match(/script-src([^;]+);/)?.[1] ?? '';
+  assert.doesNotMatch(scriptSrc, /unsafe-inline|unsafe-eval/);
+  assert.match(headers, /frame-ancestors 'none'/);
+  const html = read('../index.html');
+  for (const tag of html.match(/<script\b[^>]*>/g) ?? []) assert.match(tag, /\bsrc=/);
+  assert.match(html, /<script src="\/theme-init\.js"><\/script>/);
+  assert.match(read('../public/theme-init.js'), /dash-theme/);
+});
+
+test('logout clears the stored Supabase session even when the network sign-out fails', () => {
+  const src = read('components/AuthProvider.tsx');
+  const logout = src.slice(src.indexOf('const logout'), src.indexOf('setUser(null);', src.indexOf('const logout')));
+  const end = src.slice(src.indexOf('async function endSession'), src.indexOf('\n}\n', src.indexOf('async function endSession')));
+  assert.match(logout, /await endSession\(\)/);
+  assert.match(end, /signOut\(\)\.catch/);
+  assert.match(end, /localStorage\.removeItem/);
+  assert.match(end, /sb-\.\+-auth-token/);
+});
+
+test('auto logout after 1 hour idle uses the same full sign-out, silently', () => {
+  const src = read('components/AuthProvider.tsx');
+  assert.match(src, /watchIdle\(\(\) => \{ void logout\(\); \}\)/);
+  assert.match(src, /idleExpired\(\)\)\s*\{\s*await endSession\(\);\s*\}/);
+  assert.doesNotMatch(src, /tidak ada aktivitas/);
+});
+
 test('login does not publish shared demo credentials or autofill', () => {
   assert.doesNotMatch(read('components/LoginPage.tsx'), /H000|Demo Account|setDemoTutup/);
 });
@@ -57,22 +85,6 @@ test('PWA and mobile view are locked against pinch zoom and pull; editable input
 
 test('mobile sidebar drawer is sized by the app container, not the iOS initial containing block', () => {
   assert.match(read('App.tsx'), /<div className="relative flex h-full overflow-hidden/);
-});
-
-test('rich technical answers render only validated post-final payloads with responsive semantic cards', () => {
-  const chat = read('components/ChatWindow.tsx');
-  const card = read('components/AnswerPresentation.tsx');
-  const css = read('index.css');
-  assert.match(chat, /validateAnswerPresentation\(message\.presentation, message\.content\)/);
-  assert.match(chat, /!isStreaming && presentation/);
-  assert.match(chat, /<AnswerPresentation presentation=\{presentation\}/);
-  assert.match(card, /<dl className="rich-facts">/);
-  assert.match(card, /<dl className="rich-rows">/);
-  assert.match(card, /label="Spesifikasi teknis terverifikasi"/);
-  assert.match(card, /label="Technical News terverifikasi"/);
-  assert.match(css, /\.rich-card\s*\{/);
-  assert.match(css, /@media \(max-width: 390px\)[\s\S]*\.rich-card/);
-  assert.match(read('main.tsx'), /import\.meta\.env\.DEV[\s\S]*fixture=rich-answers/);
 });
 
 test('only voice-originated user messages receive the microphone indicator', () => {

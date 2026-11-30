@@ -3,7 +3,7 @@ import { stage } from '../telemetry';
 import { evidenceFor, registerEvidence, type EvidenceDocument } from '../evidence';
 import { getEmbedding } from './embed';
 import { RERANK_RETURN_N, capRerankPayload, computeConfidence, mmrSelect, rerankDocs } from './rerank';
-import { NUMERIC_INTENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, stripModelFromQuery } from './terms';
+import { NUMERIC_INTENT_RE, SHARED_SUBCOMPONENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, manualAssemblies, manualTestPoints, singleManualAssembly, stripModelFromQuery } from './terms';
 
 export const sb = () => deps().supabase as any;
 
@@ -42,8 +42,7 @@ export function wantsNumeric(primaryQuery: string): boolean {
   if (SYMPTOM_RE.test(primaryQuery)) return false;
   return primaryQuery.toLowerCase().split(/\s+/)
       .map(w => w.replace(/[^\w°·/-]/g, ''))
-      .some(w => SPEC_TERMS.has(w))
-    || NUMERIC_INTENT_RE.test(primaryQuery);
+      .some(w => SPEC_TERMS.has(w));
 }
 
 export async function gatherCandidates(
@@ -56,17 +55,25 @@ export async function gatherCandidates(
   const primaryQuery = queries[0].trim();
   const looseFilter: Record<string, string> = { Model: model };
 
-  const normalizedQueries = queries.map(q =>
-    faultCode
-      ? q.trim().replace(/^([A-Z]{1,3})\s*:\s*([0-9A-Fa-f]+)/i, '$1: $2')
-      : q.trim(),
-  );
+  const normalizedQueries = [...new Set(queries.map(q => q.trim()).filter(Boolean))];
 
-  const ilikeAny = (filter: Record<string, string>, limit: number): Promise<{ data: Array<{ content?: string }> | null }> =>
-    sb().from('documents').select('id, content, metadata')
+  type KwRows = { data: Array<{ content?: string }> | null; error?: { message?: string } | null };
+  const ilikeOnce = (filter: Record<string, string>, limit: number): Promise<KwRows> =>
+    Promise.resolve(sb().from('documents').select('id, content, metadata')
       .or(normalizedQueries.map(sq => `content.ilike.%${escapeLike(sq)}%`).join(','))
       .contains('metadata', filter)
-      .limit(limit);
+      .limit(limit) as PromiseLike<KwRows>)
+      .catch((err: unknown) => ({ data: null, error: { message: (err as Error)?.message ?? String(err) } }));
+  let kwError: string | undefined;
+  const ilikeAny = async (filter: Record<string, string>, limit: number): Promise<KwRows> => {
+    let res = await ilikeOnce(filter, limit);
+    if (res.error) {
+      console.warn('[fault] pencarian kode gagal, ulang 1x:', res.error.message);
+      res = await ilikeOnce(filter, limit);
+    }
+    if (res.error) kwError = res.error.message || 'fault code search error';
+    return res;
+  };
 
   const kwPromise = faultCode
     ? ilikeAny(strictFilter, 5 * normalizedQueries.length)
@@ -76,18 +83,21 @@ export async function gatherCandidates(
 
   const rankedPromise: Promise<string[]> = (async () => {
     if (faultCode) return [];
+    const SHORT_TECH = new Set(['ac', 'ec', 'pq', 'oh', 'sn']);
     const words = primaryQuery.toLowerCase().split(/\s+/)
       .map(w => w.replace(/[^\w°·/-]/g, ''))
-      .filter(w => w.length >= 3 && !STOP_WORDS.has(w));
+      .filter(w => (w.length >= 3 || SHORT_TECH.has(w)) && !STOP_WORDS.has(w));
     if (words.length === 0) return [];
     const stems = words.map(batangKata);
     const bigrams = stems.slice(0, -1).map((w, i) => `${w} ${stems[i + 1]}`);
     const frasaPenuh = primaryQuery.toLowerCase().trim().split(/\s+/).map(batangKata).join(' ');
-    const terms = [...new Set([frasaPenuh, ...bigrams, ...stems])].slice(0, 7);
+    const phraseVariants = [...primaryQuery.toLowerCase().matchAll(/\b(make[- ]up|anti[- ]drift|shut[- ]off)(\s+valves?\b)?/g)]
+      .flatMap(([, phrase, suffix = '']) => [phrase.replace('-', ' ') + suffix, phrase.replace(' ', '-') + suffix]);
+    const terms = [...new Set([frasaPenuh, ...manualTestPoints(primaryQuery), ...phraseVariants, ...bigrams, ...stems])].slice(0, 7);
 
     const { data, error } = await stage('db_search', async () => sb().rpc('match_documents_keyword_ranked', {
       p_terms: terms, p_filter: strictFilter, p_numeric: wantsNumericAnswer, p_match_count: 10,
-    }));
+    }), { op: 'keyword' });
     if (error) throw new Error(error.message);
     return (Array.isArray(data) ? data : [])
       .map((d: { content?: string }) => { registerEvidence([d]); return d?.content; })
@@ -119,7 +129,7 @@ export async function gatherCandidates(
     : getEmbedding(embeddingQuery).then(async emb => {
     const { data: vecData, error: vecError } = await stage('db_search', async () => sb().rpc('match_documents', {
       query_embedding: emb, match_count: VECTOR_MATCH_COUNT, filter: strictFilter,
-    }));
+    }), { op: 'vector' });
     if (vecError) throw new Error(vecError.message);
     const hasil = (Array.isArray(vecData) ? (vecData as SearchResult[]) : [])
       .filter(d => typeof d?.similarity === 'number' && d.similarity >= VECTOR_SIMILARITY_THRESHOLD);
@@ -147,7 +157,11 @@ export async function gatherCandidates(
   }
 
   if (kwSettled.status === 'fulfilled') {
-    for (const d of kwSettled.value.data ?? []) if (d?.content) { registerEvidence([d]); kwDocs.push(d.content); }
+    for (const d of kwSettled.value.data ?? []) {
+      if (!d?.content || (faultCode && !matchesFaultCode(d.content, primaryQuery))) continue;
+      registerEvidence([d]);
+      kwDocs.push(d.content);
+    }
   }
 
   if (vectorSettled.status === 'fulfilled') {
@@ -165,29 +179,32 @@ export async function gatherCandidates(
   }
 
   let usedLooseFallback = false;
-  if (faultCode && allDocs.length === 0) {
-    const fb = await ilikeAny(looseFilter, 5 * normalizedQueries.length).then(r => r.data ?? []).catch(() => []);
+  if (faultCode && strictFilter.Kategori && allDocs.length === 0 && !kwError) {
+    const fb = await ilikeAny(looseFilter, 5 * normalizedQueries.length).then(r => r.data ?? []);
     for (const d of fb) {
-      if (d?.content && !seen.has(d.content)) { pushUnik(d.content); usedLooseFallback = true; }
+      if (!d?.content || !matchesFaultCode(d.content, primaryQuery)) continue;
+      registerEvidence([d]);
+      pushUnik(d.content);
+      usedLooseFallback = true;
     }
   }
 
-  const embedFailed = vectorSettled.status === 'rejected';
-  const embedError = embedFailed ? ((vectorSettled.reason as Error)?.message ?? 'Embedding service error') : undefined;
+  const searchFailed = faultCode && allDocs.length === 0 && !!kwError;
+  const embedFailed = vectorSettled.status === 'rejected' || searchFailed;
+  const embedError = vectorSettled.status === 'rejected'
+    ? ((vectorSettled.reason as Error)?.message ?? 'Embedding service error')
+    : searchFailed ? kwError : undefined;
   return { rankedDocs, allDocs, usedLooseFallback, embedFailed, embedError, msCari };
 }
 
-export function filterByFaultCode(docs: string[], primaryQuery: string): string[] {
-  const codeUpper = primaryQuery.toUpperCase();
-  const numOnly   = codeUpper.replace(/^[A-Z]{1,3}\s*:?\s*/i, '');
-  const stripped  = numOnly.replace(/-0+([0-9A-Fa-f]+)$/, '-$1');
-  return docs.filter(text => {
-    const upper = text.toUpperCase();
-    if (upper.includes(codeUpper)) return true;
-    if (numOnly.length >= 4 && upper.includes(numOnly)) return true;
-    if (stripped !== numOnly && stripped.length >= 4 && upper.includes(stripped)) return true;
-    return false;
-  });
+function matchesFaultCode(text: string, query: string): boolean {
+  const code = /^([A-Z]{1,3})?\s*:?\s*([0-9A-F]+)(?:-([0-9A-F]+))?$/i.exec(query);
+  if (!code) return false;
+  const [, prefix, number, suffix] = code;
+  const explicitPrefix = prefix ? `${prefix}\\s*:?\\s*` : '';
+  const prefixPattern = prefix && number.length + (suffix ? suffix.length + 1 : 0) >= 4 ? `(?:${explicitPrefix})?` : explicitPrefix;
+  const suffixPattern = suffix ? `-0*${suffix.replace(/^0+(?=.)/, '')}` : '(?:-[0-9A-F]{1,4})?';
+  return new RegExp(`(?:^|[^A-Z0-9_-])${prefixPattern}${number}${suffixPattern}(?![A-Z0-9_]|-[A-Z0-9])`, 'i').test(text);
 }
 
 export async function rankAndSelect(
@@ -204,29 +221,46 @@ export async function rankAndSelect(
   const tRerank = Date.now();
   const { docs: reranked, error: rerankErr, source: rerankSource } = await rerankDocs(primaryQuery, rerankInput, rerankPool);
   const msRerank = Date.now() - tRerank;
-  let top = await stage('selection', async () => mmrSelect(reranked, topN, 0.7), { document_count: reranked.length });
+  const assembly = SHARED_SUBCOMPONENT_RE.test(primaryQuery) ? singleManualAssembly(primaryQuery) : undefined;
+  const sectionAssemblies = (content: string) => manualAssemblies(evidenceFor(content).section ?? '');
+  const scopeConfirmed = assembly && !rerankErr && reranked.some(r =>
+    sectionAssemblies(r.content).includes(assembly) && r.score >= (reranked[0]?.score ?? 0) * 0.6
+    && computeConfidence([r], rerankSource).confidence !== 'low');
+  const inScope = (content: string) => {
+    if (!scopeConfirmed) return true;
+    const assemblies = sectionAssemblies(content);
+    return !assemblies.length || assemblies.includes(assembly);
+  };
+  const pool = reranked.filter(r => inScope(r.content));
+  let top = await stage('selection', async () => mmrSelect(pool, topN, 0.7), { document_count: pool.length });
 
   const KW_DIJAMIN = 2;
   let hasUnscoredNumericPin = false;
   if (wantsNumericAnswer && top.length > 0) {
+    const HAS_UNIT_RE = /\d+(?:\.\d+)?\s*(?:MPa|kPa|kgf|bar|psi|N·m|Nm|L\/min|min-1|rpm|mm|cm3|cm³|kg|°C|Ah|V|Ω|kW|m3|m³|km\/h|L\b)/i;
     const kandidat = rankedDocs
       .slice(0, KW_DIJAMIN)
-      .filter(c => c && !top.some(t => t.content === c));
+      .filter(c => c && inScope(c) && HAS_UNIT_RE.test(c) && !top.some(t => t.content === c));
     if (kandidat.length > 0) {
       hasUnscoredNumericPin = kandidat.some(c => !reranked.some(r => r.content === c));
-      top = [top[0], ...kandidat.map(c => ({ content: c, score: reranked.find(r => r.content === c)?.score ?? 0 })), ...top.slice(1)]
-        .slice(0, topN);
+      top = [top[0], ...kandidat.map(c => ({ content: c, score: reranked.find(r => r.content === c)?.score ?? 0 })), ...top.slice(1)];
       console.info('[jaminan-keyword] %d chunk disisipkan', kandidat.length);
     }
   }
 
   const { confidence, topScore } = computeConfidence(top, rerankSource);
 
-  const effectiveConfidence = (usedLooseFallback || rerankErr || hasUnscoredNumericPin) && confidence === 'high'
+  const onlyOtherAssemblies = !!assembly && top.length > 0 && top.every(({ content }) => {
+    const assemblies = sectionAssemblies(content);
+    return assemblies.length > 0 && !assemblies.includes(assembly);
+  });
+  const effectiveConfidence = onlyOtherAssemblies ? 'low'
+    : (usedLooseFallback || rerankErr || hasUnscoredNumericPin) && confidence === 'high'
     ? 'medium'
     : confidence;
 
-  const alasanTurun = rerankErr ? ' (rerank GAGAL — skor semu)'
+  const alasanTurun = onlyOtherAssemblies ? ' (bagian manual berasal dari rakitan lain)'
+    : rerankErr ? ' (rerank GAGAL — skor semu)'
     : usedLooseFallback ? ' (loose filter)'
       : hasUnscoredNumericPin ? ' (keyword pin tanpa skor)'
         : '';
@@ -247,7 +281,7 @@ export async function rankAndSelect(
       const model = missingIds[0].model;
       let lookup = sb().from('documents').select('id, content, metadata').in('content', missingIds.map(d => d.content));
       if (model) lookup = lookup.contains('metadata', { Model: model });
-      const { data } = await stage('db_search', () => lookup) as { data: Array<{ id?: number; content?: string; metadata?: any }> | null };
+      const { data } = await stage('db_search', () => lookup, { op: 'evidence' }) as { data: Array<{ id?: number; content?: string; metadata?: any }> | null };
       registerEvidence((data ?? []).filter(d => missingIds.some(m => m.content === d.content)));
     } catch {}
   }
@@ -257,6 +291,20 @@ export async function rankAndSelect(
 
 export type HybridResult = { content: string; similarity?: number; match_type?: string; metadata?: any };
 
+const warmAfter = new Map<string, number>();
+const WARM_INTERVAL_MS = 30_000;
+
+export function hangatkanDb(model: string): void {
+  if (!sb()) return;
+  const now = Date.now();
+  if (now < (warmAfter.get(model) ?? 0)) return;
+  warmAfter.set(model, now + WARM_INTERVAL_MS);
+  void stage('db_search', async () => {
+    const vektor = await getEmbedding(`${model} hydraulic excavator service manual`);
+    await sb().rpc('match_documents', { query_embedding: vektor, match_count: 1, filter: { Model: model } });
+  }, { op: 'warm' }).catch(() => {});
+}
+
 export function hybrid(
   queryText: string, embedding: number[], matchCount: number,
   filter: Record<string, string>, threshold: number,
@@ -264,5 +312,5 @@ export function hybrid(
   return stage('db_search', () => sb().rpc('match_documents_hybrid', {
     query_text: queryText, query_embedding: embedding, match_count: matchCount,
     filter, similarity_threshold: threshold,
-  }).then((r: { data: HybridResult[] | null }) => { registerEvidence(r.data ?? []); return r; })) as unknown as Promise<{ data: HybridResult[] | null }>;
+  }).then((r: { data: HybridResult[] | null }) => { registerEvidence(r.data ?? []); return r; }), { op: 'hybrid' }) as unknown as Promise<{ data: HybridResult[] | null }>;
 }

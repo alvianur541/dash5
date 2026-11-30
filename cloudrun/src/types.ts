@@ -4,64 +4,14 @@ export const UNIT_MODELS = [
 
 export type UnitModel = typeof UNIT_MODELS[number];
 
-export interface PresentationSource {
-  documentId: string;
-  title: string;
-  category: string;
-  section?: string;
-  revision?: string;
-}
-
-export interface SpecRow {
-  label: string;
-  value: string;
-  unit: string;
-  alternateValues?: Array<{ value: string; unit: string }>;
-}
-
-export interface SpecValueBlock extends SpecRow {
-  type: 'spec_value';
-  facts?: Array<{ label: string; value: string }>;
-  unitModel: UnitModel;
-  sources: PresentationSource[];
-}
-
-export interface SpecTableBlock {
-  type: 'spec_table';
-  title: string;
-  rows: SpecRow[];
-  unitModel: UnitModel;
-  sources: PresentationSource[];
-}
-
-export interface TechnicalNewsBlock {
-  type: 'technical_news';
-  bulletinId?: string;
-  date?: string;
-  title: string;
-  affectedModels: UnitModel[];
-  sources: PresentationSource[];
-}
-
-export interface MarkdownBlock {
-  type: 'markdown';
-  content: string;
-}
-
-export type AnswerPresentationBlockV1 = SpecValueBlock | SpecTableBlock | TechnicalNewsBlock | MarkdownBlock;
-
-export interface AnswerPresentationV1 {
-  version: 1;
-  blocks: AnswerPresentationBlockV1[];
-}
-
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: number;
   attachments?: string[];
-  presentation?: AnswerPresentationV1;
+  figures?: ManualFigureRef[];
+  figureSuggestions?: ManualFigureRef[];
 }
 
 export interface InlineImage { mimeType: string; data: string }
@@ -71,4 +21,23 @@ export interface AgentEvent {
   tool?: string;
   found?: boolean;
   message?: string;
+}
+
+/** Referensi gambar manual (public.manual_figures). Hanya data stabil — tanpa URL bertanda tangan / base64. */
+export interface ManualFigureRef {
+  id: string;
+  title: string;
+  kind: 'sheet' | 'component' | 'connector' | 'tile' | 'exploded' | 'photo';
+  figCode?: string;
+  docName: string;
+  kategori: string;
+  pageNum: number;
+  storagePath: string;
+  partNumbers?: string[];
+  width: number;
+  height: number;
+  /** kotak sorotan relatif [x, y, w, h] (0..1) — digambar UI sebagai overlay, gambar aslinya tidak diubah */
+  focus?: number[][];
+  /** legenda callout ("1- Spring; 2- Sleeve A") supaya nomor di gambar bisa dibaca tanpa membuka manual */
+  legend?: string;
 }

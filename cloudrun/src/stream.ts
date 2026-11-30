@@ -72,12 +72,14 @@ export async function callProxyStream(
   let fullText = '';
   let modelUsed = MODEL;
   let usage: UsageMeta | null = null;
-  const chain = urutanModel();
+  const uji = deps().modelUji;
+  const chain = uji ? [uji, ...urutanModel().filter(m => m !== uji)] : urutanModel();
   const modelAt = (n: number) => chain[Math.min(n - 1, chain.length - 1)];
 
   while (true) {
     attempt++;
     fullText = '';
+    deps().meta.webSources = undefined;
     usage = null;
     modelUsed = modelAt(attempt);
     if (attempt === 1 && modelUsed !== MODEL) {
@@ -105,7 +107,13 @@ export async function callProxyStream(
       }
     }, FIRST_TOKEN_TIMEOUT_MS);
 
-    type Lane = { model: string; ctrl: AbortController; done: boolean };
+    type Lane = {
+      model: string;
+      ctrl: AbortController;
+      done: boolean;
+      usage?: UsageMeta;
+      sources?: Array<{ title?: string; uri?: string }>;
+    };
     const lanes: Lane[] = [];
     const running: Promise<void>[] = [];
     let winner: Lane | null = null;
@@ -127,9 +135,8 @@ export async function callProxyStream(
       if (ctrl.signal.aborted) lane.ctrl.abort();
       ctrl.signal.addEventListener('abort', () => lane.ctrl.abort());
       running.push(deps().stream(clampThinking(body, m), m, c => {
-        if (winner && winner !== lane) return;
+        if (lane.ctrl.signal.aborted || (winner && winner !== lane)) return;
         if (c.error && masihAdaLain(lane)) { lane.ctrl.abort(); return; }
-        if (!c.error && (c.live || c.text)) ambil(lane);
 
         if (c.error) {
           if (c.code === 429) { quotaFull = true; ctrl.abort(); return; }
@@ -138,7 +145,12 @@ export async function callProxyStream(
           return;
         }
         if (c.live && !streamHidup) { streamHidup = true; clearTimeout(watchdog); }
-        if (c.usageMetadata) usage = c.usageMetadata;
+        if (c.usageMetadata) lane.usage = c.usageMetadata;
+        if (c.sources?.length) lane.sources = c.sources;
+        if (c.text) ambil(lane);
+        if (winner !== lane) return;
+        usage = lane.usage ?? null;
+        deps().meta.webSources = lane.sources;
         if (c.finishReason) finishReason = c.finishReason;
         if (c.text) {
           firstTokenSeen = true;
@@ -175,6 +187,8 @@ export async function callProxyStream(
       clearTimeout(watchdog);
       clearTimeout(hardTimer);
     }
+
+    if (deps().aborted?.()) throw new Error('DIBATALKAN_KLIEN');
 
     if (quotaFull) {
       if (attempt < MAX_ATTEMPT && !pastDeadline()) {

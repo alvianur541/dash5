@@ -1,16 +1,13 @@
 import { deps } from '../deps';
+import { isPartBulletin } from './terms';
 
 interface WebPart { pn: string; nama: string; harga: string }
 
 const URL_CARI = 'https://hexindoparts.com/products?query=';
-const BATAS_MS = 3_000;
-const CACHE_MS = 6 * 3600_000;
-const CACHE_KOSONG_MS = 3600_000;
-const CACHE_MAX = 500;
-
+const BATAS_MS = 2_800;
 const PARALEL = 6;
-const JEDA_ULANG_MS = 400;
-let caches = new WeakMap<object, Map<string, { t: number; v: WebPart[] }>>();
+const JEDA_ULANG_MS = 350;
+let caches = new WeakMap<object, Map<string, WebPart[]>>();
 
 export type HasilWeb = Map<string, WebPart[] | null>;
 
@@ -28,6 +25,8 @@ export async function fetchHexParts(pn: string, signal?: AbortSignal): Promise<W
   const tanpa = asli.replace(/-/g, '');
   const ejaan = tanpa === asli ? [asli] : (tanpaStripKcm(asli) !== asli ? [tanpa, asli] : [asli, tanpa]);
   if (/^YNM\d/.test(asli)) ejaan.push(asli.slice(3));
+  if (/^YZ\d{8,}/.test(asli)) ejaan.push(asli.slice(2));
+  if (/^\d[0-9A-Z]{4}\d{5}$/.test(asli)) ejaan.push(`${asli.slice(0, 5)}-${asli.slice(5)}`);
   for (const kunci of ejaan) {
     const hasil = await cariSatu(asli, kunci, signal);
     if (hasil.length) return hasil;
@@ -53,12 +52,19 @@ async function cariSatu(asli: string, kunci: string, signal?: AbortSignal): Prom
     return (data.products?.data ?? [])
       .filter(p => p.name && cocok(kunci, p.name) && Number(p.price?.amount) > 0)
       .slice(0, 4)
-      .map(p => ({ pn: kunci === asli ? p.name!.trim() : asli + p.name!.trim().toUpperCase().slice(kunci.length), nama: (p.short_description ?? '').trim(), harga: rupiah(Number(p.price!.amount)) }));
+      .map(p => ({ pn: kunci === asli ? p.name!.trim() : asli + p.name!.trim().toUpperCase().slice(kunci.length), nama: namaAman(p.short_description), harga: rupiah(Number(p.price!.amount)) }));
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', lepas);
   }
 }
+
+const namaAman = (s: unknown) => Array.from(String(s ?? ''), c => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? ' ' : c)).join('')
+  .replace(/\(?(?:https?:\/\/|www\.)[^\s)]*\)?/gi, '')
+  .replace(/[|`*_~<>[\]#\\]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .slice(0, 80);
 
 export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilWeb> {
   const hasil: HasilWeb = new Map();
@@ -66,23 +72,23 @@ export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilW
   const cari = request.webPrice;
   let cache = caches.get(request);
   if (!cache) { cache = new Map(); caches.set(request, cache); }
-  const daftar = [...new Set(pns.map(p => p.toUpperCase().trim()).filter(p => p.length >= 4))].slice(0, maks);
+  const daftar = [...new Set(pns.map(p => p.toUpperCase().trim()).filter(p => p.length >= 4 && !isPartBulletin(p)))].slice(0, maks);
   if (!cari || !daftar.length) return hasil;
   const t0 = Date.now();
   let gagal = 0;
   const satu = async (pn: string): Promise<void> => {
     const c = cache.get(pn);
-    if (c && Date.now() - c.t < (c.v.length ? CACHE_MS : CACHE_KOSONG_MS)) { hasil.set(pn, c.v); return; }
+    if (c) { hasil.set(pn, c); return; }
     for (let coba = 1; coba <= 2; coba++) {
+      if (request.aborted?.()) { hasil.set(pn, null); return; }
       try {
         const v = await cari(pn);
-        if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
-        cache.set(pn, { t: Date.now(), v });
+        cache.set(pn, v);
         hasil.set(pn, v);
         return;
       } catch (err) {
         console.warn('[hexparts] %s gagal (coba %d): %s', pn, coba, (err as Error)?.message);
-        if (coba === 1) await new Promise(r => setTimeout(r, JEDA_ULANG_MS));
+        if (coba === 1 && !request.aborted?.()) await new Promise(r => setTimeout(r, JEDA_ULANG_MS));
       }
     }
     gagal++;
@@ -122,12 +128,12 @@ export const MINTA_HARGA_RE = /\b(?:harga\w*|harg\w*|hrga\w*|hrg\w*|hraga\w*|pri
 const OH_BARIS_RE = /^\s*(\d{1,3})\s{2,}([A-Z0-9][A-Z0-9-]{4,21})\s{2,}(\S.*?)\s{2,}(?:\d+|-)(?:\s{2,}\S.*)?\s*$/;
 const KCM_BARIS_RE = /^\s*(\d{1,3}[A-Z]?)\s+(\d{5}-\d{5}(?:-\d+)?)\s{2,}(\S.*?)\s{2,}\d/;
 const KCM_JUDUL_RE = /^\s{6,}([A-Z][A-Z ,&/.()-]{3,40}?)\s*$/;
-export function judulKcm(line: string): string | null {
+function judulKcm(line: string): string | null {
   const m = line.match(KCM_JUDUL_RE);
   return m && !/\d/.test(m[1]) && !/^(?:PART|SYM|BOL|REMARKS|UNIT|SERIAL)/.test(m[1].trim()) ? m[1].trim() : null;
 }
 
-export function selBaris(line: string): string[] {
+function selBaris(line: string): string[] {
   if (line.includes('|')) return line.split('|').map(x => x.trim());
   const m = line.match(KCM_BARIS_RE);
   return m ? [m[1], m[2], m[3].trim()] : [];
@@ -156,7 +162,7 @@ const kataCocok = (k: string, w: string): boolean =>
 const kataDari = (t: string): string[] => t.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const KOMPONEN_UTAMA_RE = /\b(?:KIT|ASSY|ASM|ASS'Y)\b/i;
 
-export function komponenBaris(line: string): string | null {
+function komponenBaris(line: string): string | null {
   return line.match(/\[([A-Za-z][A-Za-z0-9 ;&/.-]{2,40})\]\s*$/)?.[1].trim() ?? null;
 }
 
@@ -282,6 +288,7 @@ function pilihPnHargaSatu(content: string, teks: string[], jawabanSebelumnya = '
 
 const KETIK_RE = /Ketik PN untuk cek|(?:type|enter|send) (?:the )?(?:PN|part number) to check/i;
 const RP_RE = /\b(?:Rp|IDR)\.?\s*\d[\d.,]*/i;
+const RP_GLOBAL_RE = /\b(?:Rp|IDR)\.?\s*\d[\d.,]*/gi;
 const BELUM_RE = /\|\s*(?:Belum tersedia|Tidak tersedia|Not (?:yet )?available)\s*\|/i;
 const TAWAR_CEK_RE = /^\s*(?:\*|_)?(?:ketik|kirim|sebut)\b[^\n]*\b(?:pn|part\s*number|nomor\s*part|partnumber)\b[^\n]*\b(?:cek|harga)\w*[^\n]*$/i;
 const PRICE_HEADER_RE = /^(?:harga|price|unit price|cost|amount|total)(?:\s|$)/i;
@@ -290,24 +297,30 @@ const KLAIM_LAIN_RE = new RegExp([
   String.raw`\b(?:tidak|belum)\s+(?:terdaftar|tercantum|tercatat|terdata)\b[^.?!\n]*\b(?:harga|promo|price)|\b(?:harga|promo)\w*[^.?!\n]*\b(?:tidak|belum)\s+(?:terdaftar|tercantum|tercatat|terdata)\b`,
   String.raw`\bparts?\s*counter\b`,
   String.raw`\bprices?\b[^.?!\n]*\b(?:not\s+(?:registered|listed|found|included|in\s+(?:the|our)\s+(?:price\s*list|promo|data)))|\bnot\s+(?:registered|listed|found)\b[^.?!\n]*\b(?:price|promo)`,
-  String.raw`(?:価格|値段|プロモ)[^。！？\n]*(?:登録されていません|掲載されていません|見つかりません|ありません)|パーツカウンター`,
 ].join('|'), 'i');
 const klaim = (k: string) => KLAIM_TANPA_HARGA_RE.test(k) || KLAIM_LAIN_RE.test(k) || /\bprice\b[^.?!]*\b(?:not (?:yet )?available|unavailable|not (?:checked|retrieved))\b/i.test(k);
-const KALIMAT_RE = /.+?(?:[.?!]+(?=\s|$)\s*|[。！？]+\s*|$)/g;
+const KALIMAT_RE = /.+?(?:[.?!]+(?=\s|$)\s*|$)/g;
+const SAMBUNG_AWAL_RE = /^(\s*)(?:namun|tapi|tetapi|akan tetapi|however|but)\s*,?\s*(\S)/i;
 function buangKlaimTanpaHarga(text: string): string {
+  let lepas = false;
   return text.split('\n').map(l => {
-    if (l.trim().startsWith('|')) return l;
+    if (l.trim().startsWith('|')) { lepas = false; return l; }
     const kal = l.match(KALIMAT_RE)?.filter(Boolean) ?? [l];
     const sisa = kal.map(k => {
       if (!klaim(k) || /Belum tersedia\b/.test(k) && /\|/.test(k)) return k;
-      const potong = k.replace(/,\s*(?:dan|tapi|namun|but|and)\b.*?[.?!]*(\s*)$/i, '.$1').replace(/ですが、[^。]*。?(\s*)$/, 'です。$1');
+      const potong = k.replace(/,\s*(?:dan|tapi|namun|but|and)\b.*?[.?!]*(\s*)$/i, '.$1');
       return potong !== k && !klaim(potong) ? potong : '';
     }).filter(Boolean);
-    return sisa.join('') === kal.join('') ? l : sisa.join('').trim();
+    const berubah = sisa.join('') !== kal.join('');
+    const baris = berubah ? sisa.join('').trim() : l;
+    const awalKalimat = berubah || (lepas && baris.trim() !== '');
+    if (baris.trim()) lepas = berubah && !sisa.length;
+    else if (berubah) lepas = true;
+    return awalKalimat ? baris.replace(SAMBUNG_AWAL_RE, (_, s: string, c: string) => s + c.toUpperCase()) : baris;
   }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 function buangHargaProsaTakSah(line: string, sah: (d: string) => boolean): string {
-  const nilai = (s: string) => [...s.matchAll(new RegExp(RP_RE.source, 'gi'))].map(m => sah(m[0].replace(/\D/g, '')));
+  const nilai = (s: string) => [...s.matchAll(RP_GLOBAL_RE)].map(m => sah(m[0].replace(/\D/g, '')));
   const kal = line.match(KALIMAT_RE)?.filter(Boolean) ?? [line];
   return kal.map(k => {
     const v = nilai(k);
@@ -339,14 +352,14 @@ function barisSebelumnya(text: string): Array<{ pn: string; qty: number; shown: 
   return out;
 }
 
-export async function lengkapiHarga(text: string, promo: Map<string, Set<string>> = new Map(), sebelumnya = ''): Promise<string> {
-  const failed = 'Gagal dicek, kirim ulang';
+export async function lengkapiHarga(text: string, promo: Map<string, Set<string>> = new Map(), sebelumnya = '', lang: 'id' | 'en' = 'id'): Promise<string> {
+  const failed = lang === 'en' ? 'Check failed, please resend' : 'Gagal dicek, kirim ulang';
+  const kosong = lang === 'en' ? 'Not available' : 'Belum tersedia';
   const baris = text.split('\n');
   const angka = (s: string) => s.replace(/\D/g, '');
   const rupiah = (d: string) => `Rp ${Number(d).toLocaleString('id-ID')}`;
   const semuaPromo = new Set([...promo.values()].flatMap(s => [...s]));
-  const rpGlobal = new RegExp(RP_RE.source, 'gi');
-  const rpDi = (c: string) => [...c.matchAll(rpGlobal)].map(m => angka(m[0]));
+  const rpDi = (c: string) => [...c.matchAll(RP_GLOBAL_RE)].map(m => angka(m[0]));
   type Row = { i: number; pn?: string; cells: string[]; prices: number[]; table: number };
   const rows: Row[] = [];
   const prosa: number[] = [];
@@ -411,7 +424,7 @@ export async function lengkapiHarga(text: string, promo: Map<string, Set<string>
         if (p && hp.size > 1) { r.cells[n] = ` ${rupiah(p)} `; akhir = p; } else r.cells[n] = ' - ';
       } else if (!cell.trim() && normalDiisi) continue;
       else {
-        r.cells[n] = ` ${v == null ? failed : pas ? pas.harga : 'Belum tersedia'} `;
+        r.cells[n] = ` ${v == null ? failed : pas ? pas.harga : kosong} `;
         akhir = webD || null;
       }
       if (!isPromoCol) normalDiisi = true;
@@ -444,7 +457,8 @@ export async function lengkapiHarga(text: string, promo: Map<string, Set<string>
   }
   for (const r of rows.filter(r => !r.pn)) {
     const label = r.cells.filter((_, n) => !r.prices.includes(n)).join(' ').toLowerCase();
-    const hitung = /promo|diskon|disc|hemat/.test(label) ? totalLalu.promo : /normal|hexindoparts/.test(label) ? totalLalu.normal : totalLalu.shown;
+    const barisTotal = /total|jumlah|grand|hemat/.test(label);
+    const hitung = !barisTotal ? 0n : /promo|diskon|disc|hemat/.test(label) ? totalLalu.promo : /normal|hexindoparts/.test(label) ? totalLalu.normal : totalLalu.shown;
     for (const n of r.prices) {
       const cell = r.cells[n] ?? '';
       const kunci = `${r.table}:${n}`;

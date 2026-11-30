@@ -1,6 +1,6 @@
-import { UnitModel, Message, AgentEvent, AnswerPresentationV1 } from '../types';
+import { UnitModel, Message, AgentEvent, ManualFigureRef } from '../types';
+import { sanitizeFigures } from '../lib/figures';
 import { getAuthToken } from './supabase';
-import { validateAnswerPresentation } from '../lib/presentation';
 
 const ASK_IDLE_TIMEOUT_MS = 130_000;
 const RETRY_DELAY_MS = 700;
@@ -13,6 +13,10 @@ const THINK_OVERRIDE: ThinkLevel | null = (() => {
     const v = new URLSearchParams(window.location.search).get('think')?.toLowerCase();
     return v === 'low' || v === 'medium' || v === 'high' ? v : null;
   } catch { return null; }
+})();
+
+const UJI_MODEL: boolean = (() => {
+  try { return new URLSearchParams(window.location.search).get('uji') === '1'; } catch { return false; }
 })();
 
 export async function authHeaders(): Promise<Record<string, string>> {
@@ -32,6 +36,7 @@ interface AskBody {
   history: Message[];
   userInput: string;
   think?: ThinkLevel;
+  uji?: boolean;
   attachments?: Array<{ mimeType: string; data: string }>;
   sessionId?: string;
 }
@@ -44,7 +49,8 @@ interface AskOptions {
 
 interface AIResponse {
   text: string;
-  presentation?: AnswerPresentationV1;
+  figures?: ManualFigureRef[];
+  figureSuggestions?: ManualFigureRef[];
 }
 
 async function ask(
@@ -62,9 +68,10 @@ async function ask(
   const abortReason = () => (cancel?.aborted ? new DOMException('Dibatalkan', 'AbortError') : new Error('SERVER_DIAM'));
 
   let text = '';
+  let figures: ManualFigureRef[] = [];
+  let figureSuggestions: ManualFigureRef[] = [];
   let completed = false;
   let receivedFinal = false;
-  let rawPresentation: unknown;
   let serverError: string | null = null;
   try {
     const send = async () => fetch(`${PROXY_URL}/v1/ask`, {
@@ -119,14 +126,15 @@ async function ask(
           case 'agent_event':
             if (frame.event && onAgentEvent) onAgentEvent(frame.event as AgentEvent);
             break;
+          case 'figures':
+            figures = sanitizeFigures(frame.figures);
+            figureSuggestions = sanitizeFigures(frame.suggestions);
+            break;
           case 'meta':
             if (typeof frame.full === 'string' && frame.full.trim()) {
               text = frame.full;
               receivedFinal = true;
             }
-            break;
-          case 'presentation':
-            rawPresentation = frame.presentation;
             break;
           case 'done':
             completed = true;
@@ -145,8 +153,7 @@ async function ask(
   if (serverError) throw new Error(serverError);
   if (ctrl.signal.aborted) throw abortReason();
   if (!completed || !receivedFinal || !text.trim()) throw new Error('Stream terputus sebelum jawaban selesai.');
-  const presentation = validateAnswerPresentation(rawPresentation, text);
-  return { text, ...(presentation ? { presentation } : {}) };
+  return { text, ...(figures.length ? { figures } : {}), ...(figureSuggestions.length ? { figureSuggestions } : {}) };
 }
 
 export async function generateResponseStream(
@@ -159,7 +166,7 @@ export async function generateResponseStream(
   { sessionId, signal }: AskOptions = {},
 ): Promise<AIResponse> {
   return ask(
-    { model, userName, history, userInput, think: THINK_OVERRIDE ?? undefined, sessionId },
+    { model, userName, history, userInput, think: THINK_OVERRIDE ?? undefined, uji: UJI_MODEL || undefined, sessionId },
     onChunk, onAgentEvent, signal,
   );
 }
@@ -196,7 +203,7 @@ export async function generateResponse(
   if (images.length === 0) return { text: 'Maaf, gagal membaca file gambar.' };
 
   return ask(
-    { model, userName, history, userInput, attachments: images, think: THINK_OVERRIDE ?? undefined, sessionId },
+    { model, userName, history, userInput, attachments: images, think: THINK_OVERRIDE ?? undefined, uji: UJI_MODEL || undefined, sessionId },
     onChunk, onAgentEvent, signal,
   );
 }

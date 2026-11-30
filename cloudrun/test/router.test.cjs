@@ -1,4 +1,4 @@
-const { detectFaultCodeInQuery, extractPartNumber, extractSearchTerms, isPartsQuery, suite } = require('./helpers.cjs');
+const { detectFaultCodeInQuery, extractPartNumber, extractSearchTerms, isPartsQuery, detectForeignModel, resolveFaultCodes, analyzeIntent, docKategoriFor, namedManualCategory, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
 
 module.exports = async function () {
   const { t, done } = suite('router: fault-code detection & part-number extraction');
@@ -51,5 +51,22 @@ module.exports = async function () {
   { const terms = extractSearchTerms('ENG:0001D-02');
     t(terms.includes('0001D-2') && terms.includes('ENG: 0001D-02'), `hex Yanmar code gets search variants (${terms.join(' | ')})`); }
 
+  t(['Part number filter udara Zaxis 200', 'part number filter udara zaxis 200 strip 5g', 'harga filter zx 200', 'cek ZX200'].every(q => detectForeignModel(q, 'ZX200-5G') === null), 'ucapan "Zaxis 200" (dikte suara, 9 Nov) = unit aktif, bukan unit asing');
+  t(detectForeignModel('Filter hidrolik suction Zaxis 48 U', 'ZX200-5G') !== null && detectForeignModel('Berapa harga unit ZX210F-5G', 'ZX200-5G') !== null, 'unit lain tetap ditolak');
+  t(detectForeignModel('ZX200 dan filter olinya', 'ZX200-5G') === null && detectForeignModel('KCM 60ZV transmission', 'ZW140') === 'KCM 60ZV', 'model aktif diikuti kata biasa dan wheel loader asing dipisahkan');
+  const many = detectFaultCodeInQuery('S/N 123456, W:1208 dan 13006-02, W1208');
+  t(many.codes.join() === 'W:1208,13006-02', 'kode nyata tetap dicari bersama serial number dan kode berulang hanya sekali');
+  t(detectFaultCodeInQuery('W:1208\nLanjutan teknisi: sekarang CA2769').codes.join() === 'CA2769', 'kode baru menggantikan kode giliran lama');
+  t(!detectFaultCodeInQuery('serial number 123456 dan 2000 jam').isFaultCode, 'serial dan jam operasi tidak jadi kode');
+  const { d } = mockDeps([[]]);
+  const absent = await runWithDeps(d, () => resolveFaultCodes(many.codes, 'ZW140', () => {}, 'en'));
+  t(absent.type === 'rag_canned' && many.codes.every(code => absent.text.includes(code)), 'dua kode tanpa bukti masing-masing dilaporkan');
+  const op = 'cek operational principle\nLanjutan teknisi: lihat troubleshooting manual';
+  t(namedManualCategory(op) === 'TROUBLESHOOTING' && docKategoriFor(op, 'ZX48U-5A').kategori === 'TECHNICAL MANUAL' && docKategoriFor(op, 'ZW140').kategori === 'TROUBLESHOOTING', 'nama sumber gambar dan kategori teks mengikuti permintaan terakhir dan indeks model');
+  for (const [type, inputFlag, search] of [['technical', false, true], ['parts', false, true], ['general', true, false], ['off_topic', true, false]]) {
+    const { d } = mockDeps([[]], { generate: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ searchType: type, shouldSearch: inputFlag, optimizedQuery: 'pump 2 port B pressure' }) }] } }] }) });
+    const intent = await runWithDeps(d, () => analyzeIntent('what is the pressure on pump 2 at port B?', []));
+    t(intent.shouldSearch === search && intent.optimizedQuery.includes('2 port B'), `classifier konsekuen untuk ${type}, nomor pompa dan port tetap utuh`);
+  }
   return done();
 };

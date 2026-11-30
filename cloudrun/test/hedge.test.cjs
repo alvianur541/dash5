@@ -10,7 +10,10 @@ module.exports = async () => {
     supabase: null, embed: async () => [], rerank: async () => ({ results: [] }), generate: async () => ({}),
     stream: (_b, model, onChunk, { signal }) => {
       models.push(model);
-      if (model === UTAMA) return new Promise(res => signal.addEventListener('abort', () => { utamaDibatalkan = true; res(); }));
+      if (model === UTAMA) {
+        onChunk({ live: true, text: '', sources: [{ title: 'Sumber utama' }] });
+        return new Promise(res => signal.addEventListener('abort', () => { utamaDibatalkan = true; res(); }));
+      }
       onChunk({ text: 'Jawaban cadangan.', usageMetadata: USAGE, live: true, finishReason: 'STOP' });
       return Promise.resolve();
     },
@@ -20,6 +23,7 @@ module.exports = async () => {
   const r = await runWithDeps(d, () => callProxyStream(BODY, () => {}));
   const ms = Date.now() - t0;
   t(r === 'Jawaban cadangan.' && models.join() === `${UTAMA},${CADANGAN}`, `cadangan dikirim paralel dan dipakai (${models.join(' → ')})`);
+  t(!d.meta.webSources, 'sumber dari heartbeat model yang kalah tidak masuk jawaban');
   t(utamaDibatalkan, 'koneksi model utama dibatalkan setelah cadangan menjawab');
   t(ms < 2000, `tidak menunggu batas 45 dtk (${ms} ms)`);
   t(d.meta.fallbackTo === CADANGAN && d.meta.fallbackSebab === 'hedge', 'tercatat fallback sebab "hedge"');

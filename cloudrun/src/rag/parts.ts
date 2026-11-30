@@ -2,14 +2,12 @@ import { getEmbedding } from './embed';
 import { evidenceDocument, registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, mmrSelect, rerankDocs } from './rerank';
 import { HybridResult, RAGResult, SearchResult, hybrid, sb } from './retrieve';
-import { escapeLike, expandQuery, extractPartNumber, stripModelFromQuery } from './terms';
+import { escapeLike, expandQuery, extractPartNumber, isPartBulletin, stripModelFromQuery } from './terms';
 import type { UnitModel } from '../types';
-import { PROMO_KATEGORI, PROMO_KATEGORI_LAMA, bersihkanPromoLama } from '../promo';
+import { PROMO_KATEGORI } from '../promo';
 import type { RerankSource } from '../deps';
 import { stage } from '../telemetry';
 
-
-const ENGINE_PN_RE = /^(?:\d{10}|[A-Z]{2,3}\d{5,8}-\d{4,6}|[A-Z]{2,3}\d{10,12})$/i;
 
 const ENGINE_CATALOG_MODELS: ReadonlySet<string> = new Set<UnitModel>(['ZX200-5G', 'ZX48U-5A', 'ZX138MF-5G', 'KCM 60ZV']);
 
@@ -45,23 +43,55 @@ export async function searchServiceIntervalParts(
   };
 }
 
+const SUMBER_PN = ['PARTS CATALOG', PROMO_KATEGORI, 'OH PACKAGE', 'CPM', 'ENGINE PARTS CATALOG'];
+
 export async function exactPartRows(pn: string, model: string): Promise<HybridResult[]> {
   if (!sb()) return [];
-  const kategori = new Set<string>(['PARTS CATALOG', 'ENGINE PARTS CATALOG', PROMO_KATEGORI, ...PROMO_KATEGORI_LAMA]);
-  const cell = new RegExp(`(?:^|\\|)\\s*${pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\|`, 'im');
+  const bulletin = isPartBulletin(pn);
+  const suffix = bulletin ? '' : '(?:-?[A-Z]{1,4})?';
+  const yanmar = /^(YNM\d{6})-?(\d{5})$/i.exec(pn);
+  const fiveFive = !yanmar ? /^(\d[0-9A-Z]{4})-?(\d{5})$/i.exec(pn) : null;
+  const kcmEngine = !yanmar ? /^(?:YZ)?(\d{10})$/i.exec(pn) : null;
+  const literal = yanmar
+    ? `${yanmar[1]}-?${yanmar[2]}`
+    : fiveFive && kcmEngine
+      ? `(?:YZ)?${fiveFive[1]}-?${fiveFive[2]}`
+      : fiveFive
+        ? `${fiveFive[1]}-?${fiveFive[2]}`
+        : kcmEngine
+          ? `(?:YZ)?${kcmEngine[1]}`
+          : pn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const variants = yanmar
+    ? [`${yanmar[1]}-${yanmar[2]}`, `${yanmar[1]}${yanmar[2]}`]
+    : fiveFive && kcmEngine
+      ? [`${fiveFive[1]}-${fiveFive[2]}`, `${fiveFive[1]}${fiveFive[2]}`, `YZ${kcmEngine[1]}`]
+      : fiveFive
+        ? [`${fiveFive[1]}-${fiveFive[2]}`, `${fiveFive[1]}${fiveFive[2]}`]
+        : kcmEngine
+          ? [`YZ${kcmEngine[1]}`, kcmEngine[1]]
+          : [pn];
+  const pas = new RegExp(`(?:^|[^0-9A-Z])#?${literal}${suffix}(?![0-9A-Z])`, 'i');
+  const sumber = bulletin ? ['TECHNICAL NEWS'] : SUMBER_PN;
+  const urutan = (d: { metadata?: any }) => sumber.indexOf(d.metadata?.Kategori);
   try {
-    const { data } = await sb().from('documents').select('id, content, metadata')
-      .contains('metadata', { Model: model })
-      .ilike('content', `%${escapeLike(pn)}%`)
-      .limit(12);
-    registerEvidence(data ?? []);
-    const urut = (d: { metadata?: any }) => PROMO_KATEGORI_LAMA.includes(d.metadata?.Kategori) ? 1 : 0;
-    return bersihkanPromoLama((data ?? [])
-      .filter((d: { content?: string; metadata?: any }) => d?.content && d.metadata?.Model === model
-        && kategori.has(d.metadata?.Kategori) && cell.test(d.content))
-      .sort((a: any, b: any) => urut(a) - urut(b))
-      .slice(0, 4)
-      .map((d: { content: string; metadata?: any }) => ({ ...d, similarity: 1, match_type: 'exact_part_no' })));
+    const query = sb().from('documents').select('id, content, metadata')
+      .contains('metadata', bulletin ? { Model: model, Kategori: 'TECHNICAL NEWS' } : { Model: model });
+    const { data } = await (variants.length > 1 && typeof query.or === 'function'
+      ? query.or(variants.map(v => `content.ilike.%${escapeLike(v)}%`).join(','))
+      : query.ilike('content', `%${escapeLike(pn)}%`)).limit(40);
+    const cocok = ((data ?? []) as Array<{ content: string; metadata?: any }>)
+      .filter(d => d?.content && d.metadata?.Model === model && urutan(d) >= 0 && pas.test(d.content))
+      .sort((a, b) => urutan(a) - urutan(b));
+    const perSumber = new Map<string, number>();
+    const pilih = cocok.filter(d => {
+      const k = d.metadata?.Kategori as string;
+      const n = perSumber.get(k) ?? 0;
+      perSumber.set(k, n + 1);
+      return n < (bulletin ? 6 : 2);
+    }).slice(0, 6);
+    registerEvidence(pilih);
+    if (pilih.length) console.info('[parts] PN %s ditemukan di: %s', pn, [...new Set(pilih.map(d => d.metadata?.Kategori))].join(', '));
+    return pilih.map(d => ({ ...d, similarity: 1, match_type: 'exact_part_no' })) as HybridResult[];
   } catch {
     return [];
   }
@@ -115,7 +145,7 @@ export async function engineSectionRows(text: string, model: string): Promise<Hy
   return out;
 }
 
-export const OH_RE = /\b(?:overhaul\w*|over\s*haul|o\/h|oh|reseal\w*|re-?seal|turun\s*mesin|rekondisi|bom)\b|\bpaket\s+(?:oh|overhaul|reseal|perbaikan|repair)\b/i;
+const OH_RE = /\b(?:overhaul\w*|over\s*haul|o\/h|oh|reseal\w*|re-?seal|turun\s*mesin|rekondisi|bom)\b|\bpaket\s+(?:oh|overhaul|reseal|perbaikan|repair)\b|\b(?:kit\s*seal|seal\s*kit)\b(?=.*\b(?:boom|arm|bucket|cyl\w*|pump|pompa|motor|swing|travel|control\s*valve|center\s*joint|adjuster)\b)|\b(?:boom|arm|bucket|cyl\w*|pump|pompa|motor|swing|travel|control\s*valve|center\s*joint|adjuster)\b(?=.*\b(?:kit\s*seal|seal\s*kit)\b)/i;
 
 async function ohIndeks(model: string): Promise<HybridResult[]> {
   const { data } = await sb().from('documents').select('id, content, metadata')
@@ -135,12 +165,23 @@ export async function searchPartsCatalog(
   if (!sb()) return { content: '', hasResults: false };
 
   const partNum = extractPartNumber(query);
-  const isEnginePN = !!partNum && ENGINE_PN_RE.test(partNum);
+  if (partNum) {
+    const exact = await exactPartRows(partNum.toUpperCase(), model);
+    if (!exact.length) {
+      console.warn('[parts] PN %s tidak ada di katalog/promo/OH/CPM — menolak menyodorkan part mirip', partNum);
+      return { content: '', hasResults: false };
+    }
+    console.info('[parts] PN %s literal: %d chunk — tanpa pencarian semantik', partNum, exact.length);
+    return {
+      content: exact.map(d => d.content).join('\n\n---\n\n'),
+      hasResults: true,
+      confidence: 'high',
+      evidence: exact.map(d => evidenceDocument(d, isPartBulletin(partNum) ? 'serial_bulletin' : d.metadata?.Kategori === 'OH PACKAGE' ? 'oh_package' : 'literal_pn')),
+    };
+  }
 
   const stripped = stripModelFromQuery(query.trim());
-  const embedQuery = partNum
-    ? stripped
-    : (skipExpand ? stripped : expandQuery(stripped));
+  const embedQuery = skipExpand ? stripped : expandQuery(stripped);
   let embedding: number[];
   try {
     embedding = await getEmbedding(embedQuery);
@@ -151,8 +192,8 @@ export async function searchPartsCatalog(
 
   const hasEngineCatalog = ENGINE_CATALOG_MODELS.has(model);
 
-  const bodyCount = (isEnginePN && hasEngineCatalog) ? 3 : 7;
-  const engineCount = isEnginePN ? 5 : 3;
+  const bodyCount = 7;
+  const engineCount = 3;
   const promoCount = 5;
   const cpmCount = 1;
 
@@ -162,25 +203,22 @@ export async function searchPartsCatalog(
   const PARTS_IDX = 0;
   const CPM_IDX   = 1;
   const PROMO_IDX = 2;
-  const ENGINE_IDX = hasEngineCatalog ? 3 + PROMO_KATEGORI_LAMA.length : -1;
+  const OH_IDX    = 3;
+  const NEWS_IDX  = 4;
+  const ENGINE_IDX = hasEngineCatalog ? 5 : -1;
 
   const queries = [
     hybrid(queryText, embedding, bodyCount, { Model: model, Kategori: 'PARTS CATALOG' }, 0.28),
     hybrid(queryText, embedding, cpmCount, { Model: model, Kategori: 'CPM' }, 0.30),
     hybrid(queryText, embedding, promoCount, { Model: model, Kategori: PROMO_KATEGORI }, 0.25),
-    ...PROMO_KATEGORI_LAMA.map(k => hybrid(queryText, embedding, 3, { Model: model, Kategori: k }, 0.25)),
-    ...(hasEngineCatalog ? [hybrid(queryText, embedding, engineCount, { Model: model, Kategori: 'ENGINE PARTS CATALOG' }, 0.28)] : []),
-    hybrid(queryText, embedding, 2, { Model: model, Kategori: 'TECHNICAL NEWS' }, 0.35),
     hybrid(queryText, embedding, mintaOh ? 2 : 1, { Model: model, Kategori: 'OH PACKAGE' }, mintaOh ? 0.2 : 0.4),
+    hybrid(queryText, embedding, 2, { Model: model, Kategori: 'TECHNICAL NEWS' }, 0.35),
+    ...(hasEngineCatalog ? [hybrid(queryText, embedding, engineCount, { Model: model, Kategori: 'ENGINE PARTS CATALOG' }, 0.28)] : []),
   ];
-  const NEWS_IDX = queries.length - 2;
-  const OH_IDX = queries.length - 1;
 
-  const exactPromise = partNum ? exactPartRows(partNum.toUpperCase(), model) : Promise.resolve([] as HybridResult[]);
-  const sectionPromise = partNum ? Promise.resolve([] as HybridResult[]) : engineSectionRows(`${query}\n${sectionHint}`, model);
+  const sectionPromise = engineSectionRows(`${query}\n${sectionHint}`, model);
   const settled = await Promise.allSettled(queries);
   const sectionRows = await sectionPromise;
-  const exact = await exactPromise;
   const getData = (idx: number): HybridResult[] =>
     idx >= 0 && settled[idx]?.status === 'fulfilled' && Array.isArray(settled[idx].value.data)
       ? settled[idx].value.data
@@ -188,21 +226,16 @@ export async function searchPartsCatalog(
 
   const bodyData: HybridResult[]   = getData(PARTS_IDX);
   const cpmData: HybridResult[]    = getData(CPM_IDX);
-  const promoData: HybridResult[]  = [
-    ...getData(PROMO_IDX),
-    ...bersihkanPromoLama(PROMO_KATEGORI_LAMA.flatMap((k, i) =>
-      getData(PROMO_IDX + 1 + i).map(d => ({ ...d, metadata: { ...d.metadata, Kategori: k } })))),
-  ];
+  const promoData: HybridResult[]  = getData(PROMO_IDX);
   const engineData: HybridResult[] = ENGINE_IDX >= 0 ? getData(ENGINE_IDX) : [];
   const newsData: HybridResult[]   = getData(NEWS_IDX);
-  if (newsData.length) console.info('[parts] technical news: %d chunk ikut', newsData.length);
   const isOh = (d: HybridResult) => /^Section: OH PACKAGE/m.test(d.content);
   let ohData: HybridResult[] = getData(OH_IDX).filter(isOh);
   if (mintaOh && !ohData.length) ohData = (await ohIndeks(model).catch(() => [])).filter(isOh);
   if (ohData.length) console.info('[parts] OH package: %d chunk ikut', ohData.length);
 
   if (bodyData.length === 0 && engineData.length === 0 && promoData.length === 0 && cpmData.length === 0 && newsData.length === 0 && ohData.length === 0
-      && sectionRows.length === 0 && exact.length === 0) {
+      && sectionRows.length === 0) {
     const fallbackQueries = [
       sb().rpc('match_documents', {
         query_embedding: embedding, match_count: 5,
@@ -234,84 +267,58 @@ export async function searchPartsCatalog(
   }
 
   const nonCpm = [...bodyData, ...engineData, ...promoData];
-  nonCpm.sort((a, b) => {
-    const aExact = a.match_type === 'exact_part_no' ? 1 : 0;
-    const bExact = b.match_type === 'exact_part_no' ? 1 : 0;
-    if (aExact !== bExact) return bExact - aExact;
-    return (b.similarity ?? 0) - (a.similarity ?? 0);
-  });
+  nonCpm.sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0));
 
   let orderedNonCpm = nonCpm;
   let rerankTopScore = 0;
   let rerankSource: RerankSource | undefined;
   let rerankDipakai  = false;
   let rerankError: string | undefined;
-  if (!partNum && nonCpm.length > 3) {
-    const exact = nonCpm.filter(d => d.match_type === 'exact_part_no');
-    const rest  = nonCpm.filter(d => d.match_type !== 'exact_part_no');
-    if (rest.length > 3) {
-      const rerankInput = capRerankPayload(rest.map(d => d.content));
-      const rerankRest = rest.slice(0, rerankInput.length);
-      const { docs: reranked, error, source } = await rerankDocs(
-        queryText,
-        rerankInput,
-        Math.min(rerankRest.length, 12),
-      );
-      rerankError = error;
-      if (!error && reranked.length > 0) {
-        rerankTopScore = reranked[0].score;
-        rerankSource = source;
-        rerankDipakai  = true;
-        const diverse = await stage('selection', async () => mmrSelect(reranked, Math.min(reranked.length, 10), 0.7), { document_count: reranked.length });
-        const byContent = new Map(rest.map(d => [d.content, d]));
-        orderedNonCpm = [
-          ...exact,
-          ...diverse
-            .map(r => byContent.get(r.content))
-            .filter((d): d is HybridResult => !!d),
-        ];
-        console.info('[parts] rerank+MMR aktif: %d kandidat → %d', rest.length, diverse.length);
-      }
+  if (nonCpm.length > 3) {
+    const rerankInput = capRerankPayload(nonCpm.map(d => d.content));
+    const { docs: reranked, error, source } = await rerankDocs(
+      queryText,
+      rerankInput,
+      Math.min(rerankInput.length, 12),
+    );
+    rerankError = error;
+    if (!error && reranked.length > 0) {
+      rerankTopScore = reranked[0].score;
+      rerankSource = source;
+      rerankDipakai  = true;
+      const minKeep = rerankTopScore >= 0.30 ? Math.min(0.05, rerankTopScore * 0.12) : 0;
+      const kept = minKeep > 0 ? reranked.filter((r, i) => i < 4 || r.score >= minKeep) : reranked;
+      const diverse = await stage('selection', async () => mmrSelect(kept, Math.min(kept.length, Math.min(maxTop, 8)), 0.7), { document_count: kept.length });
+      const byContent = new Map(nonCpm.map(d => [d.content, d]));
+      orderedNonCpm = diverse
+        .map(r => byContent.get(r.content))
+        .filter((d): d is HybridResult => !!d);
+      console.info('[parts] rerank+MMR aktif: %d kandidat → %d', nonCpm.length, diverse.length);
     }
   }
 
-  const pinned = mintaOh ? [...exact, ...ohData, ...newsData, ...sectionRows] : [...exact, ...newsData, ...sectionRows, ...ohData];
+  const pinned = mintaOh ? [...ohData, ...newsData, ...sectionRows] : [...newsData, ...sectionRows, ...ohData];
   const merged = [
     ...pinned,
     ...cpmData,
     ...orderedNonCpm.filter(d => !pinned.some(p => p.content === d.content)),
   ];
-  if (exact.length) console.info('[parts] PN %s: %d section literal ditambahkan', partNum, exact.length);
-
-  if (partNum) {
-    const pnUpper = partNum.toUpperCase();
-    const adaLiteral = merged.some(d =>
-      d.match_type === 'exact_part_no' || (d.content ?? '').toUpperCase().includes(pnUpper));
-    if (!adaLiteral) {
-      console.warn('[parts] PN %s TIDAK ada literal di %d kandidat — menolak menyodorkan part mirip',
-        partNum, merged.length);
-      return { content: '', hasResults: false };
-    }
-  }
-
   const top = merged.slice(0, maxTop);
   if (top.length === 0) return { content: '', hasResults: false };
 
-  const partsConfidence: 'high' | 'medium' | 'low' = partNum
-    ? 'high'
-    : rerankDipakai
+  const partsConfidence: 'high' | 'medium' | 'low' = rerankDipakai
       ? computeConfidence([{ content: '', score: rerankTopScore }], rerankSource).confidence
       : 'medium';
 
   console.info('[parts] cpm=%d body=%d engine=%d promo=%d → top=%d | tier=%s%s',
     cpmData.length, bodyData.length, engineData.length, promoData.length, top.length,
-    partsConfidence, partNum ? ' (PN literal terbukti)' : rerankDipakai ? '' : ' (tanpa rerank)');
+    partsConfidence, rerankDipakai ? '' : ' (tanpa rerank)');
 
   return {
     content: top.map(d => d.content).join('\n\n---\n\n'),
     hasResults: true,
     confidence: partsConfidence, rerankSource,
-    evidence: top.map(d => evidenceDocument(d, exact.some(e => e.content === d.content) ? 'literal_pn' : ohData.some(e => e.content === d.content) ? 'oh_package' : newsData.some(e => e.content === d.content) ? 'serial_bulletin' : 'retrieved')),
+    evidence: top.map(d => evidenceDocument(d, ohData.some(e => e.content === d.content) ? 'oh_package' : newsData.some(e => e.content === d.content) ? 'serial_bulletin' : 'retrieved')),
     ...(rerankError ? { ragError: rerankError } : {}),
     ...(rerankDipakai ? { topScore: rerankTopScore } : {}),
   };

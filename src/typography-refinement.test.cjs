@@ -7,27 +7,62 @@ const css = read('index.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].trim() === selector).map(m => m[2]).join(';');
 const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1].trim();
 
-test('conversation prose and user messages are 14px to sit level with the sidebar', () => {
-  for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
+test('conversation prose, user messages, tables, codes and sidebar share a uniform 14px scale', () => {
+  for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question', '.markdown-body table', '.markdown-body thead th', '.markdown-body code', '.markdown-body .md-val']) {
     assert.equal(property(selector, 'font-size'), '14px');
-    assert.equal(property(selector, 'line-height'), '1.65');
   }
+  assert.equal(property('.markdown-body', 'line-height'), '1.72');
+  assert.equal(property('.user-bubble', 'line-height'), '1.65');
+  assert.equal(property('.pocket-question', 'line-height'), '1.65');
   assert.doesNotMatch(css, /@media[^{}]*\{\s*\.markdown-body\s*\{/);
   assert.equal(property('body', 'font-size'), '14px');
 });
 
-test('AI answers read in a local serif; tables and source tags stay sans', () => {
-  assert.equal(property('.markdown-body', 'font-family'), 'var(--font-serif)');
-  assert.match(css, /font-family: 'Source Serif 4'[^}]*url\('\/fonts\/source-serif-4-v1\.woff2'\)/);
-  assert.ok(readFileSync(path.join(__dirname, '../public/fonts/source-serif-4-v1.woff2')).subarray(0, 4).equals(Buffer.from('wOF2')));
+test('AI answers share Plus Jakarta Sans with input while codes and numbers use self-hosted Geist Mono', () => {
+  assert.equal(property('.markdown-body', 'font-family'), 'var(--font-sans)');
   assert.equal(property('.markdown-body table', 'font-family'), 'var(--font-sans)');
+  assert.equal(property('.markdown-body .md-val', 'font-family'), 'var(--font-mono)');
+  assert.match(css, /font-family: 'Geist Mono'[^}]*url\('\/fonts\/geist-mono-v1\.woff2'\)/);
+  assert.ok(readFileSync(path.join(__dirname, '../public/fonts/geist-mono-v1.woff2')).subarray(0, 4).equals(Buffer.from('wOF2')));
+  assert.doesNotMatch(css, /Source Serif 4|--font-serif/);
+});
+
+test('source tag keeps its book icon glued to the first word when the line wraps', () => {
+  const chat = read('components/ChatWindow.tsx');
+  assert.match(chat, /<span className="md-cite-head"><BookOpen size=\{11\.5\}[^>]*\/>\{head\}<\/span>\{rest\}/);
+  assert.equal(property('.markdown-body .md-cite-head', 'white-space'), 'nowrap');
+});
+
+test('English price labels get the same table styling and image-footer notes as Indonesian ones', () => {
+  const chat = read('components/ChatWindow.tsx');
+  const status = new RegExp(chat.match(/const PRICE_STATUS_RE = \/(.+)\/i;/)[1], 'i');
+  for (const s of ['Belum tersedia', 'Gagal dicek, kirim ulang', 'Ketik PN untuk cek', 'Not available', 'Check failed, please resend', 'Type the PN to check']) assert.ok(status.test(s), s);
+  const src = new RegExp(chat.match(/const PRICE_SRC_RE = \/(.+)\/i;/)[1], 'i');
+  assert.ok(src.test('Price source: Hexindoparts.com') && src.test('Sumber harga: Hexindoparts.com'));
+  const note = new RegExp(chat.match(/const NOTE_RE = \/(.+)\/gim;/)[1], 'im');
+  for (const s of ['Prices exclude VAT.', 'Harga belum termasuk PPN.', 'Promo period: 5 November 2026 – 31 December 2026']) assert.ok(note.test(s), s);
 });
 
 test('heading size, weight and spacing establish a relative hierarchy', () => {
   const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
   assert.deepEqual(sizes, [17, 16, 15]);
   assert.ok(sizes.every(size => size > 14));
-  assert.match(css, /font-weight: 650;[\s\S]*margin-top: 1\.55em;\s*margin-bottom: 0\.4em/);
+  assert.match(css, /font-weight: 600;[\s\S]*margin-top: 1\.65em;\s*margin-bottom: 0\.55em/);
+});
+
+test('Gemini-inspired answer styling preserves source book highlight, clean mono numbers, flat table PNs, and icon-only table save', () => {
+  const chat = read('components/ChatWindow.tsx');
+  assert.equal(property('.markdown-body .md-val', 'background'), undefined);
+  assert.match(rule('.markdown-body .md-cite'), /background: color-mix\(in srgb, var\(--accent-main\) 9%, transparent\)/);
+  assert.match(chat, /<BookOpen\b/);
+  assert.doesNotMatch(chat, /Ketuk PN untuk salin|<span>Simpan gambar<\/span>/);
+  assert.equal(property('.code-copy', 'border-bottom'), undefined);
+  assert.equal(property('.markdown-body table code', 'background'), 'transparent');
+  assert.equal(property('.markdown-body table code', 'padding'), '0');
+  assert.match(rule('.table-wrap-outer'), /border-radius: 16px/);
+  assert.match(rule('.markdown-body blockquote'), /border-left: 2\.5px solid/);
+  assert.match(rule('.markdown-body tbody tr.md-row-total td'), /border-top: 1px solid var\(--border-strong\)/);
+  assert.notEqual(property('.markdown-body hr', 'display'), 'none');
 });
 
 test('composer is 15px on phones (zoom locked by maximum-scale=1), 14px on desktop, 24px leading', () => {
@@ -39,7 +74,8 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   const sidebar = read('components/Sidebar.tsx');
   assert.match(sidebar, /className="sb-unit truncate"/);
   assert.doesNotMatch(sidebar, /text-\[11\.5px\]|font-semibold uppercase tracking/);
-  assert.equal(property('.sb-unit', 'font-size'), '13.5px');
+  assert.match(sidebar, /className="sb-row unit-selector-trigger"/);
+  assert.equal(property('.sb-unit', 'font-size'), 'inherit');
   assert.equal(property('.sb-row', 'font-size'), '14px');
   assert.equal(property('.sb-head', 'font-size'), '14px');
   assert.doesNotMatch(css, /text-transform: uppercase; letter-spacing: 0.07em/);
@@ -54,11 +90,11 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
 });
 
 test('table rows remain dense, nowrap and deliberately horizontally scrollable', () => {
-  assert.equal(property('.markdown-body table', 'font-size'), '13px');
+  assert.equal(property('.markdown-body table', 'font-size'), '14px');
   assert.match(rule('.markdown-body table'), /width: max-content; min-width: 100%/);
   assert.equal(property('.markdown-table-wrap', 'overflow-x'), 'auto');
   assert.match(css, /\.markdown-body tbody td, \.markdown-body td\.md-text \{ white-space: nowrap; \}/);
-  assert.match(css, /\.markdown-body td\.md-long \{ white-space: normal; min-width: 16em; max-width: 22em; \}/);
+  assert.match(css, /\.markdown-body td\.md-long \{ white-space: normal; min-width: 15em; max-width: 20em; \}/);
   assert.equal(property('.markdown-body table code.code-copy', 'font-size'), '14px');
   assert.equal(property('.markdown-body code', 'font-family'), 'var(--font-mono)');
   assert.equal(property('.markdown-body code', 'font-size'), '14px');

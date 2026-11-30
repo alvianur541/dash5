@@ -2,6 +2,9 @@ import { InlineImage } from './types';
 import { deps } from './deps';
 
 export const MODEL        = process.env.VERTEX_MODEL || 'gemini-3.8-flash';
+export const namaModel = (id: string): string => /^gemini-[a-z0-9.-]+$/.test(id)
+  ? id.replace('flash-lite', 'flash_lite').split('-').map(k => k === 'flash_lite' ? 'Flash-Lite' : k.charAt(0).toUpperCase() + k.slice(1)).join(' ')
+  : id;
 export const INTENT_MODEL = process.env.INTENT_MODEL || 'gemini-3.5-flash-lite';
 export const FALLBACK_MODELS: readonly string[] = (process.env.FALLBACK_MODELS ?? 'gemini-3.7-flash')
   .split(',').map(s => s.trim()).filter(s => s && s !== MODEL);
@@ -20,6 +23,7 @@ export interface VRequest {
   generationConfig?: {
     maxOutputTokens?: number;
     temperature?: number;
+    responseMimeType?: string;
     thinkingConfig?: { thinkingLevel: ThinkingLevel };
   };
 }
@@ -28,7 +32,7 @@ export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 
 export const DIAGNOSIS_THINKING: ThinkingLevel = process.env.THINKING_DIAGNOSA === 'medium' ? 'medium' : 'low';
 
-const NO_MINIMAL_THINKING_RE = /^gemini-(?:3\.(?:[7-9]|\d{2,})|(?:[4-9]|\d{2,})\.\d+)-/i;
+const NO_MINIMAL_THINKING_RE = /^gemini-(?:3\.(?:[7-9]|\d{2,})|(?:[4-9]|\d{2,})(?:\.\d+)?)-/i;
 
 export function clampThinking(body: VRequest, model: string): VRequest {
   const asli = body.generationConfig?.thinkingConfig?.thinkingLevel;
@@ -63,7 +67,8 @@ export function resetUsage(): void {
   const u = deps().usage;
   u.input = 0; u.output = 0; u.calls = 0; u.thinking = 0; u.cached = 0;
 }
-export const HARGA_MODEL: Record<string, { in: number; out: number }> = {
+const HARGA_MODEL: Record<string, { in: number; out: number }> = {
+  'gemini-4-hydrogen': { in: 1.50, out: 7.50 },
   'gemini-3.8-flash': { in: 1.50, out: 7.50 },
   'gemini-3.7-flash': { in: 1.50, out: 7.50 },
   'gemini-3.6-flash': { in: 1.50, out: 7.50 },

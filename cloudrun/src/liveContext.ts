@@ -1,3 +1,16 @@
+import { manualTestPoints } from './rag/terms';
+
+const SENSOR_NAMES = [/\b(?:EC[ -]sensor|sensor EC|engine control sensor)\b/i, /\b(?:N[ -]sensor|sensor N|engine speed sensor)\b/i];
+
+export function liveLookupQuestion(spoken: string, proposed: string): string {
+  if (!spoken || spoken === proposed) return proposed;
+  if (SENSOR_NAMES.some(name => name.test(spoken) && !name.test(proposed))) return spoken;
+  const points = manualTestPoints(spoken);
+  if (!points.length) return proposed;
+  const proposedPoints = manualTestPoints(proposed);
+  return points.every(point => proposedPoints.includes(point)) ? proposed : spoken;
+}
+
 type LiveHistory = { role: 'user' | 'assistant'; content: string }[];
 
 export function boundLiveHistory(input: unknown): LiveHistory {
@@ -54,4 +67,15 @@ export function ringkasUntukSuara(text: string, max = 2400): string {
   }
   const missing = warnings.split('\n').filter(w => w && !head.includes(w)).join('\n');
   return [head, missing, tail].filter(Boolean).join('\n');
+}
+
+const REPORT_HEADING = /^(?:[-•]\s*)?(?:arti hasil|makna hasil|interpretasi hasil|penyebab (?:yang )?(?:gugur|menguat)|what (?:your |the |this )?results? means?|(?:measurement |test )?result interpretation)\b/i;
+const PROCEDURE_HEADING = /^(?:[-•]\s*)?(?:langkah (?:cek|pemeriksaan)|cara cek|inspection method|troubleshooting steps|inspection steps)\b|^(?:langkah|step)\s+\d+\b/i;
+const NUMBERED_ACTION = /^\d{1,2}[.)]\s+(?:cek|periksa|ukur|lepas(?:kan)?|pasang|pastikan|matikan|hidupkan|buka|tutup|catat|bersihkan|kencangkan|putar|check|inspect|measure|remove|install|disconnect|connect|turn|verify|record|tighten)\b/i;
+
+export function panduanSuara(text: string): string {
+  const lines = text.split(/\r?\n/).map(plain);
+  if (lines.some(line => REPORT_HEADING.test(line))) return '[PANDUAN SUARA] Ini tanggapan atas hasil cek teknisi: sampaikan dulu arti hasilnya (penyebab yang gugur atau menguat), lalu HANYA satu langkah berikutnya beserta cara cek dan nilai standarnya bila ada. Akhiri dengan meminta teknisi melaporkan hasil langkah itu.';
+  if (lines.some(line => PROCEDURE_HEADING.test(line) || NUMBERED_ACTION.test(line))) return '[PANDUAN SUARA] Ini prosedur bertahap: bacakan HANYA langkah pertama (persiapan keselamatan, titik cek, cara cek, nilai standar bila ada). Minta teknisi mengerjakannya dan melaporkan hasilnya; jangan bacakan langkah berikutnya sebelum hasil dilaporkan, kecuali teknisi minta semua langkah.';
+  return '';
 }

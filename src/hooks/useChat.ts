@@ -3,7 +3,7 @@ import { UnitModel, Message, SessionMeta, AgentEvent } from '../types';
 import { generateResponse, generateResponseStream, warmupProxy } from '../services/ai';
 import { saveOrUpdateChatSession, deleteChatSession, deleteAllChatSessions, fetchUserSessionList, fetchSessionData } from '../services/supabase';
 import {
-  loadSessionList, loadSessionData, saveSession, deleteSessionData, deleteAllSessionData, listKey,
+  loadSessionList, loadSessionData, saveSession, deleteSessionData, deleteAllSessionData, replaceSessionList,
   loadSessionTombstones, addSessionTombstones, pendingClearAt, setPendingClear, clearPendingClear,
 } from '../services/storage';
 import { onForeground } from '../lib/onForeground';
@@ -85,22 +85,33 @@ export function useChat(user: User, isOnline: boolean) {
     const gone = (s: SessionMeta) => !!tomb[s.id] || (!!clearAt && s.updatedAt <= clearAt);
     list.filter(s => tomb[s.id]).forEach(s => { deleteChatSession(s.id, uid); });
     const live = list.filter(s => !gone(s));
-    if (live.length) localStorage.setItem(listKey(uid), JSON.stringify(live));
-    else deleteAllSessionData(uid);
     const liveIds = new Set(live.map(s => s.id));
     const open = sessionIdRef.current;
-    if (open && !liveIds.has(open) && sessionListRef.current.some(s => s.id === open && s.updatedAt < startedAt)) {
-      deleteSessionData(uid, open);
-      startNewSession();
-      setError('Percakapan ini sudah dihapus di perangkat lain.');
-    }
+    const closeOpen = !!open && !liveIds.has(open) && sessionListRef.current.some(s => s.id === open && s.updatedAt < startedAt);
+    const fresh = sessionListRef.current.filter(s => s.updatedAt >= startedAt && !liveIds.has(s.id) && !tomb[s.id]);
     setSessionList(prev => [
       ...prev.filter(s => s.updatedAt >= startedAt && !liveIds.has(s.id) && !tomb[s.id]),
       ...live,
     ]);
+    if (closeOpen) {
+      startNewSession();
+      setError('Percakapan ini sudah dihapus di perangkat lain.');
+    }
+    try {
+      replaceSessionList(uid, live, [...fresh.map(s => s.id), ...(open && !closeOpen ? [open] : [])]);
+    } catch (err) {
+      console.warn('[riwayat] simpanan lokal gagal diperbarui:', err);
+    }
   }, [startNewSession]);
 
   const uid = user?.uid;
+  const lastSyncRef = useRef(0);
+  const refreshSessions = useCallback(() => {
+    if (!uid || Date.now() - lastSyncRef.current < 5_000) return;
+    lastSyncRef.current = Date.now();
+    void syncSessions(uid);
+  }, [uid, syncSessions]);
+
   useEffect(() => {
     startNewSession();
     if (!uid) { setSessionList([]); return; }
@@ -196,12 +207,13 @@ export function useChat(user: User, isOnline: boolean) {
     setAgentEvents([]);
 
     const userName = (user.displayName || 'Operator').split(' ')[0];
-    const rawTitle = content.trim() || (attachmentUrls.length > 0 ? '[Gambar]' : 'New chat');
+    const firstUserText = currentMessages.find(m => m.role === 'user' && m.content.trim())?.content.trim() || content.trim();
+    const rawTitle = firstUserText || (attachmentUrls.length > 0 ? '[Gambar]' : 'New chat');
     const sessionTitle = rawTitle.length > 60 ? rawTitle.slice(0, 57) + '...' : rawTitle;
 
-    const persist = (fullText: string, presentation?: Message['presentation']) => {
+    const persist = (fullText: string, figures?: Message['figures'], usul?: Message['figureSuggestions']) => {
       if (loadSessionTombstones(user.uid)[sessionId]) return;
-      const assistantMessage: Message = { id: assistantId, role: 'assistant', content: fullText, timestamp: assistantTs, ...(presentation ? { presentation } : {}) };
+      const assistantMessage: Message = { id: assistantId, role: 'assistant', content: fullText, timestamp: assistantTs, ...(figures?.length ? { figures } : {}), ...(usul?.length ? { figureSuggestions: usul } : {}) };
       const messagesForStorage = [...currentMessages, userMessage, assistantMessage];
       saveSession(user.uid, sessionId, selectedModel, messagesForStorage, rawTitle);
       const newMeta: SessionMeta = { id: sessionId, title: sessionTitle, model: selectedModel, updatedAt: Date.now() };
@@ -216,31 +228,41 @@ export function useChat(user: User, isOnline: boolean) {
     abortStreamRef.current = streamCtrl;
     const ownsSession = () => mountedRef.current && userIdRef.current === user.uid && sessionIdRef.current === sessionSnapshot;
     const stillActive = () => ownsSession() && !streamCtrl.signal.aborted;
-    const upsertAssistant = (text: string, presentation?: Message['presentation']) => setMessages(prev => {
+    const upsertAssistant = (text: string, figures?: Message['figures'], usul?: Message['figureSuggestions']) => setMessages(prev => {
+      const extra = { ...(figures?.length ? { figures } : {}), ...(usul?.length ? { figureSuggestions: usul } : {}) };
       const exists = prev.some(m => m.id === assistantId);
-      if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: text, timestamp: assistantTs, ...(presentation ? { presentation } : {}) }];
-      return prev.map(m => m.id === assistantId ? { ...m, content: text, ...(presentation ? { presentation } : {}) } : m);
+      if (!exists) return [...prev, { id: assistantId, role: 'assistant', content: text, timestamp: assistantTs, ...extra }];
+      return prev.map(m => m.id === assistantId ? { ...m, content: text, ...extra } : m);
     });
-    const pacer = createPacer(upsertAssistant, stillActive);
+    let waitingForText = true;
+    const pacer = createPacer(text => {
+      if (waitingForText) {
+        if (!text.trim()) return;
+        waitingForText = false;
+        setIsTyping(false);
+      }
+      upsertAssistant(text);
+    }, stillActive);
     const onChunk = (chunk: string) => {
       if (!stillActive()) return;
-      setIsTyping(false);
       pacer.push(chunk);
     };
     const onAgentEvent = (event: AgentEvent) => {
-      if (!stillActive()) return;
+      if (!stillActive() || !waitingForText) return;
       setAgentEvents(prev => [...prev, event]);
     };
 
     const opts = { sessionId: sessionSnapshot, signal: streamCtrl.signal };
     let fullText: string;
-    let presentation: Message['presentation'];
+    let figures: Message['figures'];
+    let usul: Message['figureSuggestions'];
     try {
       const response = attachments?.length
         ? await generateResponse(selectedModel, userName, historyForAi, content, attachments, onChunk, onAgentEvent, opts)
         : await generateResponseStream(selectedModel, userName, historyForAi, content, onChunk, onAgentEvent, opts);
       fullText = response.text;
-      presentation = response.presentation;
+      figures = response.figures;
+      usul = response.figureSuggestions;
     } catch (err) {
       pacer.cancel();
       if (!ownsSession()) return;
@@ -257,19 +279,20 @@ export function useChat(user: User, isOnline: boolean) {
       fullText = pacer.text().trim() ? `${pacer.text()}\n\n_Jawaban dihentikan oleh pengguna; belum selesai._` : '';
     }
 
-    setIsTyping(false);
     const release = () => { if (!abortStreamRef.current || abortStreamRef.current === streamCtrl) setIsStreaming(false); };
     if (!ownsSession() || !fullText.trim()) {
+      if (stillActive()) setIsTyping(false);
       pacer.cancel();
       release();
       return;
     }
-    persist(fullText, streamCtrl.signal.aborted ? undefined : presentation);
+    persist(fullText, figures, usul);
     if (streamCtrl.signal.aborted) {
       upsertAssistant(fullText);
     } else {
       await pacer.finish(fullText);
-      upsertAssistant(fullText, presentation);
+      if (!ownsSession()) { release(); return; }
+      upsertAssistant(fullText, figures, usul);
       try { navigator.vibrate?.([12, 40, 12]); } catch {}
     }
     release();
@@ -324,6 +347,6 @@ export function useChat(user: User, isOnline: boolean) {
     mountedRef, messagesRef, lastSentRef,
     stopStreaming, startNewSession, handleSelectSession,
     confirmDelete, confirmDeleteAll, handleSendMessage, retryLast,
-    liveUpsert, livePersist,
+    liveUpsert, livePersist, refreshSessions,
   };
 }

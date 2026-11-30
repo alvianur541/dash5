@@ -7,12 +7,11 @@ export {
   MODEL,
   INTENT_MODEL,
 } from './orchestrator';
-export { boundLiveHistory, ringkasUntukSuara } from './liveContext';
+export { boundLiveHistory, liveLookupQuestion, ringkasUntukSuara, panduanSuara } from './liveContext';
 export { detectLang } from './templates';
 export { UNIT_MODELS } from './types';
 export { fetchHexParts } from './rag';
-export { FALLBACK_MODELS } from './vertex';
+export { FALLBACK_MODELS, namaModel } from './vertex';
 export type {
-  UnitModel, Message, InlineImage, AgentEvent, AnswerPresentationV1, AnswerPresentationBlockV1,
-  PresentationSource, SpecValueBlock, TechnicalNewsBlock, MarkdownBlock,
+  UnitModel, Message, InlineImage, AgentEvent, ManualFigureRef,
 } from './types';

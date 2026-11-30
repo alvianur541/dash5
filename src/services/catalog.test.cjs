@@ -18,7 +18,7 @@ async function fixture() {
     },
   };
   const compiled = await build({ entryPoints: [path.join(__dirname, 'supabase.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', external: ['@supabase/supabase-js'], define: { 'import.meta.env.VITE_SUPABASE_URL': '"https://fixture.test"', 'import.meta.env.VITE_SUPABASE_ANON_KEY': '"fixture-anon"' } });
-  const context = { module: { exports: {} }, console, require: () => ({ createClient: () => client }) };
+  const context = { module: { exports: {} }, console, URL, require: () => ({ createClient: () => client }) };
   vm.runInNewContext(compiled.outputFiles[0].text, context);
   return { catalog: context.module.exports.fetchDocumentCatalog, setToken: t => { token = t; }, setPending: () => { pending = true; }, finish: () => resolve({ data: [{ model: 'ZX200-5G', kategori: 'PRIVATE-FIXTURE', count: 1 }], error: null }), calls: () => calls };
 }

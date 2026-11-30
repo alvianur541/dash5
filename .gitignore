@@ -11,10 +11,13 @@ cloudrun/test/.build/
 CLAUDE.md
 CLAUDE-HISTORY.md
 
-# Google Cloud service account keys — never commit.
 secrets/*
 !secrets/.gitkeep
 
-# Dealer price lists and their backups: this repo is public.
 promo-backup-*.json
 supabase/data/
+
+# hasil tools/figures (aset manual Hitachi — jangan di-commit)
+/out/
+tools/figures/out/
+__pycache__/

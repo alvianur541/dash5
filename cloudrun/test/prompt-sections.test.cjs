@@ -11,8 +11,15 @@ module.exports = async function () {
     t(HEADS.every(h => full.includes(h)) && HEADS.every(h => !min.includes(h)), `${m}: default keeps all sections, minimal drops them`);
     t(full.startsWith(min) && min.includes('ATURAN MUTLAK — ANTI-HALU'), `${m}: minimal prompt is a prefix of the full one and keeps anti-halu`);
     t(min.length < full.length * 0.8, `${m}: minimal prompt is at least 20% shorter (${min.length}/${full.length})`);
+    t(min.length < 24_000, `${m}: shared instructions fit the manual prompt budget (${min.length})`);
   }
   t(SYSTEM_PROMPT('ZX200-5G', undefined, { ...NONE, parts: true }).includes('# PARTS & '), 'parts flag adds only the parts section');
+  const base = SYSTEM_PROMPT('ZX200-5G', undefined, NONE);
+  t(!/[\u3040-\u30ff\u4e00-\u9fff]|Jepang|Japan/i.test(SYSTEM_PROMPT('ZX200-5G')), 'prompt only covers Indonesian and English');
+  t(base.trimEnd().split('\n# ').pop().startsWith('BENTUK & PANJANG JAWABAN') && !/\r/.test(base),
+    'answer shape rules close the shared prompt');
+  t(['1. **Quote VERBATIM', '8. **SELF-CHECK', '14. **Alat diagnosa', 'LANGKAH CEK — format wajib', '# KALAU DATA TIDAK ADA'].every(s => base.includes(s)),
+    'anti-halu rules and diagnosis format survive the rewrite');
 
   let sent = null;
   const { d } = mockDeps([[{ text: 'Oke.', usageMetadata: USAGE, live: true, finishReason: 'STOP' }]], {

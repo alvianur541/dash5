@@ -1,30 +1,35 @@
-interface IconProps { size?: number; className?: string }
+import type { UnitModel } from '../types';
 
-const svgProps = (size: number) => ({
-  width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-  strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true,
-});
+type MachineKind = 'mini' | 'medium' | 'loader';
 
-export function ExcavatorIcon({ size = 24, className }: IconProps) {
-  return (
-    <svg {...svgProps(size)} className={className}>
-      <rect x="2" y="16.5" width="12" height="4.5" rx="2.25" />
-      <path d="M4 16.5V12h3l1-3h4v7.5" />
-      <path d="M12 12l4.5-7 5 6.5" />
-      <path d="M21.5 11.5c0 2.5-1.5 4-4 4" />
-    </svg>
-  );
+export const MODEL_GROUPS: { type: string; kind: MachineKind; models: UnitModel[] }[] = [
+  { type: 'Mini Excavator', kind: 'mini', models: ['ZX48U-5A', 'ZX65USB-5A'] },
+  { type: 'Medium Excavator', kind: 'medium', models: ['ZX138MF-5G', 'ZX200-5G'] },
+  { type: 'Wheel Loader', kind: 'loader', models: ['KCM 60ZV', 'ZW140'] },
+];
+
+export function unitFamily(model: UnitModel) {
+  return MODEL_GROUPS.find(group => group.models.includes(model));
 }
 
-export function WheelLoaderIcon({ size = 24, className }: IconProps) {
+const modelPhotos: Record<UnitModel, string> = {
+  'ZX48U-5A': 'zx48u',
+  'ZX65USB-5A': 'zx65usb',
+  'ZX138MF-5G': 'zx138mf',
+  'ZX200-5G': 'zx200-2',
+  'KCM 60ZV': 'kcm-60zv',
+  'ZW140': 'zw140-7',
+};
+
+type PhotoProps = ({ model: UnitModel } | { family: MachineKind }) & { width?: number };
+
+export function UnitIcon(props: PhotoProps) {
+  const { width = 64 } = props;
+  const src = 'model' in props
+    ? `/unit-models/${modelPhotos[props.model]}.webp`
+    : `/unit-families/${props.family}.webp`;
   return (
-    <svg {...svgProps(size)} className={className}>
-      <circle cx="5.5" cy="18" r="3" />
-      <circle cx="14" cy="18" r="3" />
-      <path d="M2.5 14.5V11H5V5h5l1 6h3.5v3.5" />
-      <path d="M8.5 18h2.5" />
-      <path d="M14.5 11l3.5 2.5" />
-      <path d="M17.5 10.5h4l-1 6h-3z" />
-    </svg>
+    <img className="unit-icon" src={src} alt="" draggable={false}
+      width={width} height={Math.round(width * 3 / 4)} />
   );
 }

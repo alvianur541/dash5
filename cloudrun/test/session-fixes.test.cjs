@@ -45,6 +45,20 @@ module.exports = async function () {
     t(none === null, 'gejala biasa tidak menarik tabel standar');
     const dup = await runWithDeps(d, () => findPerformanceStandard('ZX200-5G', 'cycle time', PERF.content));
     t(dup === null, 'tabel yang sudah ada di konteks tidak digandakan');
+    const re = new RegExp(calls.find(c => c[0] === 'filter' && c[2] === 'imatch')[3], 'i');
+    t(re.test('Section: STANDARD - Operational Performance Standard Table (Part 1)') && re.test(PERF.content), 'judul STANDARD ZX48U-5A (TAEA-EN-01) & PERFORMANCE STANDARD sama-sama dikenali');
+    t(!re.test('Section: STANDARD - STANDARD TABLE (Engine Speed, Lubricant Consumption)') && !re.test('Section: STANDARD - Main Pump P-Q Diagram'), 'tabel ZW140 (angka hilang) & P-Q diagram tidak ikut');
+  }
+
+  {
+    const pin = { content: 'Section: MAINTENANCE STANDARD - FRONT ATTACHMENT PIN & BUSHING\nPin and Bushing\nUnit: mm\nJ Pin 80 (3.15) 79.0 (3.11)\nBoss (Bucket)', metadata: { Model: 'ZX200-5G', Kategori: 'WORKSHOP MANUAL' } };
+    const calls = [];
+    const { d } = mockDeps([[]], { supabase: fakeSupabase([pin], calls) });
+    const look = (model, question) => runWithDeps(d, () => findPerformanceStandard(model, question, ''));
+    t(await look('ZX200-5G', 'Berapa diameter pin bucket') === pin.content
+      && calls.some(([f, , v]) => f === 'contains' && v.Kategori === 'WORKSHOP MANUAL'), 'diameter pin bucket mengambil tabel standar Workshop ZX200-5G');
+    t(await look('ZX138MF-5G', 'berapa diameter pin bucket') === null
+      && await look('ZX200-5G', 'berapa diameter pin swing') === null, 'tabel front attachment tidak dipakai untuk unit atau sistem lain');
   }
 
   {
@@ -125,9 +139,9 @@ module.exports = async function () {
     t(isMultiAspectQuery('Cek berat travel device sm part nymberny'), '"sm" (= sama) dikenali sebagai penghubung dua pertanyaan (sesi 9370a5a4)');
     t(!isMultiAspectQuery('part number seal yg sm dengan swing motor tadi'), '"yg sm dengan" = pembanding, bukan dua pertanyaan');
     t(scrubLeaks('Coolant $\\ge$ `50 °C`, Titik A $\\rightarrow$ `33 L/min`') === 'Coolant ≥ `50 °C`, Titik A → `33 L/min`', 'simbol LaTeX ($\\ge$, $\\rightarrow$) jadi Unicode');
-    const noDb = [faultCodeNotFoundTemplate('20115-2', 'ZX200-5G', 'id'), faultCodeNotFoundTemplate('20115-2', 'ZX200-5G', 'en'), faultCodeNotFoundTemplate('20115-2', 'ZX200-5G', 'ja'),
-      imageCodesNotFoundTemplate(['20115-2'], 'ZX200-5G', 'id'), imageCodesNotFoundTemplate(['20115-2'], 'ZX200-5G', 'en'), imageCodesNotFoundTemplate(['20115-2'], 'ZX200-5G', 'ja')];
-    t(noDb.every(s => !/database|データベース/i.test(s)), 'template kode-tidak-ditemukan tanpa kata "database" (3 bahasa)');
+    const noDb = [faultCodeNotFoundTemplate('20115-2', 'ZX200-5G', 'id'), faultCodeNotFoundTemplate('20115-2', 'ZX200-5G', 'en'),
+      imageCodesNotFoundTemplate(['20115-2'], 'ZX200-5G', 'id'), imageCodesNotFoundTemplate(['20115-2'], 'ZX200-5G', 'en')];
+    t(noDb.every(s => !/database/i.test(s)), 'template kode-tidak-ditemukan tanpa kata "database" (2 bahasa)');
     const h2 = [{ role: 'user', content: 'Cek data cycle time cylinder' }, { role: 'assistant', content: 'Prosedur cycle time ...' }];
     t(isShortFollowUp('Brpa nilainy', h2) && isShortFollowUp('Knpa td bilang ngga ad', h2), 'susulan pendek -> diberi catatan "jawab langsung"');
     t(!isShortFollowUp('Coba listkn', h2) && !isShortFollowUp('Cek lg', h2) && !isShortFollowUp('Coba cari lagi', h2), 'minta daftar / cek ulang -> TIDAK dipersingkat');

@@ -1,20 +1,21 @@
 
-import { createContext, isValidElement, useContext, useEffect, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
+import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
 import type { Components } from 'react-markdown';
-import { Message, UnitModel } from '../types';
+import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { ThumbsUp, ThumbsDown, Check, Search, Sparkles, Loader2, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, Camera, MessageCircleMore, BookOpen, Tag, Mic } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
-import { getGreeting } from '../lib/greeting';
+import { AnswerStatus } from './AnswerStatus';
 import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
 import type { AgentEvent } from '../types';
 import { tidyStreamingTail } from '../lib/streamPacer';
-import { validateAnswerPresentation } from '../lib/presentation';
-import { AnswerPresentation } from './AnswerPresentation';
+import { placeFigures, uniqueFigures } from '../lib/figurePlacement';
 
 const Markdown = lazy(() => import('./Markdown'));
+const FigureStrip = lazy(() => import('./FigureStrip'));
+const FigureLightbox = lazy(() => import('./FigureStrip').then(mod => ({ default: mod.FigureLightbox })));
 
 export function stripLatex(text: string): string {
   const clean = (s: string) =>
@@ -61,7 +62,7 @@ function stickyClass(children: ReactNode): string | undefined {
   return c ? `sticky-pn sticky-col-${c}` : undefined;
 }
 
-const NOTE_RE = /^[\s*>|-]*((?:periode|masa berlaku|berlaku)[^\n|]{0,110}|[^\n|]{0,60}(?:belum termasuk|exclude|excl\.?)\s*ppn[^\n|]{0,40}|[^\n|]{0,60}hexindoparts\.com[^\n|]{0,110}|[^\n|]{0,60}belum tersedia di[^\n|]{0,110})$/gim;
+const NOTE_RE = /^[\s*>|-]*((?:periode|masa berlaku|berlaku|promo period|valid)[^\n|]{0,110}|[^\n|]{0,60}(?:belum termasuk|exclude|excl\.?)\s*(?:ppn|vat)[^\n|]{0,40}|[^\n|]{0,60}hexindoparts\.com[^\n|]{0,110}|[^\n|]{0,60}belum tersedia di[^\n|]{0,110})$/gim;
 
 function tableNotes(content: string): string[] {
   const seen = new Set<string>();
@@ -98,8 +99,7 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
             aria-label="Simpan tabel jadi gambar"
             title="Simpan gambar"
           >
-            <ImageDown size={13} />
-            <span>Simpan gambar</span>
+            <ImageDown size={15} />
           </button>
         </div>
       )}
@@ -115,10 +115,14 @@ const isValue = (t: string) => t.length <= LONG_CODE && !PN_SUFFIX_RE.test(t) &&
 const stripParens = (t: string) => t.replace(/^\(\s*/, '').replace(/\s*\)\.?$/, '');
 
 function Cite({ text }: { text: string }) {
-  return <span className="md-cite"><BookOpen size={11} strokeWidth={2.2} aria-hidden="true" />{stripParens(text)}</span>;
+  const label = stripParens(text);
+  const cut = label.search(/\s/);
+  const head = cut < 0 ? label : label.slice(0, cut);
+  const rest = cut < 0 ? '' : label.slice(cut);
+  return <span className="md-cite"><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</span>;
 }
 
-const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle)\b[^()]{0,140}\))/;
+const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle|MANUAL|CATALOG|KATALOG|BULLETIN|NEWS|BROSUR|PROMO|DIAGRAM|PRINCIPLE|OH Package|OH PACKAGE|Periodic Maintenance)\b[^()]{0,140}\))/;
 
 function withCites(children: ReactNode): ReactNode {
   const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : part));
@@ -160,18 +164,19 @@ function StrongText({ children }: { children?: ReactNode }) {
     && text.length <= 30
   );
   if (isPartLike && isValue(text.trim())) return <span className="md-val">{text}</span>;
-  return isPartLike ? <code>{text}</code> : <strong>{children}</strong>;
+  return isPartLike ? <CodeSpan>{text}</CodeSpan> : <strong>{children}</strong>;
 }
 
-type HNode = { type: string; value?: string; children?: HNode[] };
+type HNode = { type: string; tagName?: string; value?: string; children?: HNode[] };
 const nodeText = (n?: HNode): string => (n ? (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(nodeText).join('')) : '');
 const NUM_CELL_RE = /^(rp\s?)?[\d.,±~–-]+\s?(%|[a-zµ°·/³²⁻¹]{1,8})?$/i;
 const SOURCE_RE = /^\([^()]*(manual|catalog|katalog|bulletin|news|brosur|promo|diagram|principle)[^()]*\)\.?$/i;
-const PRICE_SRC_RE = /^\s*(sumber harga|price source|価格の出典)\s*[:：]\s*hexindoparts\.com\.?\s*$/i;
+const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?\s*$/i;
+const TOTAL_ROW_RE = /^(?:sub-?total|total)\b/i;
 
 const RP_CELL_RE = /^rp\.?\s?[\d.,]+$/i;
-const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|ketik pn untuk cek|not available)\.?$/i;
-const PRICE_HEAD_RE = /^(harga(?:\s+satuan|\s+total)?|sub-?total|total|(?:unit\s+)?price|価格)(?:\s*\(?(?:rp|idr)\)?)?$/i;
+const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|ketik pn untuk cek|not available|check failed(, please resend)?|type the pn to check)\.?$/i;
+const PRICE_HEAD_RE = /^(harga(?:\s+satuan|\s+total)?|sub-?total|total|(?:unit\s+)?price)(?:\s*\(?(?:rp|idr)\)?)?$/i;
 const tanpaRp = (c: React.ReactNode): React.ReactNode =>
   typeof c === 'string' ? c.replace(/^\s*rp\.?\s?/i, '')
     : Array.isArray(c) ? c.map((x, i) => (i === 0 ? tanpaRp(x) : x))
@@ -194,17 +199,22 @@ export const MD_COMPONENTS: Components = {
     return SOURCE_RE.test(t) ? <p className="md-source"><Cite text={t} /></p> : <p>{withCites(children)}</p>;
   },
   li: ({ node: _node, children, ...rest }) => <li {...rest}>{withCites(children)}</li>,
+  tr: ({ node, children, ...rest }) => {
+    const first = (node as HNode | undefined)?.children?.find(c => c.tagName === 'td');
+    const isTotal = !!first && TOTAL_ROW_RE.test(nodeText(first).trim());
+    return <tr {...rest} className={isTotal ? 'md-row-total' : rest.className}>{children}</tr>;
+  },
   td: ({ node, children, ...rest }) => {
     const t = nodeText(node as HNode).trim();
     if (RP_CELL_RE.test(t)) return <td {...rest} className="md-num md-price" style={{ ...rest.style, textAlign: 'right' }}>{tanpaRp(children)}</td>;
     if (PRICE_STATUS_RE.test(t)) return <td {...rest} className="md-price-note" style={{ ...rest.style, textAlign: 'right' }}>{children}</td>;
-    const cls = NUM_CELL_RE.test(t) ? 'md-num' : t.length > 44 ? 'md-long' : t.length > 16 && /\s/.test(t) ? 'md-text' : undefined;
+    const cls = NUM_CELL_RE.test(t) ? 'md-num' : t.length > 34 ? 'md-long' : t.length > 16 && /\s/.test(t) ? 'md-text' : undefined;
     return <td {...rest} className={cls}>{children}</td>;
   },
   th: ({ node, children, ...rest }) => {
     const m = nodeText(node as HNode).trim().match(PRICE_HEAD_RE);
     if (!m) return <th {...rest}>{children}</th>;
-    return <th {...rest} style={{ ...rest.style, textAlign: 'right' }}>{`${m[1]} IDR`}</th>;
+    return <th {...rest} className="md-price-col" style={{ ...rest.style, textAlign: 'right' }}>{`${m[1]} IDR`}</th>;
   },
   table: ({ children }) => <TableBlock sticky={stickyClass(children)}>{children}</TableBlock>,
   code: ({ children }) => <CodeSpan>{children}</CodeSpan>,
@@ -235,7 +245,6 @@ interface ChatWindowProps {
   isTyping: boolean;
   isStreaming: boolean;
   selectedModel: UnitModel;
-  userName?: string;
   agentEvents?: AgentEvent[];
   pocketIds?: Set<string>;
   onTogglePocket?: (messageId: string) => void;
@@ -243,99 +252,8 @@ interface ChatWindowProps {
   loadingSession?: boolean;
 }
 
-const TOOL_LABELS: Record<string, string> = {
-  search_technical_manual: 'Technical Manual',
-  search_parts_catalog:    'Parts Catalog',
-  search_engine_manual:    'Engine Manual',
-};
-
-function eventLabel(e: AgentEvent): { icon: 'search' | 'check' | 'spark'; text: string } | null {
-  if (e.type === 'thinking') return { icon: 'spark', text: e.message ?? 'Berpikir…' };
-  if (e.type === 'tool_call') {
-    const tool = e.tool ?? '';
-    const friendly = TOOL_LABELS[tool] ?? tool;
-    return { icon: 'search', text: `Mencari di ${friendly}…` };
-  }
-  if (e.type === 'tool_result') {
-    const tool = e.tool ?? '';
-    const friendly = TOOL_LABELS[tool] ?? tool;
-    return {
-      icon: 'check',
-      text: e.found
-        ? `Ditemukan di ${friendly}`
-        : `Tidak ada data di ${friendly}`,
-    };
-  }
-  return null;
-}
-
-const AgentThinkingIndicator = memo(function AgentThinkingIndicator({
-  events,
-}: { events: AgentEvent[] }) {
-  let current: AgentEvent | null = null;
-  let label: ReturnType<typeof eventLabel> = null;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const l = eventLabel(events[i]);
-    if (l) { current = events[i]; label = l; break; }
-  }
-
-  const settled = label?.icon === 'check';
-  const [composing, setComposing] = useState(false);
-  useEffect(() => {
-    if (!settled) { setComposing(false); return; }
-    const t = setTimeout(() => setComposing(true), 650);
-    return () => clearTimeout(t);
-  }, [settled, events.length]);
-
-  if (!current || !label) return null;
-  const view = composing
-    ? { icon: 'compose' as const, text: 'Menyiapkan jawaban…' }
-    : { icon: label.icon, text: label.text };
-
-  return (
-    <div className="agent-thinking-list">
-      <AnimatePresence mode="wait" initial={false}>
-        <m.div
-          key={view.text}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.15 }}
-          className="agent-thinking-item"
-          style={{
-            fontSize: '13px',
-            color: 'var(--text-muted)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '3px 0',
-          }}
-        >
-          {view.icon === 'search'  && <Search size={12} className="text-[var(--accent-main)]" />}
-          {view.icon === 'check'   && <Check  size={12} style={{ color: current.found ? 'var(--status-success, #22c55e)' : 'var(--text-muted)' }} />}
-          {view.icon === 'spark'   && <Sparkles size={12} className="text-[var(--accent-main)]" />}
-          {view.icon === 'compose' && <Loader2 size={12} className="animate-spin text-[var(--accent-main)]" />}
-          <span className="agent-thinking-text">{view.text}</span>
-          {view.icon !== 'check' && (
-            <span className="typing-dots-inline">
-              {[0, 1, 2].map(i => (
-                <m.span
-                  key={i}
-                  className="typing-dot"
-                  animate={{ opacity: [0.3, 1, 0.3], y: [0, -3, 0] }}
-                  transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.2 }}
-                />
-              ))}
-            </span>
-          )}
-        </m.div>
-      </AnimatePresence>
-    </div>
-  );
-});
-
 const MessageItem = memo(function MessageItem({
-  message, feedback, onFeedback, isStreaming = false, onSaveTable, inPocket = false, onTogglePocket, resendText, onResend,
+  message, feedback, onFeedback, isStreaming = false, onSaveTable, inPocket = false, onTogglePocket, resendText, onResend, onOpenFigure,
 }: {
   message: Message;
   feedback: 'up' | 'down' | null;
@@ -346,6 +264,7 @@ const MessageItem = memo(function MessageItem({
   onTogglePocket?: (messageId: string) => void;
   resendText?: string;
   onResend?: (text: string) => void;
+  onOpenFigure?: (figure: ManualFigureRef, gallery?: ManualFigureRef[]) => void;
 }) {
   const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
   const contentRef = useRef(message.content);
@@ -354,8 +273,19 @@ const MessageItem = memo(function MessageItem({
     (el: HTMLTableElement) => onSaveTable?.(el, tableNotes(contentRef.current)),
     [onSaveTable],
   );
+  const gallery = useMemo(
+    () => uniqueFigures(message.figures, message.figureSuggestions),
+    [message.figures, message.figureSuggestions],
+  );
+  const segments = useMemo(
+    () => !isStreaming && gallery.length && onOpenFigure ? placeFigures(stripLatex(message.content), gallery) : null,
+    [isStreaming, gallery, onOpenFigure, message.content],
+  );
+  const openFig = useCallback(
+    (f: ManualFigureRef) => onOpenFigure?.(f, gallery),
+    [onOpenFigure, gallery],
+  );
 
-  const presentation = validateAnswerPresentation(message.presentation, message.content);
 
   if (message.role === 'user') {
     return (
@@ -386,17 +316,25 @@ const MessageItem = memo(function MessageItem({
     <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
       <div className="msg-ai">
         <div className="ai-msg-wrap">
-          {!isStreaming && presentation && <AnswerPresentation presentation={presentation} />}
-          <div className="markdown-body">
+          {segments ? (
             <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
-              <TableSaveCtx.Provider value={!isStreaming && onSaveTable ? saveTable : undefined}>
-                <Markdown components={MD_COMPONENTS}>
-                  {stripLatex(isStreaming ? tidyStreamingTail(message.content) : message.content)}
-                </Markdown>
+              <TableSaveCtx.Provider value={onSaveTable ? saveTable : undefined}>
+                {segments.map((seg, i) => seg.kind === 'md'
+                  ? <div key={i} className="markdown-body"><Markdown components={MD_COMPONENTS}>{seg.text}</Markdown></div>
+                  : <Suspense key={i} fallback={null}><FigureStrip figures={seg.figures} onOpen={openFig} /></Suspense>)}
               </TableSaveCtx.Provider>
             </Suspense>
-            {isStreaming && <span className="typewriter-cursor" aria-hidden="true" />}
-          </div>
+          ) : (
+            <div className={isStreaming ? 'markdown-body answer-stream' : 'markdown-body'}>
+              <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
+                <TableSaveCtx.Provider value={!isStreaming && onSaveTable ? saveTable : undefined}>
+                  <Markdown components={MD_COMPONENTS}>
+                    {stripLatex(isStreaming ? tidyStreamingTail(message.content) : message.content)}
+                  </Markdown>
+                </TableSaveCtx.Provider>
+              </Suspense>
+            </div>
+          )}
 
           {isCut && !isStreaming && onResend && resendText && (
             <button className="resend-btn" onClick={() => onResend(resendText)}>
@@ -405,7 +343,7 @@ const MessageItem = memo(function MessageItem({
             </button>
           )}
 
-          <div className="ai-actions">
+          {!isStreaming && <div className="ai-actions">
             <button className="action-btn" title="Respons bagus" aria-label="Respons bagus" aria-pressed={feedback === 'up'}
               onClick={() => onFeedback(message.id, 'up')}>
               <ThumbsUp size={14}
@@ -416,7 +354,7 @@ const MessageItem = memo(function MessageItem({
               <ThumbsDown size={14}
                 style={feedback === 'down' ? { fill: 'currentColor', color: 'var(--status-danger)' } : {}} />
             </button>
-            {onTogglePocket && !isStreaming && (
+            {onTogglePocket && (
               <button className="action-btn" title={inPocket ? 'Hapus dari Bookmark' : 'Simpan ke Bookmark (bisa dibaca offline)'}
                 aria-label={inPocket ? 'Hapus dari Bookmark' : 'Simpan ke Bookmark'} aria-pressed={inPocket}
                 onClick={() => onTogglePocket(message.id)}>
@@ -425,7 +363,7 @@ const MessageItem = memo(function MessageItem({
                   : <Bookmark size={14} />}
               </button>
             )}
-          </div>
+          </div>}
         </div>
       </div>
     </m.div>
@@ -433,7 +371,7 @@ const MessageItem = memo(function MessageItem({
 });
 
 export function ChatWindow({
-  messages, isTyping, isStreaming, selectedModel, userName, agentEvents = [], pocketIds, onTogglePocket, onResend, loadingSession = false,
+  messages, isTyping, isStreaming, selectedModel, agentEvents = [], pocketIds, onTogglePocket, onResend, loadingSession = false,
 }: ChatWindowProps) {
   const { user } = useAuth();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -441,6 +379,9 @@ export function ChatWindow({
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const toast = useToast();
   const [savedImage, setSavedImage] = useState<{ url: string; name: string; blob: Blob } | null>(null);
+  const savedImageUrlRef = useRef<string | null>(null);
+  savedImageUrlRef.current = savedImage?.url ?? null;
+  useEffect(() => () => { if (savedImageUrlRef.current) URL.revokeObjectURL(savedImageUrlRef.current); }, []);
   const closeImage = useCallback(() => {
     setSavedImage(prev => { if (prev) URL.revokeObjectURL(prev.url); return null; });
   }, []);
@@ -494,6 +435,14 @@ export function ChatWindow({
     saveFeedback({ userId: user.uid, messageId: id, rating: next, question, answer, model: selectedModel }).catch(() => {});
   }, []);
   const togglePocket = useCallback((id: string) => latest.current.onTogglePocket?.(id), []);
+  const [openFigure, setOpenFigure] = useState<{ figure: ManualFigureRef; gallery: ManualFigureRef[] } | null>(null);
+  const handleOpenFigure = useCallback((figure: ManualFigureRef, gallery?: ManualFigureRef[]) => {
+    setOpenFigure({ figure, gallery: gallery?.length ? gallery : [figure] });
+  }, []);
+  const selectGalleryFigure = useCallback((figure: ManualFigureRef) => {
+    setOpenFigure(prev => prev ? { ...prev, figure } : null);
+  }, []);
+  const closeFigure = useCallback(() => setOpenFigure(null), []);
   const resend = useCallback((text: string) => latest.current.onResend?.(text), []);
 
   const handleScroll = useCallback(() => {
@@ -532,56 +481,12 @@ export function ChatWindow({
     return () => ro.disconnect();
   }, [hasMessages]);
 
-  const isWelcome = messages.length === 0 && !isTyping && !loadingSession;
-
   return (
     <div
-      className={`flex-1 bg-[var(--bg-app)] transition-colors duration-300 ${
-        isWelcome ? 'flex flex-col overflow-hidden' : 'overflow-y-auto overflow-x-hidden scrollbar-hide'
-      }`}
+      className="flex-1 bg-[var(--bg-app)] transition-colors duration-300 overflow-y-auto overflow-x-hidden scrollbar-hide"
       ref={scrollRef}
       onScroll={handleScroll}
     >
-      <AnimatePresence initial={false}>
-        {isWelcome && (
-          <m.div
-            key="welcome"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="welcome-screen"
-          >
-            <div className="welcome-inner">
-              <div className="welcome-stack">
-                <m.h1
-                  className="welcome-greeting"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.4, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <span>{getGreeting({ name: userName || 'Operator' })}</span>
-                  <span className="welcome-badge" aria-hidden="true"><MessageCircleMore className="welcome-badge-icon" strokeWidth={2} /></span>
-                </m.h1>
-                <m.div
-                  className="welcome-subtitle"
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3, delay: 0.12 }}
-                >
-                  Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>, atau kirim{' '}
-                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
-                    <Camera size={13} strokeWidth={2.2} /> Foto monitor
-                  </button>
-                </m.div>
-              </div>
-
-
-            </div>
-          </m.div>
-        )}
-      </AnimatePresence>
-
       {loadingSession && messages.length === 0 && <SessionSkeleton />}
 
       {messages.length > 0 && (
@@ -603,34 +508,20 @@ export function ChatWindow({
                 onSaveTable={saveTableImage}
                 inPocket={pocketIds?.has(message.id) ?? false}
                 onTogglePocket={onTogglePocket ? togglePocket : undefined}
+                onOpenFigure={handleOpenFigure}
                 resendText={isLast ? prevUser : undefined}
                 onResend={onResend ? resend : undefined}
               />
             );
           })}
-          {isTyping && agentEvents.length > 0 && <AgentThinkingIndicator events={agentEvents} />}
-
-          <AnimatePresence>
-            {isTyping && agentEvents.length === 0 && (
-              <m.div
-                key="typing"
-                className="typing-dots"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                {[0, 1, 2].map(i => (
-                  <m.span
-                    key={i}
-                    className="typing-dot"
-                    animate={{ opacity: [0.3, 1, 0.3], y: [0, -4, 0] }}
-                    transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.2 }}
-                  />
-                ))}
-              </m.div>
-            )}
-          </AnimatePresence>
+          {isTyping && <AnswerStatus events={agentEvents} photo={!!messages[messages.length - 1]?.attachments?.length} />}
         </div>
+      )}
+
+      {openFigure && (
+        <Suspense fallback={null}>
+          <FigureLightbox figure={openFigure.figure} figures={openFigure.gallery} onSelect={selectGalleryFigure} onClose={closeFigure} />
+        </Suspense>
       )}
 
       <AnimatePresence>
