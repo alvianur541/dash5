@@ -173,6 +173,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     thinkOverride: think,
     modelUji,
     langHint: ['id', 'en'].includes(b.lang) ? b.lang : undefined,
+    audience: req.authUser.app_metadata?.audience === 'customer' ? 'customer' : 'technician',
     figures: { enabled: FIGURES_ON && b.source !== 'live' && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN, auto: FIGURES_AUTO },
     usage: orch.newUsage(),
     meta: {},

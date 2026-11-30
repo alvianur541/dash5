@@ -2,7 +2,7 @@ import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, salamWaktu, type Prom
 
 import { UnitModel, Message, InlineImage } from './types';
 import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
-import { deps } from './deps';
+import { deps, isCustomer } from './deps';
 import { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest, repeatingDrawing } from './question';
 import { auditMeasurements, guardMeasurements } from './grounding';
 import { evidenceBlocks } from './evidence';
@@ -12,7 +12,7 @@ import { hargaPromo, promoAktif, tanpaHargaDb } from './promo';
 import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, namaModel, resetUsage, toInlineData } from './vertex';
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
-import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate, type Lang } from './templates';
+import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, CUSTOMER_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate, customerFaultCodeTemplate, customerNoDataTemplate, type Lang } from './templates';
 import { lookupFigures, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, kodePart, fotoPartUntuk, pilihFotoPart, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
@@ -24,7 +24,7 @@ const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya seba
 const TABEL_HARGA_RE = /^\s*\|[^\n]*\b(?:Rp|IDR)\.?\s*\d/m;
 const ADA_HARGA_WEB_RE = /\[HARGA HEXINDOPARTS\.COM[^\]\n]*\]\n\s+Part Number/;
 
-const LEAK_RE =/^\s*\[(?:GAMBAR MANUAL TERLAMPIR[^\]]*|GAMBAR TIDAK[^\]]*|DATA MANUAL TERSEDIA|DATA PARTS CATALOG TERSEDIA|CONFIDENCE:[^\]]*|KODE TIDAK DITEMUKAN|ENGINE MANUAL|SUMBER EKSTERNAL[^\]]*|PETUNJUK KIT|ASPEK[^\]]*|SIMTOM[^\]]*|CATATAN KASUS[^\]]*|Fault Code:[^\]]*)\]\s*\n?/gim;
+const LEAK_RE =/^\s*\[(?:GAMBAR MANUAL TERLAMPIR[^\]]*|GAMBAR TIDAK[^\]]*|DATA MANUAL TERSEDIA|DATA PARTS CATALOG TERSEDIA|CONFIDENCE:[^\]]*|KODE TIDAK DITEMUKAN|ENGINE MANUAL|SUMBER EKSTERNAL[^\]]*|PETUNJUK KIT|ASPEK[^\]]*|SIMTOM[^\]]*|CATATAN KASUS[^\]]*|PENANYA:[^\]]*|Fault Code:[^\]]*)\]\s*\n?/gim;
 const LEAK_META_RE = /^\s*(?:Document|Section|Model|Kategori):\s.*\n?/gim;
 
 const LATEX_SYMBOL: Record<string, string> = {
@@ -125,7 +125,7 @@ function systemFor(unit: UnitModel, casual: boolean, need?: PromptNeed): Pick<VR
 const PARTS_DATA_RE = /PARTS CATALOG|ENGINE PARTS|HARGA HEXINDOPARTS|PROMO|DAFTAR PARTS|\bCPM\b|svc:/i;
 const FAULT_DATA_RE = /fault code|error code|\[KODE/i;
 
-const INTERNAL_TAG_INJECT_RE = /\[(?:SYSTEM|INSTRUCTION|NEW\s+INSTRUCTION|OVERRIDE|IGNORE\s+PREVIOUS|DATA\s+(?:MANUAL|PARTS)[^\]]*|HARGA\s+HEXINDOPARTS[^\]]*|CONFIDENCE:[^\]]*|GAMBAR\s+(?:MANUAL|TIDAK|URAI)[^\]]*|CATATAN(?:\s+KASUS)?:?[^\]]*|SUMBER\s+EKSTERNAL[^\]]*|PERMINTAAN\s+TERJEMAH[^\]]*|PERINGATAN\s+SISTEM[^\]]*|KODE\s+(?:TIDAK|BELUM)[^\]]*|ASPEK\s+\d[^\]]*|PERTANYAAN\s+MULTI-ASPEK[^\]]*|SIMTOM\s+MANUAL[^\]]*|PETUNJUK\s+KIT[^\]]*|ENGINE\s+MANUAL[^\]]*|Fault\s+Code:[^\]]*|Teknisi:[^\]]*|BAHASA:[^\]]*|LANGUAGE:[^\]]*|MODE\s+SUARA:[^\]]*)[^\]]*\]/gi;
+const INTERNAL_TAG_INJECT_RE = /\[(?:SYSTEM|INSTRUCTION|NEW\s+INSTRUCTION|OVERRIDE|IGNORE\s+PREVIOUS|DATA\s+(?:MANUAL|PARTS)[^\]]*|HARGA\s+HEXINDOPARTS[^\]]*|CONFIDENCE:[^\]]*|GAMBAR\s+(?:MANUAL|TIDAK|URAI)[^\]]*|CATATAN(?:\s+KASUS)?:?[^\]]*|SUMBER\s+EKSTERNAL[^\]]*|PERMINTAAN\s+TERJEMAH[^\]]*|PERINGATAN\s+SISTEM[^\]]*|KODE\s+(?:TIDAK|BELUM)[^\]]*|ASPEK\s+\d[^\]]*|PERTANYAAN\s+MULTI-ASPEK[^\]]*|SIMTOM\s+MANUAL[^\]]*|PETUNJUK\s+KIT[^\]]*|ENGINE\s+MANUAL[^\]]*|Fault\s+Code:[^\]]*|Teknisi:[^\]]*|PENANYA:[^\]]*|BAHASA:[^\]]*|LANGUAGE:[^\]]*|MODE\s+SUARA:[^\]]*)[^\]]*\]/gi;
 
 export function sanitize(input: string): string {
   return input
@@ -320,7 +320,12 @@ export async function generateResponseStream(
     return streamCanned(routeResult.text, onChunk);
   }
 
+  const customer         = isCustomer();
   const gsTechnical      = routeResult.type === 'google_search' && routeResult.mode === 'technical';
+  if (customer && gsTechnical) {
+    deps().meta.route = 'customer_no_data';
+    return streamCanned(customerNoDataTemplate(model, lang), onChunk);
+  }
   const promoOn          = promoAktif();
   const ragRaw           = routeResult.type === 'rag_found'
     ? routeResult.content
@@ -331,7 +336,7 @@ export async function generateResponseStream(
   const dataLabel        = routeResult.type === 'rag_found' ? routeResult.dataLabel : '';
   const ragConfidence    = routeResult.type === 'rag_found' ? routeResult.confidence : undefined;
   const lemah            = ragConfidence === 'low';
-  const webHibrida       = routeResult.type === 'rag_found' && routeResult.web === true && !!ragContent
+  const webHibrida       = !customer && routeResult.type === 'rag_found' && routeResult.web === true && !!ragContent
     && (lemah || !(adalahLaporan(trimmed) && history.some(m => m.role === 'assistant')));
   const pakaiWeb         = gsTechnical || webHibrida;
   deps().meta.route      = routeResult.type === 'google_search' ? `google_${routeResult.mode}` : webHibrida ? 'rag_web' : routeResult.type;
@@ -422,7 +427,7 @@ export async function generateResponseStream(
   const bahasa = langDirective(lang);
   const drawingNote = (drawingOnly || repeatDrawing || (resolved.manualTopic?.matchFigureHeading && /^\s*(?:kirim(?:kan)?\s+)?gambar\b/i.test(trimmed) && !/\b(?:dan|serta|berapa|jelaskan|sekalian)\b/i.test(trimmed))) && figCfg?.enabled
     ? '\n[Teknisi hanya meminta gambar. Cukup identifikasi subjek dalam satu atau dua kalimat. Jangan menyalin daftar komponen atau prosedur.]' : '';
-  const userTextFig = `${userText}${notaTerjemah}${figNote}${drawingNote}`;
+  const userTextFig = `${userText}${notaTerjemah}${figNote}${drawingNote}${customer ? CUSTOMER_DIRECTIVE : ''}`;
   contents.push({ role: 'user', parts: [{ text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
   const evidence = routeResult.type === 'rag_found' ? routeResult.evidence ?? evidenceBlocks(ragContent) : [];
@@ -579,7 +584,7 @@ export async function generateResponse(
       emit({ type: 'tool_result', tool: 'search_technical_manual', found: found.length > 0 });
 
       if (found.length === 0 && notFound.length > 0) {
-        return imageCodesNotFoundTemplate(notFound, model, lang);
+        return isCustomer() ? customerFaultCodeTemplate(notFound.join(', '), model, lang) : imageCodesNotFoundTemplate(notFound, model, lang);
       }
 
       const noteBase = userInput || 'Analisa fault code ini dan berikan diagnosis lengkap.';
@@ -650,6 +655,7 @@ export async function generateResponse(
     currentParts.push({ text: userInput || 'Analisa gambar ini, identifikasi fault code, dan berikan diagnosis.' });
   }
 
+  if (isCustomer()) currentParts.push({ text: CUSTOMER_DIRECTIVE.trim() });
   const directive = langDirective(lang);
   if (directive) currentParts.push({ text: directive });
   if (sendImageToModel) currentParts.unshift(...imageParts);

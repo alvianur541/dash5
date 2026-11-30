@@ -6,9 +6,9 @@ import { modelHasSource } from './constants';
 import { Part, VContent, InlineDataPart, callProxy, getText, INTENT_MODEL } from './vertex';
 import { analyzeIntent, decomposeAspects, classifyAspect, fastPartsQuery, fastTechnicalQuery } from './intent';
 import { adalahLaporan, tanyaGejala } from './kasus';
-import { ragErrorTemplate, faultCodeNotFoundTemplate, partsNotFoundTemplate, offTopicTemplate, sessionLang, KIT_HINT, KIT_QUERY_RE, RAG_LABEL, webPelengkap } from './templates';
+import { ragErrorTemplate, faultCodeNotFoundTemplate, customerFaultCodeTemplate, partsNotFoundTemplate, offTopicTemplate, sessionLang, KIT_HINT, KIT_QUERY_RE, RAG_LABEL, webPelengkap } from './templates';
 import type { Lang } from './templates';
-import { deps, type RerankSource } from './deps';
+import { deps, isCustomer, type RerankSource } from './deps';
 import { evidenceBlocks, evidenceFor, assembleEvidence, type EvidenceDocument, type Confidence, weakestConfidence } from './evidence';
 import { questionFor } from './question';
 import { manualAssemblies, manualTestPoints } from './rag/terms';
@@ -226,7 +226,8 @@ export async function resolveFaultCodeQuery(
   }
 
   if (!ragResult.hasResults) {
-    return { type: 'rag_canned', text: faultCodeNotFoundTemplate(faultQuery, model, lang) };
+    const text = isCustomer() ? customerFaultCodeTemplate(faultQuery, model, lang) : faultCodeNotFoundTemplate(faultQuery, model, lang);
+    return { type: 'rag_canned', text };
   }
 
   const augmented = await augmentWithEngineManual(ragResult.content, ragResult.evidence, faultQuery, model, emit);

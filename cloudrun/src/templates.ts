@@ -79,6 +79,41 @@ Dua hal yang paling sering jadi penyebabnya:
 Kalau keduanya sudah benar dan kode tetap tidak ada, kemungkinan di luar cakupan manual yang tersedia — eskalasi ke Technical Support Department dengan menyebut kode + serial number unit.`;
 }
 
+export const CUSTOMER_DIRECTIVE =
+  '\n\n[PENANYA: CUSTOMER / OPERATOR UNIT, bukan teknisi Hexindo. Data untuk customer hanya Operator Manual, katalog part, brosur, promo, paket servis dan Periodic Maintenance. '
+  + 'Workshop Manual, Technical Manual (termasuk Troubleshooting dan Operational Principle), Engine Manual dan Circuit Diagram KHUSUS teknisi: jangan menyebut, mengutip, atau menyusunnya dari ingatan. '
+  + 'Jangan memberi prosedur bongkar-pasang, penyetelan, pengukuran tekanan/kelistrikan, nilai standar uji, atau langkah troubleshooting teknisi. '
+  + 'Untuk keluhan/kerusakan: sampaikan pengecekan aman level operator yang tertulis di data (level oli, filter, indikator monitor, pengoperasian), minta unit dihentikan di tempat aman bila ada tanda bahaya, lalu arahkan menghubungi service Hexindo dengan menyebut model, nomor seri, hour meter dan gejalanya. '
+  + 'Panggil penanya sebagai customer, bukan teknisi.]';
+
+export function customerFaultCodeTemplate(codes: string, model: string, lang: Lang = 'id'): string {
+  if (lang === 'en') {
+    return `Code \`${codes}\` on the **${model}** is a machine warning that needs to be checked by a Hexindo technician.
+
+What you can do now:
+1. **Write down** the code exactly as shown on the monitor, the hour meter reading, and what the machine was doing when it appeared.
+2. **Follow the monitor and Operator Manual instructions.** If the monitor asks you to stop, or you notice abnormal noise, smell or smoke, park the machine in a safe place and stop the engine.
+3. **Contact Hexindo service** with the model, serial number, hour meter and the code. The technician will diagnose it with the service tool.`;
+  }
+  return `Kode \`${codes}\` di **${model}** adalah kode peringatan unit yang perlu diperiksa teknisi Hexindo.
+
+Yang bisa dilakukan sekarang:
+1. **Catat** kode persis seperti di monitor, angka hour meter, dan apa yang sedang dikerjakan unit saat kode muncul.
+2. **Ikuti petunjuk monitor dan Operator Manual.** Kalau monitor meminta unit dihentikan, atau ada suara, bau, atau asap tidak normal, parkir unit di tempat aman lalu matikan mesin.
+3. **Hubungi service Hexindo** dengan menyebut model, nomor seri, hour meter, dan kode tersebut. Teknisi akan mendiagnosa dengan alat service.`;
+}
+
+export function customerNoDataTemplate(model: string, lang: Lang = 'id'): string {
+  if (lang === 'en') {
+    return `This needs technical information that is available to Hexindo technicians only, so I can't answer it from the customer data for the **${model}** (Operator Manual, parts catalog and service schedule).
+
+Please contact **Hexindo service** with the model, serial number, hour meter and a short description of the problem. For daily checks, operation and parts, you can ask me directly.`;
+  }
+  return `Pertanyaan ini butuh data teknis yang hanya tersedia untuk teknisi Hexindo, jadi belum bisa saya jawab dari data customer **${model}** (Operator Manual, katalog part, dan jadwal servis).
+
+Silakan hubungi **service Hexindo** dengan menyebut model, nomor seri, hour meter, dan gejala singkatnya. Untuk pengecekan harian, cara pengoperasian, dan part, bisa langsung tanya ke saya.`;
+}
+
 export function partsNotFoundTemplate(query: string, model: string, lang: Lang = 'id'): string {
   if (lang === 'en') {
     return `I couldn't find parts for **${query}** in the **${model}** catalog I have access to.

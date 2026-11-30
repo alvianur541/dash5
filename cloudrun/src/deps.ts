@@ -30,6 +30,7 @@ export interface Deps {
   aborted?: () => boolean;
   langHint?: 'id' | 'en';
   figures?: { enabled: boolean; autoOnPn?: boolean; auto?: boolean };
+  audience?: 'customer' | 'technician';
 }
 
 interface StreamChunk {
@@ -51,4 +52,8 @@ export function deps(): Deps {
   const d = store.getStore();
   if (!d) throw new Error('Deps tidak tersedia — orkestrasi harus jalan di dalam runWithDeps().');
   return d;
+}
+
+export function isCustomer(): boolean {
+  return store.getStore()?.audience === 'customer';
 }
