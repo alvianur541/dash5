@@ -24,6 +24,7 @@ export interface Deps {
     modelUsed?: string; cacheable?: boolean; route?: string; confidence?: string; degraded?: boolean;
     groundingUnknown?: number; webSources?: Array<{ title?: string; uri?: string }>; msRag?: number; msRerank?: number; fallbackTo?: string; fallbackSebab?: string;
     figures?: ManualFigureRef[]; figureSuggestions?: ManualFigureRef[]; figureTrigger?: string;
+    partPhotos?: Array<{ pn: string; nama: string; foto: string; link?: string }>;
   };
   resolvedQuestion?: ResolvedQuestion;
   deadlineAt?: number;

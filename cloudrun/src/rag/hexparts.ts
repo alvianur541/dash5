@@ -1,7 +1,28 @@
 import { deps } from '../deps';
 import { isPartBulletin } from './terms';
 
-interface WebPart { pn: string; nama: string; harga: string }
+interface WebPart { pn: string; nama: string; harga: string; foto?: string; link?: string }
+export interface FotoWeb { pn: string; nama: string; foto: string; link?: string }
+
+const FOTO_RE = /^https:\/\/hexindoparts\.com\/storage\/media\/[A-Za-z0-9_-]{8,80}\.(?:jpe?g|png|webp)$/;
+const fotoAman = (v: unknown): string | undefined => (typeof v === 'string' && FOTO_RE.test(v) ? v : undefined);
+const linkAman = (slug: unknown): string | undefined =>
+  typeof slug === 'string' && /^[a-z0-9-]{3,80}$/.test(slug) ? `https://hexindoparts.com/products/${slug}` : undefined;
+
+function catatFoto(request: object & { meta: { partPhotos?: FotoWeb[] } }, parts: WebPart[] | null): void {
+  for (const p of parts ?? []) {
+    if (!p.foto) continue;
+    const daftar = request.meta.partPhotos ??= [];
+    if (daftar.length < 24 && !daftar.some(f => f.pn === p.pn)) daftar.push({ pn: p.pn, nama: p.nama, foto: p.foto, ...(p.link ? { link: p.link } : {}) });
+  }
+}
+
+const kunciPn = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+export function fotoDiJawaban(fotos: FotoWeb[] | undefined, jawaban: string, maks = 4): FotoWeb[] {
+  if (!fotos?.length || !jawaban) return [];
+  const teks = kunciPn(jawaban);
+  return fotos.filter(f => kunciPn(f.pn).length >= 5 && teks.includes(kunciPn(f.pn))).slice(0, maks);
+}
 
 const URL_CARI = 'https://hexindoparts.com/products?query=';
 const BATAS_MS = 2_800;
@@ -48,11 +69,21 @@ async function cariSatu(asli: string, kunci: string, signal?: AbortSignal): Prom
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) {
       throw new Error(`HTTP ${res.status} ${res.headers.get('content-type') ?? ''}`.trim());
     }
-    const data = await res.json() as { products?: { data?: Array<{ name?: string; short_description?: string; price?: { amount?: string | number } }> } };
+    const data = await res.json() as { products?: { data?: Array<{ name?: string; slug?: string; short_description?: string; price?: { amount?: string | number }; base_image?: { path?: string } }> } };
     return (data.products?.data ?? [])
       .filter(p => p.name && cocok(kunci, p.name) && Number(p.price?.amount) > 0)
       .slice(0, 4)
-      .map(p => ({ pn: kunci === asli ? p.name!.trim() : asli + p.name!.trim().toUpperCase().slice(kunci.length), nama: namaAman(p.short_description), harga: rupiah(Number(p.price!.amount)) }));
+      .map(p => {
+        const foto = fotoAman(p.base_image?.path);
+        const link = linkAman(p.slug);
+        return {
+          pn: kunci === asli ? p.name!.trim() : asli + p.name!.trim().toUpperCase().slice(kunci.length),
+          nama: namaAman(p.short_description),
+          harga: rupiah(Number(p.price!.amount)),
+          ...(foto ? { foto } : {}),
+          ...(link ? { link } : {}),
+        };
+      });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', lepas);
@@ -78,13 +109,14 @@ export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilW
   let gagal = 0;
   const satu = async (pn: string): Promise<void> => {
     const c = cache.get(pn);
-    if (c) { hasil.set(pn, c); return; }
+    if (c) { hasil.set(pn, c); catatFoto(request, c); return; }
     for (let coba = 1; coba <= 2; coba++) {
       if (request.aborted?.()) { hasil.set(pn, null); return; }
       try {
         const v = await cari(pn);
         cache.set(pn, v);
         hasil.set(pn, v);
+        catatFoto(request, v);
         return;
       } catch (err) {
         console.warn('[hexparts] %s gagal (coba %d): %s', pn, coba, (err as Error)?.message);

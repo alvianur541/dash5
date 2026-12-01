@@ -23,7 +23,7 @@ export { wantsNumeric, rankAndSelect } from '../src/rag/retrieve';
 export { unitFeatureIntent, serviceIntervalHours, namedManualCategory, resolveFaultCodes } from '../src/routes';
 export { analyzeIntent } from '../src/intent';
 export { promoAktif, tanpaHargaDb, hargaPromo, PROMO_BERAKHIR, PROMO_KATEGORI } from '../src/promo';
-export { fetchHexParts, hargaWeb, blokHargaWeb, resetHargaWebCache, pilihPnHarga, MINTA_HARGA_RE, lengkapiHarga } from '../src/rag';
+export { fetchHexParts, hargaWeb, blokHargaWeb, resetHargaWebCache, pilihPnHarga, MINTA_HARGA_RE, lengkapiHarga, fotoDiJawaban } from '../src/rag';
 export { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest } from '../src/question';
 export { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, salamWaktu } from '../src/constants';
 export { fastTechnicalQuery, fastPartsQuery, analyzeFigureIntent } from '../src/intent';

@@ -267,11 +267,13 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     });
     const usulGambar = Array.isArray(m.figureSuggestions) ? m.figureSuggestions : [];
     if ((Array.isArray(m.figures) && m.figures.length) || usulGambar.length) sseWrite(res, 'figures', { figures: m.figures || [], suggestions: usulGambar });
+    const fotoPart = orch.fotoDiJawaban(m.partPhotos, jawabanAkhir);
     sseWrite(res, 'meta', {
       usage: deps.usage,
       model: deps.meta.modelUsed || orch.MODEL,
       cacheable: deps.meta.cacheable === true && !modelUji,
       full: jawabanAkhir,
+      ...(fotoPart.length ? { partPhotos: fotoPart } : {}),
     });
   } catch (err) {
     if (ctrl.signal.aborted && !deadlineHit) {

@@ -10,7 +10,7 @@ export {
 export { boundLiveHistory, liveLookupQuestion, ringkasUntukSuara, panduanSuara } from './liveContext';
 export { detectLang } from './templates';
 export { UNIT_MODELS } from './types';
-export { fetchHexParts } from './rag';
+export { fetchHexParts, fotoDiJawaban } from './rag';
 export { FALLBACK_MODELS, namaModel } from './vertex';
 export type {
   UnitModel, Message, InlineImage, AgentEvent, ManualFigureRef,
