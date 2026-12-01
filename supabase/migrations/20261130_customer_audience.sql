@@ -35,7 +35,7 @@ create policy "Allow read for email-authenticated users only"
     (select auth.email()) is not null
     and (
       not (select public.is_customer())
-      or coalesce(metadata->>'Kategori', '') <> all ((select public.technician_only_kategori()))
+      or coalesce(metadata->>'Kategori', '') <> all ((select public.technician_only_kategori())::text[])
     )
   );
 
@@ -49,7 +49,7 @@ create policy manual_figures_read
     and (select auth.email()) is not null
     and (
       not (select public.is_customer())
-      or coalesce(kategori, '') <> all ((select public.technician_only_kategori()))
+      or coalesce(kategori, '') <> all ((select public.technician_only_kategori())::text[])
     )
   );
 
