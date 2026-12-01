@@ -181,6 +181,13 @@ export const EXTERNAL_DIRECTIVE = (model: string): string =>
 - Fokus: prinsip kerja, diagnosa aman, penyebab probable; sintesiskan ringkas ala rekan teknisi.
 - Cara mencari: kata kunci English komponen persis manual + tipe unit/engine; utamakan situs pabrikan (Hitachi, Isuzu, Yanmar, OEM) & training teknis; abaikan forum/marketplace/video dan merk lain.`;
 
+export const COMPANY_DIRECTIVE =
+  `[INFO PERUSAHAAN — telusuri Google Search] Pertanyaan tentang Hexindo Adiperkasa (cabang, alamat, kontak, jam buka, layanan, program), Hitachi Construction Machinery, LANDCROS, ConSite, atau Global e-Service. Info ini boleh untuk semua penanya, termasuk customer.
+- Utamakan situs resmi: hexindo-tbk.co.id, hitachicm.com dan situs resmi Hitachi lainnya. Media berita besar boleh untuk berita; abaikan forum, marketplace dan media sosial.
+- Alamat, nomor telepon, email dan jam buka ditulis PERSIS seperti di sumber. DILARANG menebak, melengkapi atau mengarang nomor/alamat. Kalau sumber tidak memuatnya, katakan belum ketemu dan arahkan ke hexindo-tbk.co.id atau kantor Hexindo terdekat.
+- Alamat cabang: nama cabang tebal, lalu alamat, telepon dan email sebagai butir pendek. Jawab ringkas, tanpa paragraf pengantar panjang.
+- Jangan memberi data teknis unit (angka spesifikasi, prosedur, fault code) dari web dalam jawaban ini.`;
+
 export const HYBRID_DIRECTIVE = (model: string, lemah: boolean): string =>
   `[SUMBER EKSTERNAL — PELENGKAP] Boleh telusuri web untuk melengkapi data manual di atas. ${lemah
     ? 'Data manual di atas hanya yang PALING DEKAT dan relevansinya rendah: pakai bagian yang cocok saja, nyatakan apa yang belum ketemu.'

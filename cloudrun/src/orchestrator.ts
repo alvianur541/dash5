@@ -12,7 +12,7 @@ import { hargaPromo, promoAktif, tanpaHargaDb } from './promo';
 import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, namaModel, resetUsage, toInlineData } from './vertex';
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
-import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, CUSTOMER_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate, customerFaultCodeTemplate, customerNoDataTemplate, type Lang } from './templates';
+import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, COMPANY_DIRECTIVE, CUSTOMER_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate, customerFaultCodeTemplate, customerNoDataTemplate, type Lang } from './templates';
 import { lookupFigures, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, kodePart, fotoPartUntuk, pilihFotoPart, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
@@ -338,7 +338,8 @@ export async function generateResponseStream(
   const lemah            = ragConfidence === 'low';
   const webHibrida       = !customer && routeResult.type === 'rag_found' && routeResult.web === true && !!ragContent
     && (lemah || !(adalahLaporan(trimmed) && history.some(m => m.role === 'assistant')));
-  const pakaiWeb         = gsTechnical || webHibrida;
+  const gsCompany        = routeResult.type === 'google_search' && routeResult.mode === 'company';
+  const pakaiWeb         = gsTechnical || gsCompany || webHibrida;
   deps().meta.route      = routeResult.type === 'google_search' ? `google_${routeResult.mode}` : webHibrida ? 'rag_web' : routeResult.type;
   deps().meta.confidence = ragConfidence;
   deps().meta.degraded   = routeResult.type === 'rag_found' && routeResult.rerankDegraded === true;
@@ -416,6 +417,8 @@ export async function generateResponseStream(
       : '';
   const userText         = ragContent
     ? `${shownQuery || 'Halo'}${followUpNote}${caveat}${kasus}\n\n[${dataLabel}]\n${ragContent}${webHibrida ? `\n\n${HYBRID_DIRECTIVE(model, lemah)}` : ''}`
+    : gsCompany
+      ? `${shownQuery}\n\n${COMPANY_DIRECTIVE}`
     : gsTechnical
       ? `${shownQuery}${followUpNote}\n\n${EXTERNAL_DIRECTIVE(model)}`
       : `${shownQuery || 'Halo'}${followUpNote}`;

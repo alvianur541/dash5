@@ -34,3 +34,4 @@ export { symptomSnippet } from '../src/rag/symptom';
 export { registerEvidence, evidenceFor, evidenceBlocks } from '../src/evidence';
 export { tighteningTorqueRows } from '../src/tightening';
 export { selectFigures, sesuaikanKonteks, konteksGambar, figurePromptNote, lookupFigures, rpcTerms, intentCadangan, intentDariRag, saringDenganJawaban, FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, MAX_PHOTO_FIGURES, CATATAN_GAMBAR_MENYUSUL, potonganKatalog, cocokKatalog, petakanKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, kodePart, pilihFotoPart } from '../src/figures';
+export { tanyaPerusahaan } from '../src/routes';

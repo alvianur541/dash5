@@ -6,7 +6,7 @@ import { weightComponent } from './rag/manual';
 
 interface IntentAnalysis {
   shouldSearch: boolean;
-  searchType: 'technical' | 'parts' | 'general' | 'off_topic';
+  searchType: 'technical' | 'parts' | 'general' | 'company' | 'off_topic';
   optimizedQuery: string;
 }
 
@@ -90,12 +90,13 @@ export function fastPartsQuery(raw: string): string | null {
   return cleanOptimizedQuery(query);
 }
 
-const INTENT_SYS_PROMPT = `You are the query classifier for Hitachi/KCM service documentation. Read the technician's latest request (including Indonesian typos/slang) and return ONLY one line of JSON: {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}.
+const INTENT_SYS_PROMPT = `You are the query classifier for Hitachi/KCM service documentation. Read the technician's latest request (including Indonesian typos/slang) and return ONLY one line of JSON: {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"company"|"off_topic","optimizedQuery":"<2-10 words>"}.
 
 searchType:
 - technical: diagnosis, fault, operation, repair/overhaul steps, weight/dimensions, torque, pressure, clearance, wiring, fluids/grades (solar/Dexlite/B50), electrical concepts, spec calculations. Failure after service/at stated hours = technical.
 - parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list, or scheduled service parts ("<N> hour service maintenance parts"). Separate parts list (parts) from install steps (technical).
-- general: greetings, assistant/user/time questions, translation/language switch. off_topic: unrelated/corporate/rumor. Both → shouldSearch=false, optimizedQuery="".
+- company: facts about Hexindo Adiperkasa (branches, addresses, contacts, opening hours, services, programs), Hitachi Construction Machinery company/products/news, LANDCROS, ConSite, Global e-Service, KCM/Kawasaki brand → shouldSearch=false, optimizedQuery = short web query (e.g. "Hexindo Adiperkasa cabang Sampit alamat").
+- general: greetings, assistant/user/time questions, translation/language switch. off_topic: unrelated topics, rumors, stock price, politics. general/off_topic → shouldSearch=false, optimizedQuery="".
 
 optimizedQuery (English manual terms, no model name): host assembly + component + attribute/action/symptom. Keep literal PN/codes, named doc, pump/port/pin number, side, mode, trigger. Never drop measurement attributes (berat→weight, diameter, panjang→length, tekanan→pressure, torsi→torque, clearance, kapasitas→capacity). Weight/dimension/clearance = technical.
 Short answers to AI's last question ("iya di gigi 2", "yang kiri") must restate component + symptom + new detail. Use prior turns only for references/accepted offer/short follow-up; topic change follows new request.
@@ -125,7 +126,7 @@ export async function analyzeIntent(
     const jsonStr   = jsonStart !== -1 && jsonEnd > jsonStart ? raw.slice(jsonStart, jsonEnd + 1) : '';
     if (!jsonStr) throw new Error('No JSON in INTENT_MODEL output');
     const parsed = JSON.parse(jsonStr) as IntentAnalysis;
-    const validTypes = ['technical', 'parts', 'general', 'off_topic'] as const;
+    const validTypes = ['technical', 'parts', 'general', 'company', 'off_topic'] as const;
     const searchType = validTypes.includes(parsed.searchType) ? parsed.searchType : 'technical';
     const rawQuery = parsed.optimizedQuery?.trim() || userInput;
     return {

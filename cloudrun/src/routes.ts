@@ -149,7 +149,7 @@ export function detectForeignModel(query: string, activeModel: string): string |
 export type RagRouteResult =
   | { type: 'rag_found';  content: string; dataLabel: string; web?: boolean; confidence?: Confidence; aspectConfidence?: Array<{ aspect: string; status: 'found' | 'missing'; confidence: Confidence; sources: Array<RerankSource | undefined> }>; rerankDegraded?: boolean; evidence?: EvidenceDocument[]; rerankSource?: RerankSource }
   | { type: 'rag_canned'; text: string }
-  | { type: 'google_search'; mode: 'casual' | 'technical' };
+  | { type: 'google_search'; mode: 'casual' | 'technical' | 'company' };
 
 export function streamCanned(text: string, onChunk: (text: string) => void): string {
   const CHUNK_SIZE = 80;
@@ -492,6 +492,13 @@ const CASUAL_EXACT = new Set([
 
 export function isCasualExact(s: string): boolean { return CASUAL_EXACT.has(normalizeCasual(s)); }
 
+const PERUSAHAAN_RE = /\b(?:hexindo(?!\s*parts)|hitachi\s+construction|hitachi\s+cm\b|hitachicm|landcros|consite|global\s*e-?\s*service|kawasaki\s+(?:construction|kcm))/i;
+const INFO_PERUSAHAAN_RE = /\b(?:alamat\w*|almt|cabang\w*|kantor\w*|lokasi\w*|di\s*mana|dimana|dmn|dmna|kontak|contact|telepon|telpon|telp|tlp|whatsapp|wa|email|website|situs|jam\s+(?:buka|kerja|operasional)|profil|sejarah|didirikan|direktur|apa\s+itu|siapa|layanan|program|aplikasi|address|branch\w*|office|phone|where)\b/i;
+const NAMA_LAYANAN_RE = /\b(?:landcros|consite|global\s*e-?\s*service)\b/i;
+export function tanyaPerusahaan(s: string): boolean {
+  return PERUSAHAAN_RE.test(s) && (INFO_PERUSAHAAN_RE.test(s) || NAMA_LAYANAN_RE.test(s));
+}
+
 function normalizeCasual(s: string): string {
   return s.toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
@@ -547,6 +554,11 @@ export async function resolveNaturalLanguageQuery(
     return { type: 'google_search', mode: 'casual' };
   }
 
+  if (tanyaPerusahaan(trimmed)) {
+    console.info('[intent] info perusahaan terdeteksi deterministik — web');
+    return { type: 'google_search', mode: 'company' };
+  }
+
   const resolved = questionFor(trimmed, history, model);
   const keluhanBaru = isSymptomQuery(resolved.text) && !isPartsQuery(resolved.text);
   const topikTeknisBaru = (resolved.userContext.length === 0 || resolved.userContext.every(u => isSymptomQuery(u) && !isPartsQuery(u)))
@@ -567,6 +579,7 @@ export async function resolveNaturalLanguageQuery(
     ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: resolved.text }
     : rawIntent;
   const intent = unitFeatureIntent(resolved.text, coercedIntent);
+  if (intent.searchType === 'company') return { type: 'google_search', mode: 'company' };
   if (intent.searchType === 'off_topic') return { type: 'rag_canned', text: offTopicTemplate(trimmed, history, deps().langHint) };
   if (!intent.shouldSearch) return { type: 'google_search', mode: 'casual' };
 
