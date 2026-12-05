@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAuthToken, supabase } from '../services/supabase';
 import { authHeaders, PROXY_URL } from '../services/ai';
-import { pcm16, createMonoResampler, createEchoGate, liveSocketUrl, louderOutput } from '../lib/liveAudio';
+import { pcm16, createMonoResampler, createEchoGate, createBargeIn, rms, liveSocketUrl, louderOutput } from '../lib/liveAudio';
 import { createLiveTranscript } from '../lib/liveTranscript';
 import { boundLiveHistory } from '../../cloudrun/src/liveContext';
 import type { Message } from '../types';
@@ -92,12 +92,23 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
             if (stopped) return;
             const input = ctx.createMediaStreamSource(mic);
             processor = ctx.createScriptProcessor(2048, 1, 1);
-            const pending: number[] = []; const resample = createMonoResampler(ctx.sampleRate);
+            const pending: number[] = []; const preroll: number[] = []; const resample = createMonoResampler(ctx.sampleRate); const barge = createBargeIn();
             processor.onaudioprocess = e => {
               if (stopped || ws?.readyState !== WebSocket.OPEN) return;
-              if (!gate.open(Date.now())) { pending.length = 0; return; }
               const channels = Array.from({ length: e.inputBuffer.numberOfChannels }, (_, i) => e.inputBuffer.getChannelData(i));
-              pending.push(...resample(channels));
+              const chunk = resample(channels); const now = Date.now();
+              if (!gate.open(now)) {
+                pending.length = 0;
+                preroll.push(...chunk);
+                if (preroll.length > 9600) preroll.splice(0, preroll.length - 9600);
+                if (!barge.feed(rms(chunk), now)) return;
+                barge.reset();
+                if (playing.size) interruptRef.current(); else gate.cut(now);
+                pending.push(...preroll.splice(0));
+              } else {
+                preroll.length = 0;
+                pending.push(...chunk);
+              }
               while (pending.length >= 640) {
                 if (ws.bufferedAmount > 65536) { stop('Jaringan lambat. Gunakan chat teks.'); return; }
                 const bytes = pcm16(new Float32Array(pending.splice(0, 640)));

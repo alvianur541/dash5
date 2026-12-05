@@ -36,6 +36,10 @@ test('Live answers immediately while the search runs in parallel, with friendly 
  assert.doesNotMatch(p, /"(siap|waduh)/i);
  assert.match(p, /jangan.*(waduh|siap)/i); assert.match(p, /HASIL ALAT/); assert.match(p, /tanpa bicara dulu/i);
 });
+test('voice prompt: technician may cut in by talking; the assistant listens and follows, no restart', () => {
+ const p = makeSetup('p', 'us-central1', 'ZX200-5G').setup.systemInstruction.parts[0].text;
+ assert.match(p, /DISELA:[^\n]*berhenti dan dengarkan/); assert.match(p, /jangan mengulang jawaban sebelumnya dari awal/);
+});
 test('misheard workshop terms are confirmed or searched again, never answered "no data" twice', () => {
  const p = makeSetup('p', 'us-central1', 'ZX200-5G').setup.systemInstruction.parts[0].text;
  assert.match(p, /flywheel/); assert.match(p, /salah dengar/i); assert.match(p, /cari lagi[^.]*WAJIB panggil ask_technical/i);
