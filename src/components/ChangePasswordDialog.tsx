@@ -4,7 +4,7 @@ import { CheckCircle2, Loader2 } from 'lucide-react';
 import { supabase } from '../services/supabase';
 import { useAuth } from './AuthProvider';
 
-const INPUT_CLASS = 'w-full px-3 py-2.5 rounded-xl text-[16px] outline-none bg-[var(--bg-app)] border border-[var(--border-main)] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--accent-main)]/50 transition-colors';
+const INPUT_CLASS = 'password-field w-full px-3 py-2.5 rounded-xl text-[16px] bg-[var(--bg-app)] border border-[var(--border-main)] text-[var(--text-primary)] transition-colors';
 
 function pwErrorText(msg = ''): string {
   if (/different from the old/i.test(msg)) return 'Password baru harus berbeda dari password lama.';
@@ -92,26 +92,30 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
               </div>
             ) : (
               <form onSubmit={submit} className="space-y-2.5">
-                <input
-                  type="password"
-                  value={pwNew}
-                  onChange={e => setPwNew(e.target.value)}
-                  placeholder="Password baru"
-                  required
-                  minLength={6}
-                  autoComplete="new-password"
-                  autoFocus
-                  className={INPUT_CLASS}
-                />
-                <input
-                  type="password"
-                  value={pwConfirm}
-                  onChange={e => setPwConfirm(e.target.value)}
-                  placeholder="Konfirmasi password"
-                  required
-                  autoComplete="new-password"
-                  className={INPUT_CLASS}
-                />
+                <label className="grid gap-1.5 text-[13px] font-medium text-[var(--text-secondary)]">
+                  <span>Password baru</span>
+                  <input
+                    type="password"
+                    value={pwNew}
+                    onChange={e => setPwNew(e.target.value)}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    autoFocus
+                    className={INPUT_CLASS}
+                  />
+                </label>
+                <label className="grid gap-1.5 text-[13px] font-medium text-[var(--text-secondary)]">
+                  <span>Konfirmasi password</span>
+                  <input
+                    type="password"
+                    value={pwConfirm}
+                    onChange={e => setPwConfirm(e.target.value)}
+                    required
+                    autoComplete="new-password"
+                    className={INPUT_CLASS}
+                  />
+                </label>
                 {error && <p role="alert" className="text-[12px] text-[var(--status-danger)]">{error}</p>}
                 <div className="flex gap-2.5 pt-1">
                   <button
