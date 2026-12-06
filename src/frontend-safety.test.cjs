@@ -16,6 +16,14 @@ test('startup purges all legacy answer generations without deleting user session
   assert.deepEqual([...entries.keys()], ['dash-sessions-user']);
 });
 
+test('CSP connect-src lists exact hosts and covers the Live backend', () => {
+  const connect = read('../public/_headers').match(/connect-src([^;]+);/)?.[1].trim().split(/\s+/) ?? [];
+  assert.ok(!connect.includes('https:') && !connect.includes('wss:') && !connect.some(s => s.includes('*')));
+  const live = read('../vite.config.ts').match(/VITE_LIVE_BACKEND_URL.*?'(https:\/\/[^']+)'/)?.[1];
+  assert.ok(live, 'Live backend URL not found in vite.config.ts');
+  assert.ok(connect.includes(live) && connect.includes(live.replace(/^https:/, 'wss:')));
+});
+
 test('CSP allows no inline script and index.html carries none', () => {
   const headers = read('../public/_headers');
   const scriptSrc = headers.match(/script-src([^;]+);/)?.[1] ?? '';
