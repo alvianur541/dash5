@@ -640,7 +640,22 @@ img {
 .welcome-header {
   margin: auto; max-width: 100%; display: grid; justify-items: center; text-align: center;
 }
-.welcome-header .unit-icon { width: min(70cqw, 58cqh, 360px); height: auto; }
+.welcome-header > :is(.unit-icon, .excavator-preview) { width: min(70cqw, 58cqh, 360px); height: auto; }
+.excavator-preview { position: relative; aspect-ratio: 4 / 3; }
+.excavator-preview .unit-icon, .excavator-view, .excavator-view model-viewer { display: block; width: 100%; height: 100%; }
+.excavator-view { position: absolute; inset: 0; }
+.excavator-view model-viewer::part(default-progress-bar) { display: none; }
+.excavator-open, .excavator-close {
+  position: absolute; inset: auto 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  gap: 5px; min-height: 32px; padding: 4px 9px; border: 1px solid var(--border-main);
+  border-radius: 9px; background: var(--bg-card); color: var(--text-primary); font: 600 12px/1.4 var(--font-ui); cursor: pointer;
+}
+.excavator-close { inset: 0 0 auto auto; min-width: 32px; padding: 3px; }
+@media (pointer: coarse) {
+  .excavator-open::after, .excavator-close::after { content: ''; position: absolute; inset: -6px; }
+}
+.excavator-hint { position: absolute; left: 0; bottom: 0; color: var(--text-muted); font: 500 11px/1.4 var(--font-ui); pointer-events: none; }
+.excavator-preview:has(.excavator-open) .excavator-hint:not(:empty) { bottom: 34px; }
 .welcome-header h1 {
   margin-top: 18px; max-width: 100%; display: block; white-space: nowrap;
   font: 700 clamp(14px, calc(100cqi / (var(--len, 29) * .56 + 2.4)), 36px)/1.25 var(--font-heading); color: var(--text-primary);
@@ -706,12 +721,12 @@ img {
   .composer-surface .live-start { padding-inline: 7px; margin-right: 2px; }
 }
 @container welcome (max-height: 240px) {
-  .welcome-header .unit-icon { width: min(128px, 48cqh); }
+  .welcome-header > :is(.unit-icon, .excavator-preview) { width: min(128px, 48cqh); }
   .welcome-header h1 { margin-top: 6px; }
   .welcome-subtitle { display: none; }
 }
 @container welcome (max-height: 145px) {
-  .welcome-header .unit-icon { display: none; }
+  .welcome-header > :is(.unit-icon, .excavator-preview) { display: none; }
 }
 @container welcome (max-height: 96px) {
   .welcome-header h1 { margin: 0; }
