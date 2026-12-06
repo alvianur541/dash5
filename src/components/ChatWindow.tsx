@@ -175,7 +175,7 @@ const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?
 const TOTAL_ROW_RE = /^(?:sub-?total|total)\b/i;
 
 const RP_CELL_RE = /^rp\.?\s?[\d.,]+$/i;
-const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|ketik pn untuk cek|not available|check failed(, please resend)?|type the pn to check)\.?$/i;
+const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|situs harga gangguan|ketik pn untuk cek|not available|check failed(, please resend)?|price site unavailable|type the pn to check)\.?$/i;
 const PRICE_HEAD_RE = /^(harga(?:\s+satuan|\s+total)?|sub-?total|total|(?:unit\s+)?price)(?:\s*\(?(?:rp|idr)\)?)?$/i;
 const tanpaRp = (c: React.ReactNode): React.ReactNode =>
   typeof c === 'string' ? c.replace(/^\s*rp\.?\s?/i, '')

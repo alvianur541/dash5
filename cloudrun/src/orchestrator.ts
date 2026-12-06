@@ -13,7 +13,7 @@ import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, nam
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, COMPANY_DIRECTIVE, CUSTOMER_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate, customerFaultCodeTemplate, customerNoDataTemplate, type Lang } from './templates';
-import { lookupFigures, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, kodePart, fotoPartUntuk, pilihFotoPart, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
+import { lookupFigures, arahPemasangan, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, kodePart, fotoPartUntuk, pilihFotoPart, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
 import { isFrontAttachmentPinSpec, stripOtherManualAssemblies } from './rag/terms';
@@ -301,7 +301,7 @@ export async function generateResponseStream(
     const scoped = resolved.assembly && !cocok.component.includes('+')
       ? { ...cocok, assembly: resolved.assembly, component: stripOtherManualAssemblies(cocok.component, resolved.assembly) }
       : cocok;
-    const it: FigureIntent = scoped.show === 'none' && figCfg.autoOnPn && scoped.partNumbers.length ? { ...scoped, show: 'helpful', purpose: 'urai' } : scoped;
+    const it: FigureIntent = arahPemasangan(scoped.show === 'none' && figCfg.autoOnPn && scoped.partNumbers.length ? { ...scoped, show: 'helpful', purpose: 'urai' } : scoped, trimmed);
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !(figCfg.autoOnPn && it.partNumbers.length))) return { intent: it, figures: [], more: [] };
     const emb = it.component && !it.partNumbers.length ? () => getEmbedding(it.component) : null;
     return lookupFigures(model, { ...it, source: figureSource }, emb);

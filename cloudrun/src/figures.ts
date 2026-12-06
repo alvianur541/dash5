@@ -82,6 +82,8 @@ const PROSEDUR: Partial<Record<FigurePurpose, RegExp>> = {
 };
 
 const TAG_SALAH_MESIN = new Set(['main pump', 'pompa utama', 'pompa hidrolik', 'pompa pilot', 'jok', 'kursi']);
+const POMPA_LAIN_RE = /\b(?:fuel|feed|coolant|water|oil|priming|vacuum|refuell?ing|injection|lube|grease)[\s_-]+pump\b/i;
+const PERFORMANCE_TEST_RE = /\((?:machine|operational) performance test\)/i;
 const SPEC_FIGURE_RE = /\b(?:dimensions?|working ranges?|specifications?|maintenance standards?|pin and bushing|lifting capacit\w*|refill capacit\w*|component weights?|operating weight|tightening|torque)\b/i;
 
 function bobotMesin(p: FigurePurpose, t: string): number {
@@ -119,7 +121,8 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
     case 'tes': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 3 : 5) : ws ? 0 : op ? 0 : -3;
     case 'troubleshooting': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 5 : 3) : op && !layout ? 2 : cd ? 1 : -4;
     case 'foto_unit': return -6;
-    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : ws && c.keywords.includes('maintenance standard') ? 5 : ws && /^Removal and Installation\b/i.test(c.title) ? 1 : -4;
+    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : ws && c.keywords.includes('maintenance standard') ? 5
+      : ts && PERFORMANCE_TEST_RE.test(c.title) ? 5 : ws && /^Removal and Installation\b/i.test(c.title) ? 1 : -4;
     case 'perawatan': case 'pengoperasian': return om ? 5 : -2;
     default: return op ? 2 : cd ? 1 : ws || pc ? -2 : 0;
   }
@@ -149,10 +152,11 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (c.kategori === 'ENGINE MANUAL' && it.purpose === 'tes' && /\bspecial tool:/i.test(c.title)
     && !/\b(?:special tool|sst|tool number|installer|remover)\b/i.test(it.component)) return null;
   if (it.purpose === 'spesifikasi' && /\bworking range\b/i.test(it.component) && !/\bworking ranges?\b/i.test(c.title)) return null;
+  if (it.purpose === 'spesifikasi' && it.show !== 'explicit' && !it.component.trim() && !c.pn_hit) return null;
   const w = tabelSeri ? 6 : bobotSumber(it.purpose, c);
   if (w <= -4 && !c.pn_hit) return null;
   const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : '';
-  const kw = c.kategori === 'ENGINE MANUAL' ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
+  const kw = c.kategori === 'ENGINE MANUAL' || POMPA_LAIN_RE.test(c.title) ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
   const assembly = it.assembly ?? singleManualAssembly(it.component);
   if (assembly && !c.pn_hit) {
     const titleAssemblies = manualAssemblies(c.title);
@@ -559,6 +563,12 @@ const TUJUAN_RE: Array<[RegExp, FigurePurpose]> = [
   [/\b(?:foto\w*|photo\w*)\b/i, 'foto_unit'],
 ];
 const BUANG_RE = /\b(?:lanjutan\s+teknisi|gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|pictures?|images?|drawings?|schematics?|photos?|send|show|give|please|the|of|me|skema\w*|diagram\w*|wiring|circuit\w*|rangkaian|konektor\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|tolong|coba|kirim\w*|tampilkan|lihat|minta|cek|cara|kerja|fungsi\w*|detail(?:ed)?|dong|ya|nya|di|ke|dan|yang|yg|untuk|utk|ada?|ngga?k?|gak|ga|mana|mna|saya|sy|berat|weight|berapa|brp)\b/gi;
+
+const KATA_PASANG_RE = /\b(?:pasang\w*|masang\w*|install\w*|reassembl\w*)\b/i;
+const KATA_LEPAS_RE = /\b(?:lepas\w*|bongkar\w*|copot\w*|turun\w*|remov\w*|ganti\w*|replac\w*)\b/i;
+export function arahPemasangan(it: FigureIntent, text: string): FigureIntent {
+  return it.purpose === 'lepas_pasang' && KATA_PASANG_RE.test(text) && !KATA_LEPAS_RE.test(text) ? { ...it, purpose: 'rakit' } : it;
+}
 
 export function intentCadangan(text: string): FigureIntent | null {
   if (!wantsFigure(text)) return null;

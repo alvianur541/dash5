@@ -29,6 +29,11 @@ const BATAS_MS = 2_800;
 const PARALEL = 6;
 const JEDA_ULANG_MS = 350;
 let caches = new WeakMap<object, Map<string, WebPart[]>>();
+const JEDA_GANGGUAN_MS = 5 * 60_000;
+const BATAS_GAGAL_BERUNTUN = 3;
+let gagalBeruntun = 0;
+let gangguanSampai = 0;
+export const situsHargaGangguan = (): boolean => Date.now() < gangguanSampai;
 
 export type HasilWeb = Map<string, WebPart[] | null>;
 
@@ -106,6 +111,11 @@ export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilW
   const daftar = [...new Set(pns.map(p => p.toUpperCase().trim()).filter(p => p.length >= 4 && !isPartBulletin(p)))].slice(0, maks);
   if (!cari || !daftar.length) return hasil;
   const t0 = Date.now();
+  if (situsHargaGangguan()) {
+    for (const pn of daftar) { const c = cache.get(pn); hasil.set(pn, c ?? null); if (c) catatFoto(request, c); }
+    console.info('[hexparts] %d PN dilewati: situs gangguan (%ds lagi)', daftar.length, Math.ceil((gangguanSampai - t0) / 1000));
+    return hasil;
+  }
   let gagal = 0;
   const satu = async (pn: string): Promise<void> => {
     const c = cache.get(pn);
@@ -130,12 +140,22 @@ export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilW
   await Promise.all(Array.from({ length: Math.min(PARALEL, antre.length) }, async () => {
     for (let pn = antre.shift(); pn; pn = antre.shift()) await satu(pn);
   }));
+  const dijawab = [...hasil.values()].filter(v => v !== null).length;
+  if (dijawab) gagalBeruntun = 0;
+  else if (gagal && !request.aborted?.()) {
+    gagalBeruntun += gagal;
+    if (gagalBeruntun >= BATAS_GAGAL_BERUNTUN) {
+      gangguanSampai = Date.now() + JEDA_GANGGUAN_MS;
+      gagalBeruntun = 0;
+      console.warn('[hexparts] situs tidak merespons %d PN beruntun — cek harga dilewati %d menit', BATAS_GAGAL_BERUNTUN, JEDA_GANGGUAN_MS / 60_000);
+    }
+  }
   console.info('[hexparts] %d PN → %d ketemu, %d gagal (%dms)', daftar.length,
     [...hasil.values()].filter(v => v?.length).length, gagal, Date.now() - t0);
   return hasil;
 }
 
-export function resetHargaWebCache(): void { caches = new WeakMap(); }
+export function resetHargaWebCache(): void { caches = new WeakMap(); gagalBeruntun = 0; gangguanSampai = 0; }
 
 export const adaHarga = (hasil: HasilWeb, pn?: string): boolean =>
   pn ? !!hasil.get(pn.toUpperCase())?.length : [...hasil.values()].some(v => v?.length);
@@ -148,7 +168,10 @@ export function blokHargaWeb(hasil: HasilWeb): string {
   const baris = entri.flatMap(([, v]) => v ?? []).map(p => `  ${p.pn.padEnd(22)} | ${p.nama.padEnd(30)} | ${p.harga}`);
   const head = baris.length ? `\n  Part Number            | Description                    | Harga\n${baris.join('\n')}` : '';
   const tidakAda = kosong.length ? `\n  Dicek, TIDAK ADA di hexindoparts.com: ${kosong.join(', ')}` : '';
-  const error = gagal.length ? `\n  GAGAL dicek (hexindoparts.com sedang tidak merespons): ${gagal.join(', ')}` : '';
+  const error = !gagal.length ? ''
+    : situsHargaGangguan()
+      ? `\n  GAGAL dicek — situs hexindoparts.com sedang gangguan (tidak bisa diakses beberapa menit terakhir; kirim ulang TIDAK membantu, jangan menyuruh teknisi kirim ulang): ${gagal.join(', ')}`
+      : `\n  GAGAL dicek (hexindoparts.com sedang tidak merespons): ${gagal.join(', ')}`;
   return `[HARGA HEXINDOPARTS.COM — harga terkini toko online resmi Hexindo]${head}${tidakAda}${error}`;
 }
 
@@ -385,7 +408,9 @@ function barisSebelumnya(text: string): Array<{ pn: string; qty: number; shown: 
 }
 
 export async function lengkapiHarga(text: string, promo: Map<string, Set<string>> = new Map(), sebelumnya = '', lang: 'id' | 'en' = 'id'): Promise<string> {
-  const failed = lang === 'en' ? 'Check failed, please resend' : 'Gagal dicek, kirim ulang';
+  const failed = situsHargaGangguan()
+    ? (lang === 'en' ? 'Price site unavailable' : 'Situs harga gangguan')
+    : (lang === 'en' ? 'Check failed, please resend' : 'Gagal dicek, kirim ulang');
   const kosong = lang === 'en' ? 'Not available' : 'Belum tersedia';
   const baris = text.split('\n');
   const angka = (s: string) => s.replace(/\D/g, '');
