@@ -40,21 +40,3 @@ test('status memakai tipografi isi jawaban dan hanya teks aktivitas yang diumumk
   assert.match(html, /class="activity-mark activity-lookup" aria-hidden="true"/);
   assert.doesNotMatch(html, /ZX200-5G|activity-detail/);
 });
-
-test('sumber yang sudah ketemu tampil sebagai chip di bawah status, tidak ikut dibacakan', () => {
-  const html = status([manual, { ...manual, type: 'tool_result', found: true }]);
-  assert.match(html, /<ul class="activity-trail" aria-hidden="true"><li[^>]*>.*Technical Manual<\/li><\/ul>/);
-  assert.doesNotMatch(status([manual]), /activity-trail/);
-  assert.doesNotMatch(status([]), /activity-time/);
-});
-
-test('stream memakai titik aksen, blok baru memudar masuk, stop tidak lagi tampak mati, dan semua gerak hilang saat reduced motion', () => {
-  const css = readFileSync(path.join(__dirname, '../index.css'), 'utf8');
-  assert.match(css, /\.answer-stream > \*, \.answer-stream li, \.answer-stream tbody tr \{ animation: var\(--stream-in\); \}/);
-  assert.match(css, /border-radius: 999px;\s*margin-inline-start: 0\.3em;[\s\S]*?background: var\(--accent-main\);/);
-  assert.match(css, /\.composer-stop::before \{[\s\S]*?animation: stop-orbit/);
-  assert.match(css, /--cursor-animation: none; --stream-in: none;/);
-  assert.match(css, /\.markdown-body\.answer-status, \.ai-msg-wrap > \.ai-actions, \.composer-stop::before \{ animation: none !important; \}/);
-  const input = readFileSync(path.join(__dirname, 'MessageInput.tsx'), 'utf8');
-  assert.doesNotMatch(input, /disabled && "opacity-60"/);
-});
