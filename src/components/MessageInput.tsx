@@ -301,8 +301,8 @@ export function MessageInput({
                   </>
                 ) : (
                   <>
-                    <Loader2 className="w-3 h-3 text-[var(--accent-main)] animate-spin shrink-0" />
-                    <span className="text-[12px] text-[var(--accent-main)] font-medium">Menyusun pertanyaan…</span>
+                    <Loader2 className="w-3 h-3 text-[var(--accent-ink)] animate-spin shrink-0" />
+                    <span className="text-[12px] text-[var(--accent-ink)] font-medium">Menyusun pertanyaan…</span>
                   </>
                 )}
               </m.div>
@@ -435,7 +435,7 @@ export function MessageInput({
           )}
         </AnimatePresence>
 
-        <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)] opacity-70">
+        <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)]">
           <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>
         </div>
 

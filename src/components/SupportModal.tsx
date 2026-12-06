@@ -133,7 +133,7 @@ function InstallGuide() {
       <ol className="space-y-1.5">
         {steps.map((text, i) => (
           <li key={i} className="flex items-start gap-3 px-3 py-2 rounded-xl bg-[var(--bg-app)] border border-[var(--border-main)]">
-            <span className="w-5 h-5 rounded-full bg-[var(--accent-main)]/12 text-[var(--accent-main)] text-[11px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
+            <span className="w-5 h-5 rounded-full bg-[var(--accent-main)]/12 text-[var(--accent-ink)] text-[11px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
             <span className="text-[12.5px] text-[var(--text-secondary)] leading-snug">{text}</span>
           </li>
         ))}
@@ -187,7 +187,7 @@ function CatalogPanel() {
 
         {loading && (
           <div className="flex items-center gap-2 py-2">
-            <Loader2 size={13} className="animate-spin text-[var(--accent-main)]" />
+            <Loader2 size={13} className="animate-spin text-[var(--accent-ink)]" />
             <span className="text-[12px] text-[var(--text-muted)]">Memuat daftar dokumen...</span>
           </div>
         )}
@@ -203,10 +203,10 @@ function CatalogPanel() {
               <details key={model} className="group/model rounded-lg border border-[var(--border-main)] overflow-hidden">
                 <summary className="flex items-center justify-between px-3 py-1.5 bg-[var(--accent-main)]/6 cursor-pointer list-none select-none">
                   <div className="flex items-center gap-2">
-                    <Database size={10} className="text-[var(--accent-main)] shrink-0" />
-                    <span className="text-[11.5px] font-bold text-[var(--accent-main)] tracking-wide">{model}</span>
+                    <Database size={10} className="text-[var(--accent-ink)] shrink-0" />
+                    <span className="text-[11.5px] font-bold text-[var(--accent-ink)] tracking-wide">{model}</span>
                   </div>
-                  <span className="text-[var(--accent-main)]/60 text-[10px] group-open/model:rotate-180 transition-transform duration-200">▾</span>
+                  <span className="text-[var(--accent-ink)]/60 text-[10px] group-open/model:rotate-180 transition-transform duration-200">▾</span>
                 </summary>
                 <div className="divide-y divide-[var(--border-main)]">
                   {entries.sort((a, b) => a.kategori.localeCompare(b.kategori)).map(({ kategori }) => (
@@ -257,7 +257,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
             <div className="flex items-center justify-between px-5 pt-3 sm:pt-5 pb-4 border-b border-[var(--border-main)]">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-xl bg-[var(--accent-main)]/12 flex items-center justify-center shrink-0">
-                  <MessageCircleQuestion size={16} className="text-[var(--accent-main)]" />
+                  <MessageCircleQuestion size={16} className="text-[var(--accent-ink)]" />
                 </div>
                 <p className="text-[17px] font-heading font-semibold text-[var(--text-primary)]">Bantuan & Support</p>
               </div>
@@ -311,10 +311,10 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
                 className="flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-[var(--accent-main)]/8 border border-[var(--accent-main)]/20 hover:bg-[var(--accent-main)]/14 active:scale-[0.98] transition-all group"
               >
                 <div className="flex items-center gap-3">
-                  <Mail size={14} className="text-[var(--accent-main)]" />
-                  <span className="text-[12.5px] font-medium text-[var(--accent-main)]">alvianur@dash5.id</span>
+                  <Mail size={14} className="text-[var(--accent-ink)]" />
+                  <span className="text-[12.5px] font-medium text-[var(--accent-ink)]">alvianur@dash5.id</span>
                 </div>
-                <ExternalLink size={12} className="text-[var(--accent-main)]/60 group-hover:text-[var(--accent-main)] transition-colors" />
+                <ExternalLink size={12} className="text-[var(--accent-ink)]/60 group-hover:text-[var(--accent-ink)] transition-colors" />
               </a>
             </div>
           </m.div>

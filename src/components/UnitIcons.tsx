@@ -21,15 +21,16 @@ const modelPhotos: Record<UnitModel, string> = {
   'ZW140': 'zw140-7',
 };
 
-type PhotoProps = ({ model: UnitModel } | { family: MachineKind }) & { width?: number };
+type PhotoProps = ({ model: UnitModel } | { family: MachineKind }) & { width?: number; priority?: boolean };
 
 export function UnitIcon(props: PhotoProps) {
-  const { width = 64 } = props;
+  const { width = 64, priority = false } = props;
   const src = 'model' in props
     ? `/unit-models/${modelPhotos[props.model]}.webp`
     : `/unit-families/${props.family}.webp`;
   return (
     <img className="unit-icon" src={src} alt="" draggable={false}
-      width={width} height={Math.round(width * 3 / 4)} />
+      width={width} height={Math.round(width * 3 / 4)}
+      loading={priority ? 'eager' : 'lazy'} decoding="async" fetchPriority={priority ? 'high' : 'auto'} />
   );
 }

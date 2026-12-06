@@ -30,10 +30,10 @@ const REVEAL_EASE = [0.65, 0, 0.35, 1] as const;
 type Arah = RevealOrigin | null;
 
 const appLayer: Variants = {
-  hidden: (o: Arah): TargetAndTransition => o ? { clipPath: lingkaran(o, 0) } : { opacity: 0, scale: 0.985, filter: 'blur(6px)' },
+  hidden: (o: Arah): TargetAndTransition => o ? { clipPath: lingkaran(o, 0) } : { opacity: 0, scale: 0.985 },
   show: (o: Arah): TargetAndTransition => o
     ? { clipPath: lingkaran(o, o.r), transition: { duration: 0.72, ease: REVEAL_EASE }, transitionEnd: { clipPath: 'none' } }
-    : { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.5, ease: SCREEN_EASE }, transitionEnd: { filter: 'none' } },
+    : { opacity: 1, scale: 1, transition: { duration: 0.5, ease: SCREEN_EASE } },
   exit: (o: Arah): TargetAndTransition => o
     ? { clipPath: [lingkaran(o, o.r), lingkaran(o, 0)], transition: { duration: 0.62, ease: REVEAL_EASE } }
     : { opacity: 0, scale: 0.97, filter: 'blur(8px)', transition: { duration: 0.34, ease: SCREEN_EASE } },
@@ -111,7 +111,7 @@ export default function App() {
         {screen === 'loading' ? (
           <m.div key="loading" className="screen-layer flex items-center justify-center bg-[var(--bg-app)]"
             exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-            <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
+            <Loader2 className="w-10 h-10 text-[var(--accent-ink)] animate-spin" />
           </m.div>
         ) : !user ? (
           <m.div key="login" className="screen-layer is-login bg-[var(--bg-app)]" variants={loginLayer} exit="exit">
@@ -171,7 +171,7 @@ export default function App() {
                   <RotateCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
                 </button>
               </div>
-              <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelSheet}>
+              <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`${selectedModel}, ganti unit`} aria-haspopup="dialog" aria-expanded={modelSheet}>
                 <UnitIcon model={selectedModel} width={26} />
                 <span className="topbar-model-slot">
                   <AnimatePresence mode="popLayout" initial={false}>
@@ -231,7 +231,7 @@ export default function App() {
         {welcome && (
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
-              <UnitIcon key={selectedModel} model={selectedModel} width={224} />
+              <UnitIcon key={selectedModel} model={selectedModel} width={224} priority />
               <h1 id="welcome-title" style={{ '--len': greetingHead.length + greetingTail.length } as CSSProperties}>
                 {greetingHead}
                 <span className="welcome-title-tail">{greetingTail}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span></span>

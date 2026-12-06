@@ -116,6 +116,8 @@ export function Sidebar({
       </AnimatePresence>
 
       <m.div
+        role="navigation"
+        aria-label="Menu samping"
         initial={false}
         animate={
           isMobile
@@ -168,11 +170,12 @@ export function Sidebar({
           <div className="sb-unit-selector">
             <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
             <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
-              aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelsOpen}>
+              aria-haspopup="dialog" aria-expanded={modelsOpen}>
               {family && <UnitIcon family={family.kind} width={48} />}
               <span className="unit-selector-name">
-                <strong className="sb-unit truncate">{selectedModel}</strong>
+                <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
                 <span>{family?.type}</span>
+                <span className="sr-only">, ganti unit</span>
               </span>
               <ChevronsUpDown size={15} aria-hidden="true" />
             </button>

@@ -69,8 +69,8 @@ test('sambutan mengikuti contoh: judul rata + lencana chat, kata kunci & tombol 
   assert.match(app, /<h1 id="welcome-title" style=\{\{ '--len': greetingHead\.length \+ greetingTail\.length \}/);
   assert.match(blok, /\.welcome-title-tail \{ white-space: nowrap; \}/);
   assert.match(blok, /\.welcome-chat-icon \{[^}]*vertical-align: middle[^}]*width: 1\.3em; height: 1\.3em/);
-  assert.match(blok, /\.welcome-chat-icon \{[^}]*background: color-mix\(in srgb, var\(--accent-main\) 14%, transparent\)[^}]*color: var\(--accent-main\)/);
-  assert.match(blok, /\.welcome-subtitle em \{[^}]*color: var\(--accent-main\)/);
-  assert.match(blok, /\.welcome-chip \{[^}]*color: var\(--accent-main\)[^}]*background: color-mix\(in srgb, var\(--accent-main\) 8%, transparent\)[^}]*border: 1px solid color-mix\(in srgb, var\(--accent-main\) 30%, transparent\)/);
+  assert.match(blok, /\.welcome-chat-icon \{[^}]*background: color-mix\(in srgb, var\(--accent-main\) 14%, transparent\)[^}]*color: var\(--accent-ink\)/);
+  assert.match(blok, /\.welcome-subtitle em \{[^}]*color: var\(--accent-ink\)/);
+  assert.match(blok, /\.welcome-chip \{[^}]*color: var\(--accent-ink\)[^}]*background: color-mix\(in srgb, var\(--accent-main\) 8%, transparent\)[^}]*border: 1px solid color-mix\(in srgb, var\(--accent-main\) 30%, transparent\)/);
   assert.match(blok, /\.welcome-chip::after \{[^}]*inset: -8px -4px/);
 });

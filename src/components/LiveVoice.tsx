@@ -19,7 +19,7 @@ export function LiveBar({ phase, unit, onStop }: { phase: LivePhase; unit: strin
             <PhoneOff size={18} />
           </button>
         </div>
-        <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)] opacity-70">
+        <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)]">
           <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>
         </div>
       </div>
