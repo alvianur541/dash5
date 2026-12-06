@@ -279,7 +279,7 @@ export function MessageInput({
         <div className={cn(
           "composer-surface relative",
           isRecording && "is-recording",
-          disabled && "opacity-60"
+          disabled && "is-busy"
         )}>
 
           <AnimatePresence>
