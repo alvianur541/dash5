@@ -13,13 +13,13 @@ const stage: Variants = {
 };
 
 const rise: Variants = {
-  hidden: { opacity: 0, y: 14, filter: 'blur(4px)' },
-  show: { opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.55, ease: EASE } },
+  hidden: { opacity: 0, y: 14 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: EASE } },
 };
 
 const logoIn: Variants = {
-  hidden: { opacity: 0, scale: 0.86, filter: 'blur(8px)' },
-  show: { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { type: 'spring', stiffness: 210, damping: 20, mass: 0.9 } },
+  hidden: { opacity: 0, scale: 0.86 },
+  show: { opacity: 1, scale: 1, transition: { type: 'spring', stiffness: 210, damping: 20, mass: 0.9 } },
 };
 
 const glowIn: Variants = {
@@ -94,6 +94,8 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
           <m.div variants={logoIn} className="relative flex items-center justify-center">
             <img
               src={isDark ? '/hexindo-logo-3d-dark-v2.webp' : '/hexindo-logo-3d-light-v2.webp'}
+              srcSet={isDark ? '/hexindo-logo-3d-dark-512-v2.webp 512w, /hexindo-logo-3d-dark-v2.webp 900w' : '/hexindo-logo-3d-light-512-v2.webp 512w, /hexindo-logo-3d-light-v2.webp 900w'}
+              sizes="(max-width: 341px) 75vw, 256px"
               alt="Hexindo"
               width={900}
               height={200}
@@ -172,7 +174,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
               disabled={loginLoading}
               whileHover={loginLoading ? undefined : { y: -1 }}
               whileTap={loginLoading ? undefined : { scale: 0.975 }}
-              className="login-submit w-full h-11 bg-[var(--accent-main)] text-white font-semibold rounded-xl flex items-center justify-center gap-2 disabled:cursor-not-allowed text-[14px]"
+              className="login-submit w-full h-11 bg-[var(--accent-solid)] text-white font-semibold rounded-xl flex items-center justify-center gap-2 disabled:cursor-not-allowed text-[14px]"
             >
               <AnimatePresence mode="wait" initial={false}>
                 {loginLoading ? (

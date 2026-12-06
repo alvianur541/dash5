@@ -16,7 +16,7 @@
   --bg-app:         #0B0B0D;  --bg-sidebar:     #121214;
   --bg-card:        #151517;  --bg-card-hover:  #18181B;
   --tbl-bg:         #121215;  --tbl-head-bg:    #18181C;  --tbl-border: #26262B;  --tbl-row-hover: #17171B;
-  --accent-main:    #D97757;  --accent-active:  #C2634A;
+  --accent-main:    #D97757;  --accent-active:  #C2634A;  --accent-solid:   #B5573D;
   --text-primary:   #F3F1EC;  --text-body: #DDDAD3;  --text-secondary: #C8C6C0;  --text-muted:     #A5A2AB;  --border-main:    #28282C;  --border-strong:  #3A3A40;
   --bg-user-bubble: #2A2A2E;  --border-user-bubble: #3B3B40;
   --scroll-thumb:   rgba(255, 255, 255, 0.10);
@@ -39,7 +39,7 @@
   --bg-card:        #FFFFFF;
   --bg-card-hover:  #F1EFE9;
   --tbl-bg:         #FFFFFF;  --tbl-head-bg:    #F5F3ED;  --tbl-border: rgba(0, 0, 0, 0.09);  --tbl-row-hover: #FAF9F6;
-  --accent-main:    #D97757;  --accent-active:  #C2634A;
+  --accent-main:    #D97757;  --accent-active:  #C2634A;  --accent-solid:   #B5573D;
   --text-primary:   #1A1915;  --text-body: #2C2A25;
   --text-secondary: #46443E;
   --text-muted:     #6F6C63;
@@ -1152,7 +1152,7 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
   transition: filter 0.2s, box-shadow 0.25s, opacity 0.2s;
 }
 .login-submit:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(0.94);
   box-shadow: 0 1px 0 rgba(255,255,255,0.22) inset, 0 10px 24px -8px color-mix(in srgb, var(--accent-main) 80%, transparent);
 }
 .login-submit:disabled { opacity: 0.85; }

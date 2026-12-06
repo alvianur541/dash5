@@ -104,3 +104,20 @@ test('only voice-originated user messages receive the microphone indicator', () 
   assert.match(chat, /<Mic[^>]*className="voice-message-icon"/);
   assert.match(css, /\.voice-message-icon\s*\{/);
 });
+
+test('Lighthouse: ARD manifest valid, login button contrast AA, login logo responsive and preloaded', () => {
+  const ard = JSON.parse(read('../public/.well-known/ard.json'));
+  assert.ok(Array.isArray(ard.entries));
+  const lum = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const solid = read('index.css').match(/--accent-solid:\s*(#[0-9A-Fa-f]{6})/)?.[1];
+  assert.ok(solid && 1.05 / (lum(solid) + 0.05) >= 4.5);
+  const login = read('components/LoginPage.tsx');
+  assert.match(login, /login-submit[^"]*bg-\[var\(--accent-solid\)\][^"]*text-white/);
+  assert.match(login, /srcSet=\{[^}]*-512-v2\.webp 512w/);
+  const init = read('../public/theme-init.js');
+  assert.match(init, /rel = 'preload'/);
+  assert.match(init, /-512-v2\.webp 512w/);
+  for (const t of ['dark', 'light']) assert.ok(readFileSync(path.join(__dirname, `../public/hexindo-logo-3d-${t}-512-v2.webp`)).length < 16384);
+});
