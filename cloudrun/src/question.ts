@@ -135,6 +135,14 @@ export function repeatingDrawing(raw: string, context: readonly string[]): boole
 }
 
 function zx48ManualTopic(operation: string | undefined, raw: string, context: readonly string[]): ManualTopic | undefined {
+  const request = drawingOnlyRequest(raw) ? context.at(-1) ?? raw : raw;
+  if (/\b(?:fuel\s+injection\s+pump|injection\s+pump|pompa\s+injeksi|fip)\b/i.test(request)
+      && /\b(?:pasang|memasang|pemasangan|masang|install|installation|reinstall|reinstallation)(?:nya|ny)?\b/i.test(request)
+      && !/\b(?:bongkar\w*|lepas\w*|remov\w*|ganti\w*|penggantian|replac\w*|tes|cek|ukur\w*|adjust\w*|setel\w*|torsi|torque|harga|pn|part\s*(?:no|number))\b/i.test(request)) {
+    return { component: 'injection pump', query: 'installation of fuel injection pump', purpose: 'rakit', kategori: 'ENGINE MANUAL',
+      heading: 'FUEL SYSTEM › Fuel Injection Pump › Installation of Fuel Injection Pump', matchFigureHeading: true,
+      figureDetail: /Installation of Fuel Injection Pump[^\n]*?— Figure 7-(?:23|25)\b/i };
+  }
   if (operation === 'travel motor' || operation === 'unload valve') {
     return { component: operation, query: operation + ' operation', purpose: 'cara_kerja', kategori: 'TECHNICAL MANUAL',
       heading: operation === 'travel motor' ? 'TRAVEL DEVICE - Travel Motor' : 'CONTROL VALVE - Unload Valve' };

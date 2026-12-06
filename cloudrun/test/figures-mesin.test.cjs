@@ -67,5 +67,19 @@ module.exports = async function () {
     const hasil = selectFigures(I('tes', 'starter motor'), starter, 'ZX200-5G').figures.map(f => f.title);
     t(hasil.length === 1 && /Starter inoperative/.test(hasil[0]), 'cek starter motor: gambar ukur kompresi (starter hanya disebut di kalimat langkah) tidak dipilih', hasil.join(' | '));
   }
+  const { resolveQuestion, SYSTEM_PROMPT } = require('./helpers.cjs');
+  const topic = resolveQuestion('Klo injection pump gmna cra pasangny', [{ role: 'user', content: 'Brpa pcs bautny' }], 'ZX48U-5A').manualTopic;
+  t(topic?.heading === 'FUEL SYSTEM › Fuel Injection Pump › Installation of Fuel Injection Pump' && topic?.purpose === 'rakit', 'query asli menuju bab pemasangan Yanmar, bukan bongkar');
+  const variants = [
+    fig('Fuel Injection Pump › Removal of Fuel Injection Pump — Figure 7-13: drive gear cover', EM, ['injection pump']),
+    fig('Fuel Injection Pump › Installation of Fuel Injection Pump — Figure 7-24: TNV94 - 106 model engines', EM, ['injection pump']),
+    fig('Fuel Injection Pump › Installation of Fuel Injection Pump — Figure 7-34: fuel injection pump insulator', EM, ['injection pump']),
+    fig('Fuel Injection Pump › Installation of Fuel Injection Pump — Figure 7-23: TNV82 - 88 model engines', EM, ['injection pump']),
+  ];
+  const it = { ...I('rakit', 'injection pump'), detail: topic?.figureDetail, source: EM };
+  const result = selectFigures(it, variants, 'ZX48U-5A');
+  t(result.figures.length === 1 && /7-23/.test(result.figures[0].title) && !result.suggestions?.length, 'hanya diagram pemasangan yang cocok varian');
+  t(selectFigures(it, variants.slice(0, -1), 'ZX48U-5A').reason === 'no_match', 'tanpa diagram pemasangan gear, jangan substitusi dengan gambar insulator, bongkar, atau varian lain');
+  t(/WARNING.*NOTICE.*sebelum langkah/.test(SYSTEM_PROMPT('ZX48U-5A')), 'prompt mempertahankan peringatan manual sebelum langkah');
   return done();
 };
