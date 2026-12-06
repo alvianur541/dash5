@@ -1,0 +1,71 @@
+name: Deploy Dash5 backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudrun/**'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dash5-backend-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.repository_id == '1208899524' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudrun
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: cloudrun/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.repository_id == '1208899524' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: project-12c1135d-8b33-4198-a7e
+      REGION: asia-southeast1
+      SERVICE: dash5-vertexai-proxy
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: projects/139100435287/locations/global/workloadIdentityPools/dash5-github/providers/github
+          service_account: dash5-deployer@project-12c1135d-8b33-4198-a7e.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Deploy and verify
+        shell: bash
+        run: |
+          suffix="g${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          revision="${SERVICE}-${suffix}"
+          gcloud run deploy "$SERVICE" --source=cloudrun --region="$REGION" --project="$PROJECT" \
+            --revision-suffix="$suffix" --update-labels="git-sha=${GITHUB_SHA}" --quiet
+          state=$(gcloud run services describe "$SERVICE" --region="$REGION" --project="$PROJECT" --format=json --quiet)
+          jq -e --arg rev "$revision" '.status.latestReadyRevisionName == $rev and any(.status.traffic[]; .revisionName == $rev and .percent == 100)' <<< "$state"
+          url=$(jq -er '.status.url' <<< "$state")
+          curl --fail --silent --show-error --max-time 15 --retry 3 "$url/health" | jq -e '.status == "ok"'
+          printf 'Deployed `%s` to `%s` with 100%% traffic; `/health` passed.\n' "$GITHUB_SHA" "$revision" >> "$GITHUB_STEP_SUMMARY"
