@@ -33,6 +33,8 @@ test('Live answers immediately while the search runs in parallel, with friendly 
  assert.equal(s.tools[0].functionDeclarations[0].behavior, 'NON_BLOCKING');
  const p = s.systemInstruction.parts[0].text;
  assert.match(p, /langsung/i); assert.match(p, /sambil/i);
+ assert.match(p, /tanpa mengulang pertanyaan/i);
+ assert.match(p, /kalau hasil sudah datang, langsung ke intinya/i);
  assert.doesNotMatch(p, /"(siap|waduh)/i);
  assert.match(p, /jangan.*(waduh|siap)/i); assert.match(p, /HASIL ALAT/); assert.match(p, /tanpa bicara dulu/i);
 });

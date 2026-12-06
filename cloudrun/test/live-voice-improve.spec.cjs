@@ -180,7 +180,9 @@ test('the assistant speaks first: one greeting turn with the first name once Liv
   assert.equal(baru[0].clientContent.turnComplete, true, 'greeting turn makes the model answer right away');
   const sapa = baru[0].clientContent.turns.at(-1).parts[0].text;
   assert.match(sapa, /^\[MULAI SESI\]/); assert.match(sapa, /"Nurjayadi"/); assert.doesNotMatch(sapa, /Saputra|topik terakhir/);
-  assert.match(sapa, /pukul \d\d[.:]\d\d WIB/); assert.match(sapa, /salam waktu/);
+  assert.doesNotMatch(sapa, /pukul|WIB|salam waktu/);
+  assert.match(sapa, /beri ruang untuk mulai bicara/);
+  assert.match(sapa, /tidak wajib bertanya/);
   const umum = (await run([], 'Hexindo'))[0].clientContent.turns.at(-1).parts[0].text;
   assert.match(umum, /tanpa menyebut nama/); assert.doesNotMatch(umum, /"Hexindo"/);
   const lanjut = await run([{ role: 'user', content: 'cek swing' }, { role: 'assistant', content: 'Cek pilot.' }], '<x>');
