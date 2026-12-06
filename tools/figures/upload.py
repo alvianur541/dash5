@@ -85,7 +85,6 @@ def main() -> int:
             return 1
     print(f"baris: {len(payload)} di-upsert")
 
-    # nonaktifkan baris lama dokumen yang sama yang tidak ada di manifest ini (mis. crop diganti)
     model, doc = rows[0]["model"], rows[0]["doc_name"]
     keep = ",".join(f'"{r["storage_path"]}"' for r in rows)
     q = (f"model=eq.{urllib.parse.quote(model)}&doc_name=eq.{urllib.parse.quote(doc)}"

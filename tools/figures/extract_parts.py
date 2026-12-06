@@ -30,7 +30,6 @@ from extract_circuit import Figure, norm_pn, render, slug, write_review  # noqa:
 KATEGORI = "PARTS CATALOG"
 PAGE_CODE_RE = re.compile(r"^\d{3}[A-Z]?$")
 PN_RE = re.compile(r"^(?:[0-9]{6,8}|[A-Z]{1,3}[0-9]{5,10}[A-Z]?|[A-Z][0-9]{6}[A-Z]?)$")
-# batas kolom tabel (pt, halaman A4) dari header ITEM / PART NO. / PART NAME / CODE / Q'TY / S.C / SERIAL / ICA / REPL.
 COLS = [("item", 0, 57), ("pn", 57, 128), ("name", 128, 240), ("code", 240, 335), ("qty", 335, 365),
         ("sc", 365, 395), ("serial", 395, 455), ("ica", 455, 472), ("repl", 472, 541), ("rqty", 541, 600)]
 SC_LABEL = {"K": "kit", "S": "service", "D": "dealer", "P": "partial"}
@@ -51,7 +50,6 @@ def page_info(page: pymupdf.Page) -> dict:
     return {"title": title, "code": code, "serial": serial, "table": is_table, "imgs": imgs, "lines": lines}
 
 
-# katalog utama (PDCD-1-1): gambar di atas, tabel di bawah dalam SATU halaman; kolom nama Jepang menggantikan CODE
 COLS_MAIN = [("item", 0, 60), ("pn", 60, 120), ("name", 120, 240), ("jname", 240, 350), ("qty", 350, 375),
              ("sc", 375, 405), ("serial", 405, 466), ("ica", 466, 490), ("repl", 490, 545), ("rqty", 545, 600)]
 
@@ -72,7 +70,7 @@ def parse_table(lines: list[tuple[pymupdf.Rect, str, float]], cols: list | None 
     out: list[dict] = []
     for row in sorted(rows.values(), key=lambda x: x["y"]):
         if set(row) <= {"y", "name"} and out:
-            out[-1]["note"] = (out[-1].get("note", "") + " " + row["name"]).strip()   # "<for transportation>"
+            out[-1]["note"] = (out[-1].get("note", "") + " " + row["name"]).strip()
             continue
         if not (row.get("pn") or row.get("name")):
             continue
@@ -81,7 +79,7 @@ def parse_table(lines: list[tuple[pymupdf.Rect, str, float]], cols: list | None 
 
 
 def clean_name(n: str) -> str:
-    n = re.sub(r"\bDCE\w+", "", n or "")            # kolom CODE yang terbaca masuk ke nama
+    n = re.sub(r"\bDCE\w+", "", n or "")
     n = re.sub(r"\s+[0-9]{6,}[A-Z]?(?:_\d)?\s*$", "", n)
     return re.sub(r"^\*+\s*", "", n).strip()
 
@@ -120,7 +118,6 @@ def main_combined(a: argparse.Namespace) -> int:
         page = doc[pi]
         inf = page_info(page)
         if illus and illus[0] <= pi + 1 < illus[1]:
-            # peta ilustrasi: judul grup (huruf besar) + rentang halaman ("P.070-P.076")
             big = [t for r, t, sz in inf["lines"] if 60 < r.y0 < 110 and re.search(r"[A-Z]{3}", t) and not re.match(r"^P\.\d", t)]
             rng = next((t for r, t, sz in inf["lines"] if re.match(r"^P\.\d{3}", t)), "")
             if not big or big[0].upper().startswith("GROUP NAME"):
@@ -130,7 +127,6 @@ def main_combined(a: argparse.Namespace) -> int:
             continue
         if not inf["title"] or not inf["table"] or any(t in ("PARTS INDEX",) for _, t, _ in inf["lines"]):
             continue
-        # batas atas tabel = baris header tertinggi (ICA / REPLACEABLE PART) dikurangi garis bingkai tabel
         table_top = min((r.y0 for r, t, _ in inf["lines"] if t in ("ITEM", "ICA", "REPLACEABLE PART", "S.C")), default=470)
         frame = [pymupdf.Rect(d["rect"]).y0 for d in page.get_drawings()
                  if pymupdf.Rect(d["rect"]).width > 300 and table_top - 25 < pymupdf.Rect(d["rect"]).y0 < table_top]
@@ -138,9 +134,8 @@ def main_combined(a: argparse.Namespace) -> int:
         lines = [(r, t, sz) for r, t, sz in inf["lines"]]
         rows = parse_table(lines, COLS_MAIN)
         for r in rows:
-            r.pop("sc", None)       # arti kode S.C (W/D/R) di katalog utama berbeda dari katalog inner → tidak ditampilkan
+            r.pop("sc", None)
         for r in rows:
-            # sel yang menyatu: "YB60000068 PUMP-DEVICE" (PN+nama), "I YB60000069" (ICA+PN pengganti)
             tok = (r.get("pn") or "").split()
             if len(tok) >= 2 and PN_RE.match(tok[0]) and not tok[1].isdigit():
                 r["pn"], r["name"] = tok[0], f"{' '.join(tok[1:])} {r.get('name', '')}".strip()
@@ -149,14 +144,12 @@ def main_combined(a: argparse.Namespace) -> int:
                 r["ica"], r["repl"] = tok[0], tok[1]
         merged: list[dict] = []
         for r in rows:
-            # baris keterangan ("(t=1.0mm)") tanpa item/PN/qty → bagian dari nama baris di atasnya
             if merged and not r.get("item") and not r.get("pn") and not r.get("qty") and r.get("name"):
                 merged[-1]["name"] = f"{merged[-1].get('name', '')} {r['name']}".strip()
                 continue
             merged.append(r)
         rows = merged
         region = pymupdf.Rect(15, 103, page.rect.x1 - 15, table_top - 3)
-        # gambar = raster 1-bit (CCITT, ±2100 px) di atas tabel; kadang vektor
         imgs = [(pymupdf.Rect(i["bbox"]) & region, i["width"] / max(1.0, i["bbox"][2] - i["bbox"][0]))
                 for i in page.get_image_info() if i["width"] > 300 and pymupdf.Rect(i["bbox"]).intersects(region)]
         vec = [r for r, _ in imgs] + [pymupdf.Rect(d["rect"]) for d in page.get_drawings()
@@ -164,7 +157,7 @@ def main_combined(a: argparse.Namespace) -> int:
         has_drawing = bool(imgs) or len(vec) > 15
         if not has_drawing:
             if figs and figs[-1]["kind"] == "exploded" and figs[-1]["group"] == inf["title"]:
-                figs[-1]["rows"] += rows            # tabel lanjutan
+                figs[-1]["rows"] += rows
             continue
         clip = vec[0]
         for r in vec[1:]:
@@ -179,7 +172,6 @@ def main_combined(a: argparse.Namespace) -> int:
     out_rows = []
     for f in figs:
         page = doc[f["pi"]]
-        # resolusi asli gambar raster (±4,5 px/pt), dibatasi 3200 px sisi terpanjang
         z = f.get("zoom", 2.4)
         z = min(z, 3200 / max(f["clip"].width, f["clip"].height))
         fobj = Figure(f["pi"] + 1, f["kind"], f["title"], f["clip"], z)
@@ -241,7 +233,6 @@ def main() -> int:
     os.makedirs(os.path.join(a.out, "assets"), exist_ok=True)
 
     infos = [page_info(p) for p in doc]
-    # kelompokkan halaman berurutan dengan judul sama: [gambar, tabel, gambar, tabel, …]
     groups: list[dict] = []
     for i, inf in enumerate(infos):
         if not inf["title"] or inf["title"] in ("COVER",) or not (inf["table"] or inf["imgs"]):
@@ -250,8 +241,6 @@ def main() -> int:
             continue
         num = re.sub(r"[A-Z]$", "", inf["code"]) if (inf["imgs"] and not inf["table"] and inf["code"]) else None
         same = groups and groups[-1]["title"] == inf["title"] and groups[-1]["last"] == i - 1
-        # judul sama tapi nomor halaman gambar lain (007 vs 009 = dua regulator berbeda) → grup baru;
-        # 005A/005B = satu grup dengan tabel lanjutan
         if same and num is not None and groups[-1]["num"] is not None and num != groups[-1]["num"]:
             same = False
         if same:
