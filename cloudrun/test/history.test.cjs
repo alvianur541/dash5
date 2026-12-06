@@ -34,5 +34,10 @@ module.exports = async function () {
 
   const short = historyToContents([{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Halo, ada yang bisa dibantu?' }]);
   t(short[1].parts[0].text === 'Halo, ada yang bisa dibantu?', 'riwayat pendek tidak diubah');
+  const line = 'Tekanan charge pump normal 2.8 MPa pada 2000 rpm.';
+  const repeated = Array.from({ length: 30 }, (_, i) => i % 2 ? `**${line}**` : line).join('\n');
+  const compacted = historyToContents([{ role: 'user', content: 'Bantu cek charge pump' }, { role: 'assistant', content: repeated + '\nKesimpulan: cocokkan kondisi uji.\n' + LONG_ANSWER }])[1].parts[0].text;
+  t(compacted.split('\n').filter(l => l === line).length === 1, 'prompt tidak mengulang baris bukti identik saat meringkas');
+  t(compacted.includes('Kesimpulan: cocokkan kondisi uji.'), 'prompt tetap membawa kondisi uji setelah meringkas');
   return done();
 };

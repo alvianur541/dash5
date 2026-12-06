@@ -28,14 +28,17 @@ function condenseOld(text: string, cap: number): string {
     .map(l => TABLE_LINE_RE.test(l) ? l.split('|').map(c => c.trim()).filter(Boolean).join(' · ') : l)
     .filter(l => !TABLE_LINE_RE.test(l) || KEY_LINE_RE.test(l));
   const keep: string[] = [];
+  const seen = new Set<string>();
   let used = 0;
   const push = (l: string) => {
     const clean = l.replace(/^#+\s*/, '').replace(/\*\*/g, '');
+    if (seen.has(clean)) return true;
     if (used + clean.length + 1 > cap) return false;
+    seen.add(clean);
     keep.push(clean); used += clean.length + 1; return true;
   };
   for (const l of lines) if (KEY_LINE_RE.test(l) && !push(l)) break;
-  for (const l of lines) if (!KEY_LINE_RE.test(l) && !keep.includes(l.replace(/^#+\s*/, '').replace(/\*\*/g, '')) && !push(l)) break;
+  for (const l of lines) if (!KEY_LINE_RE.test(l) && !push(l)) break;
   if (keep.length === 0) return text.slice(0, cap) + '…';
   return keep.join('\n') + '\n…[ringkasan pesan lama]';
 }
@@ -247,7 +250,8 @@ export function faultBatchLimit(count: number, lang: Lang): string | null {
   return lang === 'en' ? 'Please send up to 15 fault codes at a time so each one can be checked in the manual.' : 'Kirim maksimal 15 fault code per pesan agar setiap kode bisa dicek di manual.';
 }
 
-export async function resolveFaultCodes(codes: string[], model: UnitModel, emit: AgentEventEmit, lang: Lang): Promise<RagRouteResult> {
+export async function resolveFaultCodes(inputCodes: string[], model: UnitModel, emit: AgentEventEmit, lang: Lang): Promise<RagRouteResult> {
+  const codes = [...new Set(inputCodes)];
   if (codes.length === 1) return resolveFaultCodeQuery(codes[0], model, emit, lang);
   const limit = faultBatchLimit(codes.length, lang);
   if (limit) return { type: 'rag_canned', text: limit };
