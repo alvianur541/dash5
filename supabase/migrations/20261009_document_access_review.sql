@@ -1,7 +1,5 @@
--- MANUAL DRAFT ONLY: review every existing account before populating the temporary UUID list.
 begin;
 create temporary table reviewed_document_readers (user_id uuid primary key) on commit drop;
--- Insert reviewed UUIDs here, including legitimate email-only staff and the normal demo account.
 
 do $$
 begin

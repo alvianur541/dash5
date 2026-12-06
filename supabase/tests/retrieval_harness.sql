@@ -1,43 +1,5 @@
--- ═══════════════════════════════════════════════════════════════════════════
--- HARNESS UJI RETRIEVAL — jalankan di Supabase Dashboard → SQL Editor
--- Dibuat 15 Agustus 2026
--- ═══════════════════════════════════════════════════════════════════════════
---
--- GUNANYA
--- Menemukan pertanyaan yang jawabannya ADA di database tapi chunk-nya TIDAK PERNAH
--- sampai ke kandidat rerank. Pola ini sudah tiga kali terjadi dan selalu ketahuan
--- secara kebetulan (berat swing motor, kapasitas oli mesin). Harness ini mencarinya
--- secara borongan.
---
--- CARA BACA HASIL
---   chunk_ada = 0  → PENANDA-nya yang salah, bukan sistemnya. Perbaiki penanda.
---   peringkat NULL → chunk jawaban tidak masuk 10 kandidat teratas jalur kata kunci.
---   peringkat 9-10 → lolos tapi mepet; satu perubahan kecil bisa menjatuhkannya.
---
--- ⚠️ DUA BATASAN YANG WAJIB DIINGAT — JANGAN SALAH SIMPULKAN
---
---  1. PENANDA HARUS MENERIMA SEMUA CHUNK YANG MEMUAT JAWABAN, bukan satu kalimat
---     tertentu. Kesalahan ini SUDAH TERJADI saat harness pertama kali dibuat:
---     3 dari 4 "kegagalan" ternyata penanda yang terlalu sempit, bukan cacat sistem.
---     Contoh: interval ganti oli mesin ZX200-5G tertulis di DUA tempat —
---       BROSUR  : "Engine oil : every 500 hours"
---       OPERATOR: "Change Engine Oil, Replace Engine Oil Filter --- every 500 hours"
---     Penanda yang cuma menerima versi brosur akan melaporkan gagal PADAHAL sistem
---     sudah menemukan versi operator manual. Selalu cek dulu:
---       select metadata->>'Kategori', left(content,200) from documents
---       where metadata->>'Model'='X' and content ~* '<fakta>';
---
---  2. HANYA MENGUJI JALUR KATA KUNCI. Jalur similarity (vector) tidak bisa diuji dari
---     SQL karena butuh meng-embed query lewat Vertex. Chunk yang gagal di sini MASIH
---     MUNGKIN tertangkap vector. Jadi hasil "gagal" = sinyal untuk diselidiki,
---     BUKAN bukti jawabannya tidak sampai ke teknisi.
---
--- CATATAN: kolom q_en meniru keluaran analyzeIntent (frasa Inggris pendek, tanpa nama
--- model). Itu APROKSIMASI — analyzeIntent asli adalah LLM dan bisa memilih kata lain.
--- ═══════════════════════════════════════════════════════════════════════════
 
 WITH kasus(no, model, tanya, q_en, penanda) AS (VALUES
-  -- penanda sengaja longgar (alternasi) supaya menerima semua penulisan jawaban
   (1 ,'ZX200-5G'  ,'berat swing motor'              ,'swing motor weight'                    ,'swing motor assembly weight'),
   (2 ,'ZX200-5G'  ,'berapa liter oli mesin'         ,'engine oil change capacity liters'     ,'ZX200-5 class:? 25 L|Engine oil +: 25.0 L'),
   (3 ,'ZX200-5G'  ,'berat swing device'             ,'swing device weight'                   ,'Swing device \(5\) weight: 220 kg'),
@@ -57,9 +19,6 @@ WITH kasus(no, model, tanya, q_en, penanda) AS (VALUES
   (17,'ZX200-5G'  ,'kapasitas sistem hidrolik'      ,'hydraulic system total capacity liters','Hydraulic system total : 240'),
   (18,'ZX200-5G'  ,'kapasitas swing device'         ,'swing device oil capacity liters'      ,'Swing device : 6.2 L')
 ),
--- Meniru pembentukan term di klien: batang kata + frasa penuh + bigram + kata, dipotong 7.
--- ⚠️ Batang kata WAJIB sama dengan batangKata() di cloudrun/src/rag.ts. Kalau salah satu
--- diubah tanpa yang lain, harness berhenti mencerminkan sistem yang sebenarnya berjalan.
 w AS (
   SELECT k.*, ARRAY(
     SELECT CASE
@@ -77,8 +36,6 @@ w AS (
 ),
 tt AS (
   SELECT w.*, (ARRAY[(
-      -- Frasa penuh = SELURUH query dibatangkan, termasuk kata pendek ('kg'). Membuangnya
-      -- menjatuhkan peringkat "operating weight kg" dari #1 ke #9 — sudah terukur.
       SELECT string_agg(CASE
                WHEN length(y) < 6 THEN y
                WHEN y LIKE '%ies' THEN left(y, length(y) - 3) || 'i'

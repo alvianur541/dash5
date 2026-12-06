@@ -1,13 +1,9 @@
--- Enrich 137 newly ingested manual_figures rows with empty keywords (1 OP, 17 Workshop, 119 Operator Manual)
--- so both lexical FTS/keyword matching and embedding text include Indonesian & English field terms.
 
--- 1. Operational Principle (1 row)
 UPDATE public.manual_figures
 SET keywords = ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(keywords, '{}') || ARRAY['eco control', 'power mode', 'pwr mode', 'eco mode', 'mode tenaga', 'switch panel']) x)
 WHERE model = 'ZX200-5G' AND kategori = 'OPERATIONAL PRINCIPLE'
   AND title ILIKE 'ECO Control%' AND (array_length(keywords, 1) IS NULL OR array_length(keywords, 1) = 0);
 
--- 2. Workshop Manual (17 rows)
 UPDATE public.manual_figures
 SET keywords = ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(keywords, '{}') || ARRAY['floating seal', 'seal apung', 'o-ring', 'cara pasang floating seal', 'lepas pasang', 'perakitan', 'bongkar']) x)
 WHERE model = 'ZX200-5G' AND kategori = 'WORKSHOP MANUAL' AND title ILIKE 'Precautions for Using Floating Seal%';
@@ -24,7 +20,6 @@ UPDATE public.manual_figures
 SET keywords = ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(keywords, '{}') || ARRAY['preparation', 'persiapan perawatan', 'do not operate tag', 'kunci pengaman', 'safety tag']) x)
 WHERE model = 'ZX200-5G' AND kategori = 'WORKSHOP MANUAL' AND title ILIKE 'Preparation before Inspection and Maintenance%';
 
--- 3. Operator's Manual (119 rows)
 UPDATE public.manual_figures
 SET keywords = ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(keywords, '{}') || ARRAY['product identification number', 'pin unit', 'serial number', 'nomor seri', 'nameplate', 'plat unit']) x)
 WHERE model = 'ZX200-5G' AND kategori = 'OPERATOR MANUAL' AND (title ILIKE 'Product Identification Number%' OR title ILIKE 'Machine Numbers%');

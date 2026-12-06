@@ -1,5 +1,3 @@
--- Legenda callout gambar ("1- Spring; 2- Sleeve A; …") sebagai kolom sendiri, dikirim ke UI bersama gambar.
--- Dipakai gambar Operational Principle / Workshop Manual yang legendanya di luar area crop.
 alter table public.manual_figures add column if not exists legend text check (char_length(legend) <= 2000);
 
 drop function if exists public.match_manual_figures(text, text[], text[], vector, integer);

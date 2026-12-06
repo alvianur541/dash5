@@ -1,5 +1,3 @@
--- Enrich PDCD-1-1 (Machine Parts Catalog) rows with Indonesian field keywords
--- so technicians searching in Indonesian ("kuku bucket", "track adjuster", "filter oli", "selang hidrolik", "ac") hit directly.
 
 UPDATE public.manual_figures
 SET keywords = ARRAY(SELECT DISTINCT x FROM unnest(keywords || ARRAY['filter oli', 'filter oli mesin', 'oil filter']) x)

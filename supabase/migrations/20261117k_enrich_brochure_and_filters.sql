@@ -1,5 +1,3 @@
--- Enrich Brochure design/overview rows, Operator Manual filter/oil/maintenance rows,
--- and Troubleshooting Swing rows with Indonesian field queries from production audit.
 
 WITH updated AS (
   UPDATE public.manual_figures

@@ -1,6 +1,3 @@
--- Foto asli dari brosur produk (kind='photo'): foto unit, interior kabin, titik perawatan. Berwarna, resolusi asli.
--- Penanda RPC tambahan: '#foto' → dahulukan kind='photo'; '#operator' → dahulukan kategori OPERATOR MANUAL
--- (perawatan berkala & pengoperasian). Signature & tipe RPC tetap.
 alter table public.manual_figures drop constraint if exists manual_figures_kind_check;
 alter table public.manual_figures add constraint manual_figures_kind_check
   check (kind in ('sheet', 'component', 'connector', 'tile', 'exploded', 'photo'));

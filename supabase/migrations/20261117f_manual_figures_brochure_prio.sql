@@ -1,7 +1,3 @@
--- Brosur hanya ±60 baris (foto + halaman spesifikasi): selalu ikut kandidat bila istilahnya cocok, supaya tidak
--- terdesak ratusan baris Operator's Manual/Workshop yang didahulukan penanda (#operator, #workshop).
--- Hanya saat ada penanda; tanpa penanda brosur bersaing biasa menurut kecocokan istilah.
--- Pemilihan akhir tetap di backend (foto 0 tanpa permintaan foto, halaman −3 kecuali pertanyaan spesifikasi).
 
 create or replace function public.match_manual_figures(
   p_model text,

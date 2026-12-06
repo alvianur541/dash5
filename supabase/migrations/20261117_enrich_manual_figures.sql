@@ -1,4 +1,3 @@
--- Enrich sparse keywords on ZX200-5G manual_figures rows; trigger updates fts & search_text.
 begin;
 
 update public.manual_figures

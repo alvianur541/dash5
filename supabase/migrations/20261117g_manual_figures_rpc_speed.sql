@@ -1,14 +1,3 @@
--- Kecepatan RPC setelah 2.114 gambar (8 dokumen ZX200-5G): versi lama menghitung word_similarity() dan ts_rank_cd()
--- untuk SEMUA baris model → ±460–820 ms per panggilan (batas backend 1.500 ms, grace 250 ms).
--- Versi ini memilih kandidat lewat index dulu, lalu hanya kandidat yang dinilai:
---   1. fts @@ query           (gin manual_figures_fts_idx)
---   2. part_numbers && PN     (gin manual_figures_part_numbers_idx)
---   3. search_text %> istilah (gin trigram, ambang bawaan pg_trgm.word_similarity_threshold = 0,6; role migration tidak
---      boleh men-SET parameter ini di fungsi) — hanya bila 1+2 menghasilkan < p_limit baris (salah ketik)
---   4. cosine — hanya bila embedding query dikirim (saat ini belum ada baris ber-embedding)
--- Bahasa plpgsql + plan_cache_mode=force_custom_plan: rencana kueri memakai nilai parameter nyata (index fts/pn).
--- Hasil & urutan sama dengan migration f (prio penanda, pn_hit, lex_rank, trgm_sim, cos_sim), ditambah urutan tetap
--- (doc_name, page_num, title) untuk nilai seri. Signature & tipe tetap.
 
 create or replace function public.match_manual_figures(
   p_model text,
@@ -25,7 +14,6 @@ returns table (
 language plpgsql
 stable
 set search_path = public, extensions, pg_catalog
--- fungsi SQL biasa direncanakan dengan parameter generik (±330 ms); plpgsql + custom plan memakai nilai nyata (±80 ms)
 set plan_cache_mode = force_custom_plan
 as $$
 #variable_conflict use_column
@@ -34,7 +22,6 @@ begin
   with q as (
     select
       coalesce((select array_agg(distinct lower(t)) from unnest(p_terms) t where length(t) between 2 and 40), '{}') as terms,
-      -- istilah nyata untuk trigram (tanpa penanda "#workshop" dsb.)
       coalesce((select array_agg(distinct lower(t)) from unnest(p_terms) t where length(t) between 3 and 40 and t !~ '^#'), '{}') as words,
       coalesce((select array_agg(distinct upper(regexp_replace(pn, '[^0-9A-Za-z]', '', 'g')))
                 from unnest(p_part_numbers) pn where length(pn) between 4 and 20), '{}') as pns

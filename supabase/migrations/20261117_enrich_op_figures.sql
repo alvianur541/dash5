@@ -1,4 +1,3 @@
--- Enrich 17 OPERATIONAL PRINCIPLE figures that had empty keywords.
 begin;
 
 update public.manual_figures set keywords = array['engine control', 'layout komponen', 'ec motor', 'ecf', 'sensor tekanan', 'pressure sensor']

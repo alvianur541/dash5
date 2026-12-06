@@ -1,18 +1,6 @@
--- Optimasi metadata & kualitas gambar manual (26 Nov 2026) — aman dijalankan berulang di Supabase SQL Editor.
--- Tidak menggunakan DELETE (sesuai aturan tabel manual_figures; duplikat dinonaktifkan lewat enabled = false).
--- Mencakup:
--- 1. ZX48U-5A Parts Catalog MOTOR;OIL (1/4)-(4/4): tandai sebagai TRAVEL MOTOR + tambah keyword travel motor.
--- 2. ZX48U-5A Operational Principle (6 gambar): isi keywords kosong (Overload Alarm Control & Revolution Sensing Valve).
--- 3. ZX48U-5A Parts Catalog TRAVEL MOTION ALARM DEVICE (1)-(2): lengkapi keyword alarm/buzzer travel.
--- 4. ZX200-5G Engine Manual hal. 66 (dff00767): koreksi judul "Valve spring" -> "Valve seat angle (Intake & Exhaust)" + bersihkan tag pegas/per.
--- 5. ZX200-5G Circuit Diagram: bedakan 3 konektor "Konektor STARTER RELAY 2" dengan nomor part konektornya.
--- 6. ZX200-5G Operator Manual Working Ranges: sebut varian model pada judul (ZX200-5G vs ZX210K-5G) agar filter model bekerja akurat.
--- 7. Bersihkan keyword salah hasil ekstraksi brosur/foto part (spool bucket di brosur, main pump di foto pabrik/pre-cleaner, kursi/jok di foto pabrik/monitor/210H/seat screw/bucket linkage).
--- 8. Nonaktifkan duplikat FOTO PART SENSOR THERMO P/N 4436537 (simpan 1 baris aktif).
 
 begin;
 
--- 1. ZX48U-5A Travel Motor (MOTOR;OIL 1/4 - 4/4, assy 4671390)
 update public.manual_figures
 set
   title = replace(title, 'MOTOR;OIL (', 'MOTOR;OIL (TRAVEL) ('),
@@ -30,7 +18,6 @@ where id in (
 )
   and title not like 'MOTOR;OIL (TRAVEL)%';
 
--- 2. ZX48U-5A: 6 gambar OPERATIONAL PRINCIPLE yang keywords-nya kosong
 update public.manual_figures
 set
   keywords = array[
@@ -56,7 +43,6 @@ where id in (
   '08e7439c-8b1b-4cd1-8319-3460d73195be'
 );
 
--- 3. ZX48U-5A: TRAVEL MOTION ALARM DEVICE (1)-(2) — lengkapi keyword alarm/buzzer
 update public.manual_figures
 set
   keywords = (
@@ -69,7 +55,6 @@ where id in (
   '18121c95-4bca-4f0f-8df6-2c3e5ec33a34'
 );
 
--- 4. ZX200-5G Engine Manual hal. 66: koreksi judul "Valve spring" -> "Valve seat angle (Intake & Exhaust)"
 update public.manual_figures
 set
   title = 'Mesin 6BG1: Valve seat angle (Intake & Exhaust)',
@@ -80,7 +65,6 @@ set
   updated_at = now()
 where id = 'dff00767-92b8-4bf6-818a-bfadb8f85fe1';
 
--- 5. ZX200-5G Circuit Diagram: bedakan 3 konektor STARTER RELAY 2 dengan P/N konektor
 update public.manual_figures
 set title = 'Konektor STARTER RELAY 2 (PH065-03010)', updated_at = now()
 where id = 'e9fd2ecf-ad19-4d40-b27e-32e712807b40';
@@ -93,7 +77,6 @@ update public.manual_figures
 set title = 'Konektor STARTER RELAY 2 (7322-3010)', updated_at = now()
 where id = 'c7717c2a-c0e4-4997-9a42-a498d276b077';
 
--- 6. ZX200-5G Operator Manual Working Ranges: sebut model di judul agar varian ZX210K tersaring akurat
 update public.manual_figures
 set title = 'ZX200-5G, 200LC-5G, 210H-5G, 210LCH-5G — Working Ranges (Grouser shoe) · MDCD-12-002', updated_at = now()
 where id = '73dca40a-a6ce-4662-988b-1d394b346dd7';
@@ -102,7 +85,6 @@ update public.manual_figures
 set title = 'ZX210K-5G, 210LCK-5G — Working Ranges (Grouser shoe) · MDCD-12-003', updated_at = now()
 where id = '04ccd2ae-41d3-4af2-8ccf-a826bae7c96d';
 
--- 7. Bersihkan keyword salah pada BROCHURE, FOTO PART, dan OPERATOR MANUAL
 update public.manual_figures
 set keywords = array_remove(keywords, 'spool bucket'), updated_at = now()
 where kategori = 'BROCHURE'
@@ -138,7 +120,6 @@ where id in (
 )
   and keywords && array['kursi','jok','Mechanial suspension seat','Comfort-Designed Operator Seat'];
 
--- 8. Nonaktifkan duplikat FOTO PART SENSOR THERMO P/N 4436537 (baris 0acbb86d tetap aktif)
 update public.manual_figures
 set enabled = false, updated_at = now()
 where id = '6bf3f31d-c8fe-4f75-b6d3-cae63bcb4769'

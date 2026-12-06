@@ -1,13 +1,5 @@
--- Security hardening after the Supabase exposure reports (Oct 2026). Read-only audit found:
--- every public table has RLS and no anon policy, but
---   * usage_logs: any signed-in account could read every row (names, NIKs, sessions) and insert arbitrary rows;
---   * v_usage_* views run as owner (no security_invoker), so they would bypass RLS if ever granted;
---   * anon/authenticated still hold TRUNCATE/TRIGGER/REFERENCES (not usable through PostgREST, removed anyway);
---   * two document-search RPCs were executable by anon (invoker functions, RLS already returns nothing).
--- Open sign-up and passkeys are dashboard settings, not SQL — see the deploy notes.
 begin;
 
--- usage_logs is written only by the Cloud Run proxy with the technician's own token and never read by clients.
 drop policy if exists usage_logs_select_own on public.usage_logs;
 drop policy if exists usage_logs_insert_own on public.usage_logs;
 create policy usage_logs_insert_own on public.usage_logs

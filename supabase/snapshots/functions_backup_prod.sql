@@ -1,38 +1,5 @@
--- ═══════════════════════════════════════════════════════════════════════════
--- ⚠️ BUKAN SUMBER KEBENARAN SKEMA. Ini SNAPSHOT produksi 15 Agu 2026, bukan migrasi.
--- Jangan dijalankan untuk setup dari nol — pakai supabase/migrations/ (lihat supabase/README.md).
--- Berkas ini hanya untuk memulihkan definisi fungsi kalau hilang dari database.
 
--- CADANGAN DEFINISI FUNGSI PRODUKSI — Supabase cloud (ipoxxshvtkragylisogv)
--- Diambil 15 Agustus 2026 lewat pg_get_functiondef(), SEBELUM migrasi self-host.
---
--- KENAPA FILE INI ADA
--- Sebelum ini, definisi `match_documents`, `match_documents_hybrid`,
--- `match_documents_exact`, `match_documents_v2`, `search_parts_*`,
--- `ingest_field_note_document`, `get_auth_email_by_real_email`, dan
--- `strip_metadata_extras` HANYA hidup di project cloud — tidak ada di repo.
--- Kalau project itu dihapus/di-pause sebelum dump berhasil, definisinya hilang
--- selamanya dan harus ditulis ulang dari nol.
---
--- Lebih genting: `match_documents_keyword_ranked` punya fallback di
--- src/services/supabase.ts kalau RPC-nya hilang, tapi `match_documents` dan
--- `match_documents_hybrid` TIDAK punya fallback — jalur vector & hybrid langsung
--- mati total tanpa jaring pengaman.
---
--- Untuk pemulihan, lihat supabase/README.md. Ambil hanya definisi yang hilang
--- beserta izin terkini; menjalankan snapshot utuh akan menimpa RPC dan izin yang lebih baru.
---
--- ⚠️ URUTAN: jalankan SETELAH `CREATE EXTENSION vector;` dan `pg_trgm`,
--- karena tipe `vector` dipakai di signature beberapa fungsi.
---
--- ⚠️ Pulihkan izin sesuai migrasi terakhir. `pg_dump --no-privileges`
--- membuangnya, dan PostgreSQL memberi EXECUTE ke PUBLIC secara default — artinya
--- tanpa blok itu, fungsi SECURITY DEFINER yang seharusnya service_role-only
--- (get_dashboard_snapshot, get_auth_email_by_real_email, ingest_field_note_document)
--- bisa dipanggil siapa saja, termasuk anon yang kuncinya ada di bundle JS publik.
--- ═══════════════════════════════════════════════════════════════════════════
 
--- ─── extract_part_field ──────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.extract_part_field(content text, field text)
  RETURNS text
  LANGUAGE sql
@@ -42,7 +9,6 @@ AS $function$
 $function$
 ;
 
--- ─── get_auth_email_by_real_email ────────────────────────────────
 CREATE OR REPLACE FUNCTION public.get_auth_email_by_real_email(p_real_email text)
  RETURNS text
  LANGUAGE sql
@@ -55,7 +21,6 @@ AS $function$
 $function$
 ;
 
--- ─── get_dashboard_snapshot ──────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.get_dashboard_snapshot()
  RETURNS jsonb
  LANGUAGE sql
@@ -167,7 +132,6 @@ AS $function$
 $function$
 ;
 
--- ─── ingest_field_note_document ──────────────────────────────────
 CREATE OR REPLACE FUNCTION public.ingest_field_note_document(p_content text, p_model text, p_embedding text)
  RETURNS bigint
  LANGUAGE plpgsql
@@ -200,7 +164,6 @@ end;
 $function$
 ;
 
--- ─── match_documents ─────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.match_documents(query_embedding vector, match_count integer, filter jsonb)
  RETURNS TABLE(id bigint, content text, metadata jsonb, similarity double precision)
  LANGUAGE sql
@@ -216,7 +179,6 @@ AS $function$
 $function$
 ;
 
--- ─── match_documents_exact ───────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.match_documents_exact(query_embedding vector, match_count integer, filter jsonb)
  RETURNS TABLE(id bigint, content text, metadata jsonb, similarity double precision)
  LANGUAGE sql
@@ -231,7 +193,6 @@ AS $function$
 $function$
 ;
 
--- ─── match_documents_hybrid ──────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.match_documents_hybrid(query_text text, query_embedding vector, match_count integer, filter jsonb, similarity_threshold double precision)
  RETURNS TABLE(id bigint, content text, metadata jsonb, similarity double precision, match_type text)
  LANGUAGE plpgsql
@@ -267,7 +228,6 @@ END;
 $function$
 ;
 
--- ─── match_documents_keyword_ranked ──────────────────────────────
 CREATE OR REPLACE FUNCTION public.match_documents_keyword_ranked(p_terms text[], p_filter jsonb, p_numeric boolean DEFAULT false, p_match_count integer DEFAULT 6)
  RETURNS TABLE(content text, score integer)
  LANGUAGE sql
@@ -278,8 +238,6 @@ AS $function$
     SELECT
       d.id, d.content, d.metadata,
       count(*)::int AS hits,
-      -- Term multi-kata (bigram / frasa penuh) jauh lebih diskriminatif daripada
-      -- kata tunggal: "swing motor" mempersempit jauh lebih tajam dari "motor".
       count(*) FILTER (WHERE position(' ' IN t.term) > 0)::int AS frasa_hits
     FROM unnest(p_terms) AS t(term)
     JOIN documents d ON d.content ILIKE '%' || t.term || '%'
@@ -290,18 +248,10 @@ AS $function$
     SELECT c.id, c.content,
       ( c.hits * 3
         + c.frasa_hits * 5
-        -- Angka + satuan. 'L\y' (L dengan batas kata) dan 'liter' DITAMBAHKAN — tanpa
-        -- keduanya, semua pertanyaan kapasitas/volume kehilangan bonus ini.
-        -- Urutan penting: 'L/min' harus SEBELUM 'L\y' supaya tetap cocok utuh.
         + CASE WHEN p_numeric AND c.content ~ '\d+(\.\d+)?\s*(MPa|kPa|kgf|bar|psi|N·m|L/min|min-1|rpm|mm|cm3|kg|°C|L\y|liter)'
                THEN 5 ELSE 0 END
-        -- Penanda tabel spec sungguhan (bukan kata 'specification' telanjang yang dulu
-        -- kena header boilerplate "Chapter: SPECIFICATIONS").
         + CASE WHEN c.content ~* '(performance standard|allowable limit|nominal value|reference value|standard value|service limit)'
                THEN CASE WHEN p_numeric THEN 4 ELSE 2 END ELSE 0 END
-        -- Materi marketing tetap dihukum — TAPI DIBEBASKAN kalau chunk-nya tabel data
-        -- resmi. Brosur Hitachi memuat "Service Refill Capacities" & "Component Weights";
-        -- itu sumber angka sah dan sering SATU-SATUNYA tempat angka itu tertulis.
         - CASE WHEN c.metadata->>'Kategori' IN ('BROSUR MANUAL','SALES MANUAL')
                 AND c.content !~* '(refill capacit|component weight)'
                THEN 4 ELSE 0 END
@@ -311,14 +261,11 @@ AS $function$
   SELECT d.content, d.score
   FROM dinilai d
   WHERE d.score > 0
-  -- Tiebreak d.id (stabil & netral), BUKAN length(content) ASC yang dulu menghukum
-  -- chunk panjang — padahal justru chunk prosedur panjang yang sering memuat angka spec.
   ORDER BY d.score DESC, d.id ASC
   LIMIT p_match_count;
 $function$
 ;
 
--- ─── match_documents_v2 ──────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.match_documents_v2(query_embedding vector, match_count integer, filter jsonb, similarity_threshold double precision)
  RETURNS TABLE(id bigint, content text, metadata jsonb, similarity double precision)
  LANGUAGE plpgsql
@@ -337,7 +284,6 @@ END;
 $function$
 ;
 
--- ─── resolve_auth_email ──────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.resolve_auth_email(p_nik text)
  RETURNS text
  LANGUAGE sql
@@ -351,7 +297,6 @@ AS $function$
 $function$
 ;
 
--- ─── search_parts_by_name ────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.search_parts_by_name(query_text text, filter_model text, result_limit integer)
  RETURNS TABLE(id bigint, content text, part_no text, part_name text, section text, item_no text, service_code text, qty text, model text)
  LANGUAGE plpgsql
@@ -377,7 +322,6 @@ END;
 $function$
 ;
 
--- ─── search_parts_exact ──────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.search_parts_exact(part_number text, filter_model text)
  RETURNS TABLE(id bigint, content text, section text, model text)
  LANGUAGE plpgsql
@@ -396,7 +340,6 @@ END;
 $function$
 ;
 
--- ─── strip_metadata_extras ───────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.strip_metadata_extras()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -428,11 +371,7 @@ END;
 $function$
 ;
 
--- ═══════════════════════════════════════════════════════════════════════════
--- HAK AKSES — kondisi produksi per 15 Agu 2026. Jangan diperlonggar.
--- ═══════════════════════════════════════════════════════════════════════════
 
--- Tutup default PUBLIC dulu untuk tiga fungsi SECURITY DEFINER yang sensitif:
 REVOKE EXECUTE ON FUNCTION public.get_dashboard_snapshot() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.get_auth_email_by_real_email(text) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.ingest_field_note_document(text, text, text) FROM PUBLIC, anon, authenticated;
