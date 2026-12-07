@@ -51,6 +51,12 @@ test('login has no demo request banner on any hostname', () => {
   }
 });
 
+test('login identifier shows ID and keeps username autofill', () => {
+  const input = renderApp('app.dash5.id').match(/<input\b[^>]*autocomplete="username"[^>]*>/i)?.[0] ?? '';
+  assert.match(input, /\bplaceholder="ID"/);
+  assert.match(input, /\baria-label="ID"/);
+});
+
 test('banner component and styles are gone', () => {
   assert.equal(require('node:fs').existsSync(path.join(__dirname, 'components/DemoBanner.tsx')), false);
   assert.doesNotMatch(readFileSync(path.join(__dirname, 'index.css'), 'utf8'), /demo-banner/);

@@ -114,8 +114,8 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
               type="text"
               value={username}
               onChange={e => setUsername(e.target.value)}
-              placeholder="NIK atau email"
-              aria-label="NIK atau email"
+              placeholder="ID"
+              aria-label="ID"
               required
               autoComplete="username"
               autoCapitalize="none"
