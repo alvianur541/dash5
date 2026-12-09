@@ -149,7 +149,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (c.kind === 'sheet' && /circuit/i.test(c.kategori) && !it.fullSheet) return null;
   if (c.kategori === 'ENGINE MANUAL' && it.system === 'hidrolik') return null;
   if (c.kategori === 'ENGINE PARTS CATALOG' && it.system === 'hidrolik' && !c.pn_hit) return null;
-  if (c.kategori === 'ENGINE MANUAL' && it.purpose === 'tes' && /\bspecial tool:/i.test(c.title)
+  if (c.kategori === 'ENGINE MANUAL' && !c.pn_hit && /\bspecial tool:/i.test(c.title)
     && !/\b(?:special tool|sst|tool number|installer|remover)\b/i.test(it.component)) return null;
   if (it.purpose === 'spesifikasi' && /\bworking range\b/i.test(it.component) && !/\bworking ranges?\b/i.test(c.title)) return null;
   if (it.purpose === 'spesifikasi' && it.show !== 'explicit' && !it.component.trim() && !c.pn_hit) return null;

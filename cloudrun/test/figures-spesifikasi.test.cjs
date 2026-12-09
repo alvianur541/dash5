@@ -1,4 +1,4 @@
-const { selectFigures, arahPemasangan, suite } = require('./helpers.cjs');
+const { selectFigures, arahPemasangan, resolveQuestion, suite } = require('./helpers.cjs');
 
 const fig = (title, kategori, keywords = [], kind = 'component') => ({ id: title, kind, title, fig_code: null, doc_name: 'D', kategori, page_num: 1, storage_path: `${title}.webp`,
   part_numbers: [], keywords, caption: '', width: 1, height: 1, focus: null, pn_hit: false, lex_rank: 0.4, trgm_sim: 0.7, cos_sim: null });
@@ -17,6 +17,22 @@ module.exports = async function () {
   t(/Cycle Time/.test(pilih(I('helpful', 'tes', 'hydraulic cylinder cycle time'))[0] ?? ''), 'tes cycle time → gambar persiapan Machine Performance Test');
   t(pilih(I('explicit', 'spesifikasi', '')).some(x => /brosur/.test(x)), 'minta gambar spesifikasi unit secara eksplisit → halaman brosur tetap boleh');
   t(/Working Ranges/.test(pilih(I('helpful', 'spesifikasi', 'working range'))[0] ?? ''), 'working range tetap ke halaman brosur Working Ranges');
+
+  const cycle = resolveQuestion('Cek cycle time standart brpa', [], 'ZX200-5G').manualTopic;
+  t(cycle?.matchFigureHeading && cycle?.component === 'hydraulic cylinder cycle time' && cycle?.kategori === 'TROUBLESHOOTING', 'cycle time generik terarah ke prosedur uji silinder');
+  const swing = resolveQuestion('Gambar makeup valve di swing, masa enggak bisa kamu carikan?', [], 'ZX200-5G').manualTopic;
+  t(swing?.matchFigureHeading && swing?.heading === 'SWING DEVICE - VALVE UNIT', 'permintaan eksplisit make-up valve swing terarah ke manual swing');
+  const pilihTopik = (topic, cands) => topic ? selectFigures({ ...I('explicit', topic.purpose, topic.component), source: topic.kategori,
+    matchHeading: topic.matchFigureHeading, detail: topic.figureDetail }, cands, 'ZX200-5G').figures.map(f => f.title) : [];
+  t(pilihTopik(cycle, KANDIDAT).every(x => x.includes('Hydraulic Cylinder Cycle Time')) && pilihTopik(cycle, KANDIDAT).length === 1,
+    'cycle time memilih diagram persiapan, bukan brosur gaya gali');
+  const swingFig = fig('Make-Up Valve (Swing Device)', 'OPERATIONAL PRINCIPLE');
+  const controlFig = fig('Make-Up Operation (Control Valve)', 'OPERATIONAL PRINCIPLE', ['make-up valve']);
+  t(pilihTopik(swing, [controlFig, swingFig]).join('') === swingFig.title, 'diagram make-up valve memilih swing device, bukan control valve');
+  t(pilihTopik(swing, [controlFig]).length === 0, 'tidak mengganti gambar swing dengan control valve bila kandidat swing tidak ada');
+  t(!resolveQuestion('berapa cycle time swing 3 putaran', [], 'ZX200-5G').manualTopic, 'cycle time swing bukan prosedur silinder');
+  const special = fig('Mesin 6BG1 special tool: Crankshaft front oil seal installer (9-8522-0034-0)', 'ENGINE MANUAL', ['upper roller', 'bolt']);
+  t(!selectFigures(I('helpful', 'umum', 'upper roller bolt'), [special], 'ZX200-5G').figures.length, 'alat spesial tidak menjadi gambar otomatis baut upper roller');
 
   const POMPA = ['pompa hidrolik', 'main pump', 'pompa utama', 'gambar urai', 'parts catalog'];
   const katalog = [

@@ -63,6 +63,14 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
   const visualFollowup = (s: string) => drawingOnlyRequest(s) || visualOnly(s);
   const retry = repeatingDrawing(current, context);
   const topic = visualFollowup(current) || retry ? previous.find(t => !visualFollowup(t) && !RETRY_REQUEST.test(t)) ?? '' : current;
+  if (/^(?:(?:cek|berapa|brapa|brpa|standar[d/t]?|gambar|diagram)\s+)*(?:(?:hydraulic )?cylinder )?(?:cycle time|waktu siklus)(?:\s+(?:silinder(?: hidrolik)?|hydraulic cylinder|standar[dt]?(?:nya|ny)?|berapa|brapa|brpa))*$/.test(topic)) {
+    return { component: 'hydraulic cylinder cycle time', query: 'hydraulic cylinder cycle time operational performance test', purpose: 'tes',
+      kategori: 'TROUBLESHOOTING', heading: 'PERFORMANCE STANDARD - MAIN TABLE', relatedHeading: 'MACHINE TEST - HYDRAULIC CYLINDER CYCLE TIME', matchFigureHeading: true };
+  }
+  if (/^(?:(?:tolong|coba|kirim\w*|carikan|tampilkan|lihat)\s+)*(?:gambar\w*|diagram|skema)\s+(?:swing\s+make[- ]?up valve|make[- ]?up valve\s+(?:(?:di|pada)\s+)?swing(?: motor| device)?)(?:\s+masa\b.*)?$/.test(topic)) {
+    return { component: 'make-up valve', query: 'swing device valve unit make-up valve operation', purpose: 'cara_kerja',
+      kategori: 'OPERATIONAL PRINCIPLE', heading: 'SWING DEVICE - VALVE UNIT', matchFigureHeading: true, figureDetail: /\bswing device\b/i };
+  }
   if (!isPartsQuery(topic) && !/\b(?:harga|stok|pn|part number|bandingkan|dan|sekalian|serta|vs)\b/.test(topic)) {
     const seat = /\b(?:valve seat|seat (?:klep|katup)|dudukan (?:klep|katup)|valve insert|(?:valve|klep|katup)\b.*\bseat(?:nya|ny)?)\b/.test(topic);
     const height = /\b(?:ketinggian|keyinggian|tinggi|kedalaman|depression)\b/.test(topic);
