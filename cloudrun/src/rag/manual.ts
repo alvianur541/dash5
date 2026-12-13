@@ -274,6 +274,74 @@ export async function findComponentWeight(model: string, text: string, have: str
   }
 }
 
+export const REPAIR_RE = /\b(?:perbaik\w*|repair\w*|benerin|betulin|overhaul|rekondisi|cara\s+(?:ganti|bongkar|memperbaiki)|fix\s+it)\b/i;
+const REPAIR_TITLE_RE = /\b(?:DISASSEMBLY|ASSEMBLY|REMOVAL|INSTALLATION|MAINTENANCE STANDARD|STRUCTURE|ADJUST\w*)\b/i;
+const REPAIR_NOUN = /^(?:motor|valve|gear|gearbox|pump|cylinder|bearing|joint|device|regulator|controller)$/;
+const REPAIR_SYSTEMS = ['swing', 'travel', 'boom', 'arm', 'bucket', 'engine', 'fan', 'steering'];
+const MOTOR_VALVE_RE = /\b(?:parking brake|brake release|relief|make[- ]?up|counter[- ]?balance|anti[- ]?cavitation)\b/;
+const CAUSE_RE = /\b(?:faulty|stuck|broken|worn|damaged|clogged|abnormal)\s+([a-z0-9][a-z0-9 -]{2,90}?)(?=\s*(?:[,.;:()\n/*`|]|$|\bor\b|\batau\b))/gi;
+
+export function repairPatterns(phrase: string): string[] {
+  const clause = phrase.toLowerCase().split(/\s+(?:in|of|on|pada|di)\s+(?:the\s+)?/).pop() ?? '';
+  const words = clause.replace(/reduction\s+gear/g, 'gearbox').split(/[^a-z0-9]+/).filter(Boolean);
+  let noun = -1;
+  words.forEach((w, i) => { if (REPAIR_NOUN.test(w)) noun = i; });
+  if (noun < 0) return [];
+  const system = REPAIR_SYSTEMS.find(s => words[0] === s);
+  const out = new Set<string>();
+  if (system && words[noun] === 'valve' && MOTOR_VALVE_RE.test(clause)) out.add(`${system} motor`);
+  out.add(words.slice(Math.max(0, noun - 2), noun + 1).join(' '));
+  if (system && noun > 0 && words[noun] !== 'valve') out.add(`${system} ${words[noun]}`);
+  return [...out].filter(p => p.includes(' '));
+}
+
+export function repairTargets(question: string, previousAnswer: string): string[] {
+  const own = question.toLowerCase().replace(REPAIR_RE, ' ').replace(/\b(?:jelaskan|detail|detailnya|cara|nya|yang|yg|tolong|dong|unit|untuk|utk)\b/g, ' ');
+  const named = repairPatterns(own);
+  if (named.length) return named;
+  const causes = [...previousAnswer.replace(/\*\*/g, '').matchAll(CAUSE_RE)].map(m => m[1]);
+  return [...new Set(causes.flatMap(repairPatterns))].slice(0, 12);
+}
+
+export async function findRepairSections(model: string, question: string, history: readonly { role: string; content: string }[], have: string): Promise<{ content: string; titles: string[] } | null> {
+  if (!REPAIR_RE.test(question) || !sb()) return null;
+  const previous = [...history].reverse().find(m => m.role === 'assistant')?.content ?? '';
+  const targets = repairTargets(question, previous);
+  if (!targets.length) return null;
+  const userText = [question, ...history.filter(m => m.role === 'user').slice(-3).map(m => m.content)].join(' ').toLowerCase();
+  const asked = REPAIR_SYSTEMS.filter(s => new RegExp(`\\b${s}\\b`).test(userText) || targets.some(t => t.startsWith(s + ' ')));
+  const alternation = targets.map(t => t.split(' ').map(escapeRe).join('[^\\n]*')).join('|');
+  try {
+    const { data } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model })
+      .filter('content', 'imatch', `^Section:[^\\n]*(${alternation})`)
+      .limit(40);
+    const title = (c: string) => c.split('\n')[0].replace(/^Section:\s*/i, '').trim();
+    const rows: SearchResult[] = (data ?? []).filter((d: SearchResult) => {
+      const t = title(d.content).toLowerCase();
+      if (!REPAIR_TITLE_RE.test(t) || !/^(?:WORKSHOP|TECHNICAL) MANUAL$/i.test(d.metadata?.Kategori ?? '')) return false;
+      const systems = REPAIR_SYSTEMS.filter(s => new RegExp(`\\b${s}\\b`).test(t));
+      return !systems.length || systems.some(s => asked.includes(s));
+    });
+    if (!rows.length) return null;
+    const rank = (t: string) => /MAINTENANCE STANDARD/i.test(t) ? 0 : /DISASSEMBLY/i.test(t) ? 1 : /\bASSEMBLY/i.test(t) ? 2 : /ADJUST/i.test(t) ? 3 : 4;
+    const order = (d: SearchResult) => targets.findIndex(t => new RegExp(t.split(' ').map(escapeRe).join('.*'), 'i').test(title(d.content)));
+    rows.sort((a, b) => rank(title(a.content)) - rank(title(b.content)) || order(a) - order(b) || Number(a.id ?? 0) - Number(b.id ?? 0));
+    const picked: SearchResult[] = [];
+    let size = 0;
+    for (const row of rows) {
+      if (have.includes(title(row.content)) || size + row.content.length > 18000) continue;
+      picked.push(row);
+      size += row.content.length;
+    }
+    registerEvidence(picked);
+    console.info('[perbaikan] target=%s ditemukan=%d dipakai=%d', targets.join('|'), rows.length, picked.length);
+    return picked.length ? { content: picked.map(d => d.content).join('\n\n---\n\n'), titles: [...new Set(rows.map((d: SearchResult) => title(d.content)))] } : null;
+  } catch {
+    return null;
+  }
+}
+
 const CA_MODELS: ReadonlySet<string> = new Set(['KCM 60ZV']);
 const CA_TOPICS: Array<{ re: RegExp; prefix: string; requireSymOrNum?: boolean }> = [
   { re: /(?:maju|mundur|forward|reverse|does\s+not\s+move|tidak\s+(?:bisa|mau)\s+jalan|clutch|transmisi|transmission|t\/c|t\/m|selip|slip)/i, prefix: 'Section: T/C & T/M C&A - Clutch Oil Pressure%' },

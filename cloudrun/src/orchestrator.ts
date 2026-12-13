@@ -91,7 +91,7 @@ async function lengkapiHargaAman(text: string, data = '', history: Message[] = [
   }
 }
 
-const groundingMask = () => process.env.GROUNDING_MASK !== 'off';
+const groundingMask = () => process.env.GROUNDING_MASK === 'on';
 
 export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | null, model: string, input: string, lang: Lang, data: string, diagnostic: boolean) {
   const measure = evidence && guardMeasurements(evidence, model, input, lang);
@@ -99,18 +99,23 @@ export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | 
   if (!measure && !parts && !diagnostic) return null;
   const catalog = parts ? potonganKatalog(data).flatMap(c => c.pns) : [];
   const normalizePn = (pn: string) => pn.replace(/-/g, '').toUpperCase();
-  const tokens = new Set(catalog.length ? catalog.map(normalizePn) : parts ? (data.match(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi) ?? []).filter(v => /\d{3}/.test(v)).map(normalizePn) : []);
+  const literal = parts ? ((data + ' ' + input).match(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi) ?? []).filter(v => /\d{3}/.test(v)) : [];
+  const tokens = new Set([...catalog, ...literal].map(normalizePn));
+  const base = (pn: string) => pn.replace(/[A-Z]{1,4}$/, '');
+  const bases = new Set([...tokens].map(base));
+  const known = (pn: string) => tokens.has(pn) || bases.has(base(pn)) || tokens.has(base(pn));
   const missing = lang === 'en' ? '[unverified part number]' : '[PN belum terverifikasi]';
   let pnColumn = -1;
   return (line: string) => {
-    const result = measure ? measure(line) : { text: line, withheld: 0 };
+    const checked = measure ? measure(line) : { text: line, withheld: 0 };
+    const result = { text: groundingMask() ? checked.text : line, withheld: checked.withheld };
     if (diagnostic && lang === 'id') result.text = result.text.replace(/\b(?:koil|coil|stepping motor|ec motor|motor|sensor)(?: motor)?\s+(?:sudah\s+)?(?:dipastikan|pasti|dijamin)\s+(?:bagus|baik|normal|sehat)\b/gi,
       subject => subject.split(/\s+(?:sudah|dipastikan|pasti|dijamin)\b/i)[0] + ' belum bisa dipastikan normal dari hasil ini saja');
     if (diagnostic && lang === 'en') result.text = result.text.replace(/\b(coil|stepping motor|ec motor|motor|sensor) is (?:definitely|certainly|confirmed to be) (?:good|working|normal|fine)\b/gi,
       'the available checks alone cannot confirm that the $1 is working correctly');
     if (parts) {
       const check = (pn: string) => {
-        if (!/\d{3}/.test(pn) || tokens.has(normalizePn(pn))) return pn;
+        if (!/\d{3}/.test(pn) || known(normalizePn(pn))) return pn;
         result.withheld++;
         return missing;
       };
@@ -136,7 +141,11 @@ function measurementOutput(guard: ReturnType<typeof guardMeasurements> | null, s
     return {
       chunk: send,
       flush: () => {},
-      final: (text: string) => ({ text, withheld: text.split('\n').reduce((total, line) => total + guard(line).withheld, 0) }),
+      final: (text: string) => {
+        guard('');
+        const checked = text.split('\n').map(guard);
+        return { text: checked.map(line => line.text).join('\n'), withheld: checked.reduce((total, line) => total + line.withheld, 0) };
+      },
     };
   }
   let pending = '';
