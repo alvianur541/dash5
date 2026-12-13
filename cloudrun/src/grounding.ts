@@ -37,6 +37,7 @@ export function auditMeasurements(answer: string, docs: readonly EvidenceDocumen
     return ({ berat: 'weight', tekanan: 'pressure', resistansi: 'resistance', kapasitas: 'capacity',
       panjang: 'length', torsi: 'torque', kunci: 'wrench' }[lower] ?? lower);
   };
+  const rows = docs.flatMap(doc => doc.model === model ? tighteningTorqueRows(doc.content) : []);
   let activeComponent = '';
   let activeAttribute = '';
   for (const row of answer.split('\n')) {
@@ -44,29 +45,30 @@ export function auditMeasurements(answer: string, docs: readonly EvidenceDocumen
     if (foundComponent) activeComponent = foundComponent;
     const foundAttribute = attr.exec(row)?.[0];
     if (foundAttribute) activeAttribute = foundAttribute;
-    for (const m of row.matchAll(/(\d+(?:[.,]\d+)?)\s*(MPa|kPa|bar|psi|kg|mm|L|Ω|Nm|N[·⋅]m|rpm)(?![a-z/])/gi)) {
+    for (const m of plainMeasurement(row).matchAll(MEASUREMENT)) {
       checked++;
       const claimComponent = foundComponent ?? activeComponent;
       const attribute = canonicalAttribute(foundAttribute ?? activeAttribute);
       const componentKey = normalizeTighteningText(claimComponent);
-      const tableRow = componentKey ? docs.flatMap(doc => doc.model === model ? tighteningTorqueRows(doc.content) : [])
-        .find(item => normalizeTighteningText(item.location).includes(componentKey)) : undefined;
-      const unit = m[2].toLowerCase().replace(/[·⋅.]/g, '');
+      const tableRow = componentKey ? rows.find(item => normalizeTighteningText(item.location).includes(componentKey)) : undefined;
+      const unit = unitKey(m[4]);
       const tableSupported = !!tableRow && ((unit === 'nm' && attribute === 'torque' && m[1] === tableRow.torque)
+        || (unit === 'kgfm' && attribute === 'torque' && m[1] === tableRow.kgfM)
+        || (unit === 'lbfft' && attribute === 'torque' && m[1] === tableRow.lbfFt)
         || (unit === 'mm' && attribute === 'diameter' && m[1] === tableRow.boltDiameter)
         || (unit === 'mm' && attribute === 'wrench' && m[1] === tableRow.wrenchSize));
       if (tableSupported || groundClaim({ component: claimComponent, attribute,
-        value: m[1], unit: m[2], model }, docs).status === 'supported') supported++;
+        value: m[0].slice(0, -m[4].length).trim(), unit: m[4], model }, docs).status === 'supported') supported++;
     }
   }
   return { checked, supported, unknown: checked - supported };
 }
 
-const MEASUREMENT = /(?<![\w.,+±/−-])([+−-]?\d+(?:[.,]\d+)*)(?:\s*([–—~～±-]|to|sampai|hingga)\s*([+−-]?\d+(?:[.,]\d+)*))?\s*(MPa|kPa|bar|psi|kgf\s*[·⋅.-]\s*m|lbf\s*[·⋅.-]\s*ft|kg|mm|L\/min|L|Ω|ohms?|N\s*[·⋅.-]?\s*m|rpm|min[⁻−-][¹1]|V|mV|Ah|A|°C)(?![\w/²³])/gi;
+const MEASUREMENT = /(?<![\w.,+±/−-])([+−-]?\d+(?:[.,]\d+)*)(?:\s*([–—~～±-]|to|sampai|hingga)\s*([+−-]?\d+(?:[.,]\d+)*))?\s*(MPa|kPa|bar|psi|kgf\s*[·⋅.-]\s*m|lbf\s*[·⋅.-]\s*ft|kg|mm|L\/min|L|Ω|ohms?|N\s*[·⋅.-]?\s*m|rpm|min[⁻−-][¹1]|volts?|V|mV|mA|Ah|A|°C)(?![\w/²³])/gi;
 const html = (s: string) => s.replace(/<\/t[dh]>\s*<t[dh]\b[^>]*>/gi, ' ').replace(/<[^>]+>/g, ' ');
 const plainMeasurement = (s: string) => s.replace(/[*`_]/g, ' ').replace(/\u00a0/g, ' ');
 const numberKey = (s: string) => s.replace('−', '-').replace(/^\+/, '').replace(/,(?!\d{3}$)/, '.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-const unitKey = (s: string) => s.toLowerCase().replace(/[\s·⋅.-]/g, '').replace(/^ohms?$/, 'ω').replace(/^min[⁻−]?[¹1]$/, 'rpm');
+const unitKey = (s: string) => s.toLowerCase().replace(/[\s·⋅.-]/g, '').replace(/^volts?$/, 'v').replace(/^ohms?$/, 'ω').replace(/^min[⁻−]?[¹1]$/, 'rpm');
 const measurementKey = (m: RegExpMatchArray) => [numberKey(m[1]), m[3] ? (m[2] === '±' ? '±' : '') + numberKey(m[3]) : '', unitKey(m[4])].join('|');
 
 const ATTRIBUTE_PATTERNS: Array<[string, RegExp]> = [
@@ -76,6 +78,8 @@ const ATTRIBUTE_PATTERNS: Array<[string, RegExp]> = [
   ['wrench', /\b(?:wrench|ukuran kunci)\b/i],
   ['diameter', /\bdiameter\b/i],
   ['clearance', /\b(?:clearance|celah)\b/i],
+  ['resistance', /\b(?:resistance|resistan\w*|hambatan)\b/i],
+  ['voltage', /\b(?:voltage|tegangan)\b/i],
   ['pressure', /\b(?:pressure|tekanan)\b/i],
   ['weight', /\b(?:weight|berat)\b/i],
 ];
@@ -150,6 +154,8 @@ export function guardMeasurements(docs: readonly EvidenceDocument[], model: stri
       withheld += unknown.length;
       const lead = /^\s*(?:(?:[-*+]\s+|\d+\.\s+))?/.exec(segment)?.[0] ?? '';
       const tail = /\s*$/.exec(segment)?.[0] ?? '';
+      const warning = /⚠|\b(?:peringatan|bahaya|jangan|hati-hati|caution|warning|danger|never|do not)\b/i.test(segment);
+      if (warning) return lang === 'en' ? ' ⚠ Stop. Verify this warning in the manual before proceeding. ' : ' ⚠ Hentikan dulu. Periksa peringatan di manual sebelum melanjutkan. ';
       return lead + unverified + tail;
     }).join('');
     return { text, withheld };

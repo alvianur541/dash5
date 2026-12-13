@@ -39,7 +39,8 @@ test('logout clears the stored Supabase session even when the network sign-out f
   const src = read('components/AuthProvider.tsx');
   const logout = src.slice(src.indexOf('const logout'), src.indexOf('setUser(null);', src.indexOf('const logout')));
   const end = src.slice(src.indexOf('async function endSession'), src.indexOf('\n}\n', src.indexOf('async function endSession')));
-  assert.match(logout, /await endSession\(\)/);
+  assert.match(logout, /await endSession\(user\?\.uid\)/);
+  assert.match(end, /clearSyncedHistory\(uid\)/);
   assert.match(end, /signOut\(\)\.catch/);
   assert.match(end, /localStorage\.removeItem/);
   assert.match(end, /sb-\.\+-auth-token/);
@@ -48,7 +49,7 @@ test('logout clears the stored Supabase session even when the network sign-out f
 test('auto logout after 1 hour idle uses the same full sign-out, silently', () => {
   const src = read('components/AuthProvider.tsx');
   assert.match(src, /watchIdle\(\(\) => \{ void logout\(\); \}\)/);
-  assert.match(src, /idleExpired\(\)\)\s*\{\s*await endSession\(\);\s*\}/);
+  assert.match(src, /idleExpired\(\)\)\s*\{\s*await endSession\(session\.user\.id\);\s*\}/);
   assert.doesNotMatch(src, /tidak ada aktivitas/);
 });
 

@@ -67,9 +67,19 @@ const chipKey = (t: string) => norm(judulRingkas(t).split(/\s+—\s+/)[0].replac
 const grupAssy = (c: FigureCandidate) => `${c.kategori}|${c.title.replace(/\s+—\s+gambar urai.*$/, '')}`;
 const katalogParts = (kategori: string) => kategori === 'PARTS CATALOG' || kategori === 'ENGINE PARTS CATALOG';
 
+function cocokUnit(c: FigureCandidate, model?: string): boolean {
+  if (!model) return true;
+  const folder = c.storage_path?.split('/')[0] ?? '';
+  const normalize = (s: string) => s.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  if (/^(?:zx|zw|kcm)[-_ ]?\d/i.test(folder) && c.storage_path.includes('/') && normalize(folder) !== normalize(model)) return false;
+  return !!c.title && !unitLain(c.title, model);
+}
+
 function unitLain(title: string, model?: string): boolean {
-  const asal = /^(?:ZX|ZAXIS)\s*(\d{2,3})/i.exec(model ?? '')?.[1];
-  const disebut = [...title.matchAll(/\b(?:ZX|ZAXIS)\s*(\d{2,3})[A-Z]*/gi)].map(m => m[1]);
+  const families = (s: string) => [...s.matchAll(/\b(ZX|ZAXIS|ZW|KCM)[\s-]*(\d{2,3})[A-Z]*/gi)]
+    .map(m => m[1].toUpperCase().replace('ZAXIS', 'ZX') + m[2]);
+  const asal = families(model ?? '')[0];
+  const disebut = families(title);
   return !!asal && disebut.length > 0 && !disebut.includes(asal);
 }
 
@@ -131,7 +141,7 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
 interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
-  if (unitLain(c.title, model)) return null;
+  if (!cocokUnit(c, model)) return null;
   if (it.source && c.kategori !== it.source && !(it.source === 'TECHNICAL MANUAL' && ['OPERATIONAL PRINCIPLE', 'TROUBLESHOOTING'].includes(c.kategori))) return null;
   if (it.detail && !it.detail.test(`${c.title} ${c.caption ?? ''}`)) return null;
   if (it.purpose === 'cara_kerja' && !c.pn_hit && /\b(?:adjustment|inspection|test) procedure\b/i.test(c.title)) return null;
@@ -209,7 +219,7 @@ function bonusKonteks(c: FigureCandidate, words: string[], hay: string): number 
 
 export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?: string, konteks = ''): FigureResult {
   const base: FigureResult = { intent: it, figures: [], more: [] };
-  const grupPn = new Set(cands.filter(c => c.pn_hit && !unitLain(c.title, model)).map(grupAssy));
+  const grupPn = new Set(cands.filter(c => c.pn_hit && cocokUnit(c, model)).map(grupAssy));
   const bagian = it.component.split('+').map(kata).filter(b => b.length);
   const words = [...new Set(bagian.flat())];
   if (it.partNumbers.length && !words.length && it.purpose !== 'foto_unit' && grupPn.size > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: grupPn.size };
@@ -304,7 +314,7 @@ async function ambilLembar(model: string, it: FigureIntent): Promise<FigureCandi
     .ilike('title', `%${title}%`).limit(32)).catch(() => null);
   if (res === 'timeout') return res;
   if (!res || (res as { error: unknown }).error) return 'error';
-  const rows = ((res as { data: FigureCandidate[] | null }).data ?? []);
+  const rows = ((res as { data: FigureCandidate[] | null }).data ?? []).filter(c => cocokUnit(c, model));
   const label = (s: string) => norm(s).replace(/\b(?:ac|air conditioning)\b/g, 'air conditioner')
     .replace(/\bshutdown\b/g, 'shut down')
     .replace(/\b(?:diagram|skema|circuit|rangkaian|electrical|electricity|listrik|hydraulic|hidrolik|wiring|standard|standar|optional|opsional|lembar|penuh|full|complete|lengkap|keseluruhan|seluruh|semua)\b/g, '')
@@ -498,7 +508,7 @@ export async function petaGambarKatalog(model: string, potongan: PotonganKatalog
     console.warn('[figures] katalog gagal (%s) %dms', res === 'timeout' ? 'timeout' : 'error', Date.now() - t0);
     return [];
   }
-  const peta = petakanKatalog(potongan, ((res as { data: FigureCandidate[] | null }).data ?? []));
+  const peta = petakanKatalog(potongan, ((res as { data: FigureCandidate[] | null }).data ?? []).filter(c => cocokUnit(c, model)));
   console.info('[figures] katalog section=%d bergambar=%d %dms', potongan.length, peta.length, Date.now() - t0);
   return peta;
 }

@@ -28,8 +28,14 @@ test('voice summary caps very long answers but never drops a safety warning', ()
   assert.ok(r.length <= 1300, String(r.length));
   assert.match(r, /PERINGATAN: matikan engine/);
   assert.match(r, /rincian lengkap ada di layar/);
-  assert.match(r, /^Langkah cek/);
+  assert.match(r, /^PERINGATAN:.*\nLangkah cek/);
   assert.equal(ringkasUntukSuara('Tekanan pilot `3.9 MPa` (Technical Manual — Pilot).'), 'Tekanan pilot 3.9 MPa (Technical Manual — Pilot).', 'short answers pass through, citation kept');
+});
+
+test('warnings survive table limits and overflow fails closed', () => {
+  const table = ['|Item|Note|','|---|---|',...Array(8).fill('|A|normal|'),'|B|WARNING: stop|'].join('\n');
+  assert.match(ringkasUntukSuara(table), /WARNING: stop/);
+  assert.match(ringkasUntukSuara('## Peringatan\n' + 'a'.repeat(3000)), /Jangan lanjutkan/);
 });
 
 test('client text cannot forge a tool status or result label', () => {

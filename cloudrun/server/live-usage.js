@@ -58,6 +58,7 @@ function createLiveUsage() {
       const usd = valid ? [...Object.entries(input).map(([m, n]) => n * LIVE_PRICES.input[m]), ...Object.entries(output).map(([m, n]) => n * LIVE_PRICES.output[m])].reduce((a, b) => a + b, 0) / 1e6 : null;
       const totalField = key => available && entries.every(t => integer(t[key])) ? entries.reduce((a, t) => a + t[key], 0) : null;
       return { usage_scope: 'per_turn_including_history', metadata_updates: updates, billed_turns: entries.filter(t => t.available).length,
+        cost_incomplete_reason: !available ? 'missing_metadata' : !valid ? 'inconsistent_tokens' : missing ? 'missing_turn' : !boundary || dirty ? 'unfinished_turn' : null,
         usage_available: available, cost_complete: valid && boundary && !dirty && !missing,
         prompt_tokens: totalField('prompt'), response_tokens: totalField('response'), total_tokens: totalField('total'), thoughts_tokens: totalField('thoughts'), tool_prompt_tokens: totalField('tools'), cached_tokens: totalField('cached'),
         input_tokens: available ? input : null, output_tokens: available ? output : null, cost_usd: usd, cost_idr: usd === null ? null : usd * LIVE_FX_IDR,

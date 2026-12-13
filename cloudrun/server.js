@@ -25,7 +25,6 @@ const FIGURES_AUTO = process.env.MANUAL_FIGURES_AUTO !== 'false';
 const WEB_EXCLUDE_DOMAINS = (process.env.WEB_EXCLUDE_DOMAINS
   ?? 'scribd.com,slideshare.net,studocu.com,manualslib.com,heavyequipmentforums.com,reddit.com,quora.com,youtube.com,facebook.com,instagram.com,tiktok.com,pinterest.com,alibaba.com,aliexpress.com,ebay.com,amazon.com,tokopedia.com,shopee.co.id,bukalapak.com')
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-const webExcludeDitolak = new Set();
 
 const UJI_MODEL = /^[a-z0-9.-]{3,60}$/.test(process.env.UJI_MODEL || '') ? process.env.UJI_MODEL : '';
 const UJI_MODEL_USERS = new Set((process.env.UJI_MODEL_USERS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
@@ -173,8 +172,8 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     thinkOverride: think,
     modelUji,
     langHint: ['id', 'en'].includes(b.lang) ? b.lang : undefined,
-    audience: req.authUser.app_metadata?.audience === 'customer' ? 'customer' : 'technician',
-    figures: { enabled: FIGURES_ON && b.source !== 'live' && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN, auto: FIGURES_AUTO },
+    audience: req.authUser.audience === 'technician' ? 'technician' : 'customer',
+    figures: { unavailable: FIGURES_ON && b.source !== 'live' && !FIGURES_MODELS.has(unit), enabled: FIGURES_ON && b.source !== 'live' && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN, auto: FIGURES_AUTO },
     usage: orch.newUsage(),
     meta: {},
     deadlineAt,
@@ -208,19 +207,10 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     stream: async (body, model, onChunk, opts = {}) => {
       if (!ALLOWED_MODELS.has(model) && model !== orch.INTENT_MODEL && model !== modelUji) throw new Error(`Model tidak diizinkan: ${model}`);
       const payload = { ...body };
-      const saring = opts.enableGoogleSearch && !webExcludeDitolak.has(model) && WEB_EXCLUDE_DOMAINS.length > 0;
+      const saring = opts.enableGoogleSearch && WEB_EXCLUDE_DOMAINS.length > 0;
       if (opts.enableGoogleSearch) payload.tools = [...(payload.tools || []), { googleSearch: saring ? { exclude_domains: WEB_EXCLUDE_DOMAINS } : {} }];
       const signal = opts.signal ? AbortSignal.any([opts.signal, ctrl.signal]) : ctrl.signal;
-      let ditolak = false;
-      await vertexStreamParsed(model, payload, c => {
-        if (saring && c.code === 400 && (!c.error || /exclude_domains|googleSearch|invalid|unknown/i.test(c.error))) { ditolak = true; return; }
-        onChunk(c);
-      }, signal, requestId);
-      if (ditolak) {
-        webExcludeDitolak.add(model);
-        console.warn('[web] exclude_domains ditolak model %s — pencarian diulang tanpa saringan situs', model);
-        await vertexStreamParsed(model, { ...body, tools: [...(body.tools || []), { googleSearch: {} }] }, onChunk, signal, requestId);
-      }
+      await vertexStreamParsed(model, payload, onChunk, signal, requestId);
     },
   };
 
@@ -243,6 +233,9 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     }, { process_first_request: processFirstRequest }));
     const totalMs = Date.now() - tMulai;
     const m = deps.meta;
+    console.info('[timings] %s', JSON.stringify({ rid: requestId, auth_ms: req.authMs, ttft_ms: ttft,
+      total_ms: totalMs, hedge_started: m.hedgesStarted ?? 0, hedge_won: m.fallbackSebab === 'hedge',
+      grounding_unknown: m.groundingUnknown, figure_count: m.figures?.length ?? 0 }));
     const jawabanAkhir = modelUji && answer ? `${answer.trimEnd()}\n\nModel uji: ${m.modelUsed || '-'} · huruf pertama ${(ttft / 1000).toFixed(1)} dtk · selesai ${(totalMs / 1000).toFixed(1)} dtk` : answer;
     const biaya = deps.usage.cost || 0;
     console.info(

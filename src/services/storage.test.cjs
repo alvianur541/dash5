@@ -68,6 +68,21 @@ test('penyimpanan penuh saat sinkron riwayat tidak melempar error', async () => 
   assert.doesNotThrow(() => s.replaceSessionList('u1', [], []));
 });
 
+test('logout removes synced data only and ignores stale acknowledgments', async () => {
+  const values = new Map();
+  const s = await loadStorage(values);
+  const first = [{ role: 'user', content: 'one' }];
+  s.saveSession('u1','a','ZX200-5G',first,'first');
+  s.markSessionSynced('u1','a',first);
+  s.saveSession('u1','b','ZX200-5G',[],'second');
+  s.markSessionSynced('u1','b',first);
+  s.saveSession('u2','a','ZX200-5G',first,'other');
+  s.clearSyncedHistory('u1');
+  assert.equal(s.loadSessionData('u1','a'),null);
+  assert.ok(s.loadSessionData('u1','b'));
+  assert.ok(s.loadSessionData('u2','a'));
+});
+
 test('hapus semua membersihkan juga isi sesi yatim akun itu', async () => {
   const values = new Map([
     ['dash-session-list-u1', JSON.stringify([{ id: 'a' }])], ['dash-session-u1-a', 'x'], ['dash-session-u1-yatim', 'x'], ['dash-session-u2-b', 'x'],

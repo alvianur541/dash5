@@ -65,7 +65,9 @@ async function verifyToken(req, res, next) {
   const token = authHeader.slice(7);
   if (!BENTUK_JWT.test(token)) return res.status(401).json({ error: 'Invalid or expired token' });
   try {
+    const started = Date.now();
     const user = await fetchAuthUser(token);
+    req.authMs = Date.now() - started;
     if (!user || !user.id) return res.status(401).json({ error: 'Invalid or expired token' });
     req.authUser = user;
     req.authToken = token;
@@ -100,6 +102,16 @@ async function fetchAuthUser(token) {
     return null;
   }
   const user = await r.json();
+  if (!user?.id) return null;
+  const role = user.app_metadata?.audience;
+  user.audience = role === 'technician' ? 'technician' : 'customer';
+  if (role == null) {
+    const decision = await fetch(`${SUPABASE_URL}/rest/v1/rpc/is_customer`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      body: '{}', signal: AbortSignal.timeout(3500),
+    });
+    if (decision.ok && await decision.json() === false) user.audience = 'technician';
+  }
   let expiresAt = Date.now() + AUTH_CACHE_TTL_MS;
   try {
     const exp = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).exp;

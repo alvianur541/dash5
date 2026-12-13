@@ -127,7 +127,10 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
 }
 
 export function drawingOnlyRequest(text: string): boolean {
-  const words = text.toLowerCase().replace(/\b(?:d?workshop|shop|engine|operator|technical)\s+(?:manual|kanual)\b/g, ' ')
+  const words = text.toLowerCase()
+    .replace(/\b(?:beri(?:kan)?|liatin|perlihatkan|lihatkan|tunjuk(?:kan|in)?|bagi(?:kan)?|minta|carikan)\b/g, 'kirim')
+    .replace(/\b(?:sensor|komponen|part|benda|alat)(?:nya|ny)\b/g, 'itu')
+    .replace(/\b(?:d?workshop|shop|engine|operator|technical)\s+(?:manual|kanual)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/);
   const picture = /^(?:g+amb?a?[rt](?:nya|ny)?|g[bm]r(?:nya|ny)?|gmbr(?:nya|ny)?|diagram(?:nya|ny)?|foto(?:nya|ny)?|pictures?|images?|photos?|drawings?|schematics?)$/;
   return words.some(w => picture.test(w)) && words.every(w => picture.test(w)

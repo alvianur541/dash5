@@ -1,11 +1,13 @@
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { useCallback, createContext, useContext, useState, useEffect } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
+import { clearSyncedHistory } from '../services/storage';
 import { clearFigureCaches } from '../lib/figures';
 import { watchIdle, idleExpired, markActive, clearActivity } from '../lib/idleLogout';
 
-async function endSession(): Promise<void> {
+async function endSession(uid?: string): Promise<void> {
+  if (uid) clearSyncedHistory(uid);
   await supabase?.auth.signOut().catch(() => null);
   await clearFigureCaches().catch(() => null);
   try {
@@ -69,7 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       clearTimeout(timeout);
       if (session?.user && idleExpired()) {
-        await endSession();
+        await endSession(session.user.id);
       } else if (session?.user) {
         setUser(toAuthUser(session.user));
       }
@@ -113,17 +115,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(toAuthUser(data.user));
   };
 
-  const logout = async () => {
-    await endSession();
+  const logout = useCallback(async () => {
+    await endSession(user?.uid);
     setAuthError(null);
     setUser(null);
-  };
+  }, [user?.uid]);
 
   const uid = user?.uid;
   useEffect(() => {
     if (!uid) return;
     return watchIdle(() => { void logout(); });
-  }, [uid]);
+  }, [uid, logout]);
 
   return (
     <AuthContext.Provider value={{ user, loading, login, logout, authError }}>

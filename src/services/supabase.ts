@@ -1,3 +1,4 @@
+import { markSessionSynced } from './storage';
 import { createClient } from '@supabase/supabase-js';
 import { Message, UnitModel } from '../types';
 
@@ -57,7 +58,7 @@ export async function saveOrUpdateChatSession(
 
   if (error) {
     console.error('Failed to save chat session to Supabase:', error.message);
-  }
+  } else markSessionSynced(userId, id, messages);
 }
 
 export async function fetchUserSessionList(userId: string): Promise<import('../types').SessionMeta[] | null> {

@@ -91,7 +91,44 @@ async function lengkapiHargaAman(text: string, data = '', history: Message[] = [
   }
 }
 
-const groundingMask = () => process.env.GROUNDING_MASK === 'on';
+const groundingMask = () => process.env.GROUNDING_MASK !== 'off';
+
+export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | null, model: string, input: string, lang: Lang, data: string, diagnostic: boolean) {
+  const measure = evidence && guardMeasurements(evidence, model, input, lang);
+  const parts = /part number|parts? catalog|\bPN\b|P\/N|nomor part/i.test(data + ' ' + input);
+  if (!measure && !parts && !diagnostic) return null;
+  const catalog = parts ? potonganKatalog(data).flatMap(c => c.pns) : [];
+  const normalizePn = (pn: string) => pn.replace(/-/g, '').toUpperCase();
+  const tokens = new Set(catalog.length ? catalog.map(normalizePn) : parts ? (data.match(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi) ?? []).filter(v => /\d{3}/.test(v)).map(normalizePn) : []);
+  const missing = lang === 'en' ? '[unverified part number]' : '[PN belum terverifikasi]';
+  let pnColumn = -1;
+  return (line: string) => {
+    const result = measure ? measure(line) : { text: line, withheld: 0 };
+    if (diagnostic && lang === 'id') result.text = result.text.replace(/\b(?:koil|coil|stepping motor|ec motor|motor|sensor)(?: motor)?\s+(?:sudah\s+)?(?:dipastikan|pasti|dijamin)\s+(?:bagus|baik|normal|sehat)\b/gi,
+      subject => subject.split(/\s+(?:sudah|dipastikan|pasti|dijamin)\b/i)[0] + ' belum bisa dipastikan normal dari hasil ini saja');
+    if (diagnostic && lang === 'en') result.text = result.text.replace(/\b(coil|stepping motor|ec motor|motor|sensor) is (?:definitely|certainly|confirmed to be) (?:good|working|normal|fine)\b/gi,
+      'the available checks alone cannot confirm that the $1 is working correctly');
+    if (parts) {
+      const check = (pn: string) => {
+        if (!/\d{3}/.test(pn) || tokens.has(normalizePn(pn))) return pn;
+        result.withheld++;
+        return missing;
+      };
+      if (line.includes('|')) {
+        const cells = result.text.split('|');
+        const header = cells.findIndex(cell => /^(?:PN|P\/N|part number|nomor part|part no\.?)$/i.test(cell.replace(/[*_\x60]/g, '').trim()));
+        if (header >= 0) pnColumn = header;
+        else if (pnColumn >= 0 && cells[pnColumn]) {
+          cells[pnColumn] = cells[pnColumn].replace(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi, check);
+          result.text = cells.join('|');
+        }
+      } else pnColumn = -1;
+      result.text = result.text.replace(/(\b(?:PN|P\/N|part number|nomor part)\s*(?:(?:adalah|is)\s*)?[:=#*_\x60\s]*)([A-Z0-9][A-Z0-9-]{4,24})\b/gi,
+        (all, label, pn) => /(?:tidak ditemukan|belum ditemukan|not found|tidak tersedia)/i.test(line) && input.toUpperCase().includes(pn.toUpperCase()) ? all : label + check(pn));
+    }
+    return result;
+  };
+}
 
 function measurementOutput(guard: ReturnType<typeof guardMeasurements> | null, send: (text: string) => void) {
   if (!guard) return { chunk: send, flush: () => {}, final: (text: string) => ({ text, withheld: 0 }) };
@@ -112,6 +149,7 @@ function measurementOutput(guard: ReturnType<typeof guardMeasurements> | null, s
     chunk,
     flush() { if (pending) send(guard(pending).text); pending = ''; },
     final(text: string) {
+      guard('');
       const checked = text.split('\n').map(guard);
       return { text: checked.map(line => line.text).join('\n'), withheld: checked.reduce((total, line) => total + line.withheld, 0) };
     },
@@ -230,6 +268,14 @@ export async function generateResponseStream(
     return streamCanned(foreignModelTemplate(foreignModel, model, lang), onChunk);
   }
 
+  if (/^(?:(?:berapa|nilai|standar|what is|the|tightening|spec|untuk|for|baut|bolt|pada|of)\s+)*(?:(?:torque|torsi)\s+(?:(?:baut|bolt|untuk|for|the|pada)\s+)*crankshaft|crankshaft\s+(?:bolt\s+)?(?:torque|torsi))[\s?.!]*$/i.test(trimmed)
+      && !/\b(?:bearing cap|pulley|flywheel|damper|roda gila)\b/i.test(resolved.userContext.join(' '))) {
+    deps().meta.route = 'clarify_fastener';
+    return streamCanned(lang === 'en'
+      ? 'Which fastener do you mean — the crankshaft bearing cap bolt, pulley bolt, or another bolt?'
+      : 'Baut crankshaft yang mana yang mau dicek — bearing cap bolt, pulley bolt, atau baut lain?', onChunk);
+  }
+
   if (paketTanpaJenis(trimmed, q, resolved.component)) {
     deps().meta.route = 'paket_tanya';
     return streamCanned(lang === 'en'
@@ -253,6 +299,7 @@ export async function generateResponseStream(
   const drawingOnly = drawingOnlyRequest(trimmed);
   const repeatDrawing = repeatingDrawing(trimmed, resolved.userContext);
   const explicitFigure = wantsFigure(trimmed) || drawingOnly || repeatDrawing;
+  const missingIndex = explicitFigure && figCfg?.unavailable;
   const pinSpec = model === 'ZX200-5G' && isFrontAttachmentPinSpec(q);
   const boomLength = model === 'ZX48U-5A' && /\b(?:panjang\s+boom(?:nya|ny)?|boom(?:nya|ny)?\s+(?:length|panjang))\b/i.test(trimmed)
     && !/\b(?:cylinder|silinder|pin|hose|selang|wiring|pn|part number)\b/i.test(trimmed);
@@ -286,11 +333,12 @@ export async function generateResponseStream(
     if (!dibaca) return null;
     const judulGenerik = /^(?:daftar\s+(?:parts?|suku cadang)|data\s+parts?|parts?\s+catalog|katalog(?:\s+parts?)?|manual)(?:\s+khusus)?$/i;
     const topik = resolved.userContext.at(-1);
-    const componentDrawing = drawingOnly && (dibaca.purpose === 'foto_unit' || dibaca.show === 'none' || !dibaca.component.trim()) && !dibaca.fullSheet
-      && !dibaca.partNumbers.length && !/\b(?:foto\w*|photo\w*)\b/i.test(q);
+    const componentDrawing = drawingOnly && !!topik && (dibaca.purpose === 'foto_unit' || dibaca.show === 'none' || !dibaca.component.trim()) && !dibaca.fullSheet
+      && !dibaca.partNumbers.length && !/\b(?:foto|photo|gambar)\s+(?:unit|excavator|loader)\b/i.test(trimmed);
     const cadangan = !componentDrawing && wantsFigure(trimmed) && dibaca.show === 'none' && !dibaca.partNumbers.length
       ? intentCadangan(q) : null;
-    const dasar: FigureIntent = cadangan ? { ...cadangan, show: 'explicit' } : dibaca;
+    const fromHistory = componentDrawing && !resolved.component && topik ? intentCadangan('gambar ' + topik) : null;
+    const dasar: FigureIntent = fromHistory?.component ? fromHistory : cadangan ? { ...cadangan, show: 'explicit' } : dibaca;
     const pulih: FigureIntent = componentDrawing && resolved.component
       ? { ...dasar, show: 'explicit', purpose: isPartsQuery(q) ? 'urai' : 'cara_kerja', component: resolved.component }
       : dasar.show === 'explicit' && !dasar.fullSheet && !dasar.partNumbers.length
@@ -317,7 +365,7 @@ export async function generateResponseStream(
 
   if (routeResult.type === 'rag_canned') {
     deps().meta.route = routeResult.type;
-    return streamCanned(routeResult.text, onChunk);
+    return streamCanned(missingIndex ? (lang === 'en' ? 'Manual illustrations are not indexed for this unit yet. ' : 'Ilustrasi manual unit ini belum tersedia di indeks. ') + routeResult.text : routeResult.text, onChunk);
   }
 
   const customer         = isCustomer();
@@ -358,7 +406,7 @@ export async function generateResponseStream(
   const followUpNote = hypothetical
     ? '\n[Teknisi menanyakan kemungkinan gejala. Jelaskan gejala yang didukung sumber dan tandai jika buktinya terbatas. Jangan menyimpulkan ada hasil pengukuran atau menggugurkan penyebab. Berikan prosedur tes hanya jika diminta.]'
     : laporanLanjutan
-    ? '\n[Ini laporan hasil cek/ukur dari teknisi untuk kasus yang sedang berjalan. JANGAN menjawab dalam paragraf panjang. Pakai bentuk ini, tanpa heading: satu kalimat pembuka pendek; lalu butir **Arti hasil:** berisi penyebab yang gugur dan yang menguat, masing-masing satu butir; lalu **Langkah berikutnya — nama pemeriksaannya** sebagai daftar BERNOMOR, satu aksi per nomor, rinci dan berurutan: persiapan dan keselamatan, posisi unit/switch/engine, apa yang dilepas atau dipasang, titik ukur, cara mengukur, lamanya, dengan nilai standar dari data di langkah yang memakainya; lalu **Hasil & artinya:** satu butir untuk tiap hasil yang dijelaskan sumber (hasil → penyebab dan tindakannya, atau lanjut ke mana); jangan menyimpulkan arti hasil yang tidak tertulis. Cukup SATU pemeriksaan berikutnya. Jangan mengulang langkah atau penjelasan yang sudah diberikan.]'
+    ? '\n[Ini laporan hasil cek/ukur dari teknisi untuk kasus yang sedang berjalan. JANGAN menjawab dalam paragraf panjang. Pakai bentuk ini, tanpa heading: satu kalimat pembuka pendek; lalu butir **Arti hasil:** bedakan hasil yang teramati dan batas kesimpulannya. Nyatakan dugaan gugur atau menguat hanya bila kriteria manual terpenuhi. Jika kondisi uji belum jelas, minta satu konfirmasi sebelum langkah lain; lalu **Langkah berikutnya — nama pemeriksaannya** sebagai daftar BERNOMOR, satu aksi per nomor, rinci dan berurutan: persiapan dan keselamatan, posisi unit/switch/engine, apa yang dilepas atau dipasang, titik ukur, cara mengukur, lamanya, dengan nilai standar dari data di langkah yang memakainya; lalu **Hasil & artinya:** satu butir untuk tiap hasil yang dijelaskan sumber (hasil → penyebab dan tindakannya, atau lanjut ke mana); jangan menyimpulkan arti hasil yang tidak tertulis. Cukup SATU pemeriksaan berikutnya. Jangan mengulang langkah atau penjelasan yang sudah diberikan.]'
     : isFollowUp && ragContent
     ? '\n[Ini pertanyaan lanjutan pendek. Jawab intinya dalam ≤ 8 kalimat atau 1 tabel kecil; boleh diawali satu kalimat pengantar singkat yang natural. Tanpa salam pembuka, tanpa mengulang penjelasan/karakteristik yang sudah ada di jawaban sebelumnya, tanpa heading kalau isinya cuma satu topik.]'
     : '';
@@ -380,9 +428,9 @@ export async function generateResponseStream(
   const fotoPromise = pnRag.length ? stage('figures', () => fotoPartUntuk(model, pnRag)).catch(() => []) : null;
   const drawingGrace = Number(process.env.MANUAL_FIGURES_DRAWING_GRACE_MS) || Math.max(FIGURE_GRACE_MS, 900);
   const batasGambar = Date.now() + (drawingOnly ? drawingGrace : FIGURE_GRACE_MS);
-  const tenggat = async <T,>(p: Promise<T> | null) => {
+  const tenggat = async <T,>(p: Promise<T> | null, deadline = batasGambar) => {
     if (!p) return null;
-    const sisa = batasGambar - Date.now();
+    const sisa = deadline - Date.now();
     if (sisa <= 0) return null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -412,7 +460,7 @@ export async function generateResponseStream(
     ? notaKatalog && !figRes?.figures.length
       ? notaKatalog
       : `${notaGambar}${notaKatalog}`
-    : !omitFigures && wantsFigure(trimmed)
+    : !missingIndex && !omitFigures && wantsFigure(trimmed)
       ? '\n\n[MODE SUARA: lampiran gambar tidak ditampilkan di layar pada mode suara — jelaskan isi atau komponennya secara lisan dan sarankan tanya lewat chat teks bila butuh melihat gambarnya; JANGAN katakan gambarnya "belum tersedia di arsip".]'
       : '';
   const userText         = ragContent
@@ -430,12 +478,13 @@ export async function generateResponseStream(
   const bahasa = langDirective(lang);
   const drawingNote = (drawingOnly || repeatDrawing || (resolved.manualTopic?.matchFigureHeading && /^\s*(?:kirim(?:kan)?\s+)?gambar\b/i.test(trimmed) && !/\b(?:dan|serta|berapa|jelaskan|sekalian)\b/i.test(trimmed))) && figCfg?.enabled
     ? '\n[Teknisi hanya meminta gambar. Cukup identifikasi subjek dalam satu atau dua kalimat. Jangan menyalin daftar komponen atau prosedur.]' : '';
-  const userTextFig = `${userText}${notaTerjemah}${figNote}${drawingNote}${customer ? CUSTOMER_DIRECTIVE : ''}`;
+  const missingNote = missingIndex ? '\n[Indeks ilustrasi manual unit ini belum tersedia. Sebutkan keterbatasan ini secara singkat. Jawab dari teks dan cantumkan kode gambar, dokumen serta halaman hanya jika tertulis. Jangan mengganti dengan unit lain.]' : '';
+  const userTextFig = `${userText}${notaTerjemah}${figNote}${drawingNote}${missingNote}${customer ? CUSTOMER_DIRECTIVE : ''}`;
   contents.push({ role: 'user', parts: [{ text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
   const evidence = routeResult.type === 'rag_found' ? routeResult.evidence ?? evidenceBlocks(ragContent) : [];
-  const manualResponse = (dataLabel === RAG_LABEL.manual && !isPartsQuery(q)) || gsTechnical;
-  const output = measurementOutput(manualResponse ? guardMeasurements(evidence, model, trimmed, lang) : null, onChunk);
+  const manualResponse = dataLabel === RAG_LABEL.manual || gsTechnical;
+  const output = measurementOutput(answerGuard(manualResponse ? evidence : null, model, trimmed, lang, ragContent, diagnostic || laporan), onChunk);
   const generated = await callProxyStream({
     contents,
     ...systemFor(model, isCasual, {
@@ -449,11 +498,16 @@ export async function generateResponseStream(
   output.flush();
   const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), ragContent, history, lang));
   const jawaban = verified.text;
-  const figTelatMentah = figRes ? null : figPromise ? await figPromise : null;
+  const finalDeadline = Date.now() + (explicitFigure ? 3000 : 650);
+  const [figTelatMentah, figCadangan, petaKatalog, foto] = await Promise.all([
+    figRes ? null : tenggat(figPromise, finalDeadline),
+    figCadanganCepat ?? tenggat(cadanganGambar, finalDeadline),
+    petaCepat ?? tenggat(petaPromise, finalDeadline),
+    tenggat(fotoPromise, finalDeadline),
+  ]);
   const figTelat = figTelatMentah
     ? sesuaikanKonteks(figTelatMentah, `${konteksFig} ; ${konteksGambar('', [{ role: 'assistant', content: jawaban }])}`, model)
     : null;
-  const figCadangan = figCadanganCepat ?? await cadanganGambar;
   const figMentah = figCadangan?.figures.length ? figCadangan : figRes ?? (bolehGambar(figTelat) ? figTelat : null);
   let figSaring = figMentah && jawaban ? saringDenganJawaban(figMentah, jawaban) : figMentah;
   if (figMentah && jawaban && !figSaring?.figures.length && figMentah.kandidat?.length && !figMentah.intent.fullSheet) {
@@ -463,9 +517,8 @@ export async function generateResponseStream(
       figSaring = ulang;
     }
   }
-  const petaKatalog = petaCepat ?? (petaPromise ? await petaPromise : []);
-  const gambarKatalog = pilihGambarKatalog(petaKatalog, jawaban);
-  const fotoPart = fotoPromise ? pilihFotoPart(await fotoPromise, jawaban) : [];
+  const gambarKatalog = pilihGambarKatalog(petaKatalog ?? [], jawaban);
+  const fotoPart = foto ? pilihFotoPart(foto, jawaban) : [];
   const figFinal = gabungGambarKatalog(figSaring, [...fotoPart, ...gambarKatalog], figSaring?.intent ?? { show: 'helpful', purpose: 'urai', component: '', system: '', partNumbers: [], optional: false, fullSheet: false });
   if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
   if (figFinal?.suggestions?.length) deps().meta.figureSuggestions = figFinal.suggestions;
@@ -485,9 +538,9 @@ export async function generateResponseStream(
 
   if (ragContent && fullText && routeResult.type === 'rag_found') {
     const audit = auditMeasurements(fullText, evidence, model);
-    deps().meta.groundingUnknown = audit.unknown + verified.withheld;
+    deps().meta.groundingUnknown = groundingMask() ? audit.unknown + verified.withheld : Math.max(audit.unknown, verified.withheld);
     if (deps().meta.groundingUnknown) deps().meta.cacheable = false;
-    console.info('[grounding] checked=%d supported=%d unknown=%d withheld=%d', audit.checked, audit.supported, audit.unknown, verified.withheld);
+    console.info('[grounding] checked=%d supported=%d unknown=%d would_block=%d blocked=%d', audit.checked, audit.supported, audit.unknown, verified.withheld, groundingMask() ? verified.withheld : 0);
   }
 
   return fullText || FALLBACK_RESPONSE;
@@ -677,7 +730,7 @@ export async function generateResponse(
     },
   };
 
-  const output = measurementOutput(photoEvidence ? guardMeasurements(photoEvidence, model, userInput, lang) : null, onChunk);
+  const output = measurementOutput(answerGuard(photoEvidence ?? null, model, userInput, lang, dataFoto, true), onChunk);
   const generated = await callProxyStream(body, output.chunk);
   output.flush();
   const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), dataFoto, history, lang));

@@ -6,6 +6,32 @@ export const listKey    = (uid: string) => `dash-session-list-${uid}`;
 const dataKey           = (uid: string, id: string) => `dash-session-${uid}-${id}`;
 const clearedKey        = (uid: string) => `dash-cleared-${uid}`;
 
+export function markSessionSynced(uid: string, id: string, messages: Message[]): void {
+  try {
+    const session = loadSessionData(uid, id);
+    if (session && JSON.stringify(session.messages) === JSON.stringify(messages)) {
+      localStorage.setItem(dataKey(uid, id), JSON.stringify({ ...session, synced: true }));
+    }
+  } catch {}
+}
+
+export function clearSyncedHistory(uid: string): void {
+  try {
+    const prefix = 'dash-session-' + uid + '-';
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      const session = loadSessionData(uid, key.slice(prefix.length)) as (ChatSession & { synced?: boolean }) | null;
+      if (session?.synced) localStorage.removeItem(key);
+    }
+    const pending = loadSessionList(uid).filter(s => localStorage.getItem(dataKey(uid, s.id)));
+    if (pending.length) localStorage.setItem(listKey(uid), JSON.stringify(pending));
+    else localStorage.removeItem(listKey(uid));
+    const bookmarks = loadPocket(uid).filter(p => !p.synced);
+    if (bookmarks.length) localStorage.setItem(pocketKey(uid), JSON.stringify(bookmarks));
+    else localStorage.removeItem(pocketKey(uid));
+  } catch {}
+}
+
 const MAX_EVICTION_ATTEMPTS = 5;
 
 function safeSetItem(key: string, value: string): void {

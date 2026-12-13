@@ -35,10 +35,20 @@ export function boundLiveHistory(input: unknown): LiveHistory {
   return out;
 }
 
-const WARNING_RE = /⚠|peringatan|bahaya|hati-hati|caution|warning|danger|jangan/i;
+const WARNING_RE = /⚠|peringatan|bahaya|hati-hati|caution|warning|danger|jangan|dilarang|\b(?:never|do not|notice)\b/i;
 const plain = (s: string) => s.replace(/^#{1,6}\s*/, '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
 
 export function ringkasUntukSuara(text: string, max = 2400): string {
+  const safety = new Set<string>();
+  let section = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = plain(raw).replace(/^\||\|$/g, '').replace(/\s*\|\s*/g, ' — ');
+    if (!line || /^#/.test(raw.trim())) section = false;
+    if (WARNING_RE.test(line)) {
+      safety.add(line);
+      section = !raw.trim().startsWith('|') && (/^#/.test(raw.trim()) || /[:：]$/.test(line));
+    } else if (section) safety.add(line);
+  }
   const out: string[] = [];
   let header: string[] | null = null, shown = 0, hidden = 0;
   const closeTable = () => { if (header && hidden) out.push(`(+${hidden} baris lain di layar)`); header = null; shown = 0; hidden = 0; };
@@ -57,16 +67,20 @@ export function ringkasUntukSuara(text: string, max = 2400): string {
   }
   closeTable();
   const full = out.join('\n');
-  if (full.length <= max) return full;
+  const alerts = [...safety].filter(w => !out.includes(w));
+  const joined = [...alerts, full].join('\n');
+  if (joined.length <= max) return joined;
   const tail = '(rincian lengkap ada di layar)';
-  const warnings = out.filter(l => WARNING_RE.test(l)).join('\n').slice(0, Math.floor(max / 3));
+  const warnings = [...safety].join('\n');
+  if (warnings.length + tail.length + 2 > max) {
+    return 'Jangan lanjutkan prosedur. Baca semua peringatan di layar terlebih dahulu.'.slice(0, max);
+  }
   let head = '';
   for (const l of out) {
     if (head.length + l.length + 1 > max - warnings.length - tail.length - 2) break;
     head += (head ? '\n' : '') + l;
   }
-  const missing = warnings.split('\n').filter(w => w && !head.includes(w)).join('\n');
-  return [head, missing, tail].filter(Boolean).join('\n');
+  return [warnings, head.split('\n').filter(l => !safety.has(l)).join('\n'), tail].filter(Boolean).join('\n');
 }
 
 const REPORT_HEADING = /^(?:[-•]\s*)?(?:arti hasil|makna hasil|interpretasi hasil|penyebab (?:yang )?(?:gugur|menguat)|what (?:your |the |this )?results? means?|(?:measurement |test )?result interpretation)\b/i;
@@ -75,7 +89,7 @@ const NUMBERED_ACTION = /^\d{1,2}[.)]\s+(?:cek|periksa|ukur|lepas(?:kan)?|pasang
 
 export function panduanSuara(text: string): string {
   const lines = text.split(/\r?\n/).map(plain);
-  if (lines.some(line => REPORT_HEADING.test(line))) return '[PANDUAN SUARA] Ini tanggapan atas hasil cek teknisi: sampaikan dulu arti hasilnya (penyebab yang gugur atau menguat), lalu HANYA satu langkah berikutnya beserta cara cek dan nilai standarnya bila ada. Akhiri dengan meminta teknisi melaporkan hasil langkah itu.';
+  if (lines.some(line => REPORT_HEADING.test(line))) return '[PANDUAN SUARA] Ini tanggapan atas hasil cek teknisi: sampaikan dulu arti hasilnya (batas bukti, dan dugaan yang gugur atau menguat hanya bila hasil alat mendukung), lalu HANYA satu langkah berikutnya beserta cara cek dan nilai standarnya bila ada. Akhiri dengan meminta teknisi melaporkan hasil langkah itu.';
   if (lines.some(line => PROCEDURE_HEADING.test(line) || NUMBERED_ACTION.test(line))) return '[PANDUAN SUARA] Ini prosedur bertahap: bacakan HANYA langkah pertama (persiapan keselamatan, titik cek, cara cek, nilai standar bila ada). Minta teknisi mengerjakannya dan melaporkan hasilnya; jangan bacakan langkah berikutnya sebelum hasil dilaporkan, kecuali teknisi minta semua langkah.';
   return '';
 }

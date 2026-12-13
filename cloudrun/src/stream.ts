@@ -175,6 +175,8 @@ export async function callProxyStream(
     const hedgeTimer = cadangan ? setTimeout(() => {
       if (!winner && !ctrl.signal.aborted && !lanes[0]?.done && !pastDeadline()) {
         console.warn('[hedge] %s belum menjawab %d dtk — kirim %s paralel', modelUsed, hedgeMs / 1000, cadangan);
+        const meta = deps().meta;
+        meta.hedgesStarted = (meta.hedgesStarted ?? 0) + 1;
         startLane(cadangan);
       }
     }, hedgeMs) : null;

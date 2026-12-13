@@ -45,5 +45,5 @@ export function blokKasus(history: Message[], sekarang: string): string {
   return `\n\n[CATATAN KASUS — rangkuman ucapan teknisi di sesi ini; ini klaim teknisi, BUKAN data manual]\n`
     + (keluhan ? `Keluhan awal: ${keluhan}\n` : '')
     + `Sudah dilaporkan teknisi (urut waktu):\n${fakta.map((f, i) => `${i + 1}. ${f}`).join('\n')}\n`
-    + 'Pakai catatan ini untuk memegang kasusnya: jangan menyuruh ulang yang sudah dilaporkan, sebut penyebab yang sudah gugur, hubungkan hasil-hasil itu satu sama lain, dan lanjut dari titik terakhir.';
+    + 'Pakai catatan ini untuk memegang kasusnya: jangan menyuruh ulang yang sudah dilaporkan, sebut hanya dugaan yang gugur berdasarkan kriteria manual dan kondisi uji yang cocok, hubungkan hasil-hasil itu satu sama lain, dan lanjut dari titik terakhir.';
 }

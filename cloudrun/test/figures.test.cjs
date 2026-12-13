@@ -147,7 +147,7 @@ module.exports = async function () {
       'Electrical Circuit Diagram (Air Conditioner) (Optional)', 'Electrical Circuit Diagram (Auto Shut-Down) (Optional)',
       'Electrical Circuit Diagram (Standard)', 'Air Conditioner Floor Harness (Optional)', 'Floor Harness',
       'Overload Alarm Harness 1 (Optional)', 'Overload Alarm Harness 2 (Optional)',
-    ].map(title => ({ ...sheets[0], title: title + ' (lembar penuh)' })));
+    ].map(title => ({ ...sheets[0], storage_path: 'zx48u-5a/' + title, title: title + ' (lembar penuh)' })));
     for (const [component, optional, expected] of [
       ['', false, 'Electrical Circuit Diagram (Standard)'], ['AC', false, 'Electrical Circuit Diagram (Air Conditioner)'],
       ['auto shutdown', true, 'Electrical Circuit Diagram (Auto Shut-Down)'], ['', true, null],
@@ -234,9 +234,12 @@ module.exports = async function () {
   }
   const ranges = 'Halaman brosur: SPECIFICATIONS — Working Ranges';
   const boomFigures = [ranges, 'Foto sampul ZX48U-5A', 'Control Valve Layout'].map((title, i) => ({
-    ...ROWS[0], id: String(i), title, storage_path: 'zx48/' + i, kind: i === 1 ? 'photo' : 'diagram',
+    ...ROWS[0], id: String(i), title, storage_path: 'zx48u-5a/' + i, kind: i === 1 ? 'photo' : 'diagram',
     kategori: i === 2 ? 'TECHNICAL MANUAL' : 'BROCHURE', keywords: ['working range'], lex_rank: 0.1, cos_sim: 0.9,
   }));
+  const wrongUnit = { ...boomFigures[0], storage_path: 'zx200-5g/working-range.png', pn_hit: true };
+  t(!selectFigures(I('explicit', 'spesifikasi', 'working range'), [wrongUnit], 'ZX48U-5A').figures.length,
+    'matching title and PN cannot override a different source unit');
   const boom = await jalankan('detail panjang boomnya dan beratnya berapa', JSON.stringify(I('explicit', 'foto_unit', '')),
     undefined, (fn, args) => fn === 'match_manual_figures' ? { data: boomFigures, error: null } : supabase.rpc(fn, args),
     [], 'Panjang boom 2,68 m (Brosur, Working Ranges). Berat boom belum ditemukan.', 'ZX48U-5A');
@@ -248,6 +251,8 @@ module.exports = async function () {
     [{ role: 'user', content: 'Pembongkaran swing' }, { role: 'assistant', content: 'Pelepasan swing device.' }], 'Gambar urai swing device.', 'ZX48U-5A');
   t(swing48.d.meta.figures?.[0]?.title.startsWith('SWING DEVICE') && swing48.sent.includes('hanya meminta gambar'),
     'permintaan gambar salah ketik sesudah pembongkaran langsung mendapat gambar urai swing');
+  const unavailable = await jalankan('Gambar sensor suhu air', '', {enabled:false, unavailable:true}, undefined, [], 'Ilustrasi manual belum tersedia.', 'KCM 60ZV');
+  t(unavailable.sent.includes('Indeks ilustrasi') && !unavailable.sent.includes('MODE SUARA'), 'missing unit index is distinct from live voice');
   const beforeGreeting = rpcCalls.length;
   const greeting = await jalankan('halo', FUSE);
   t(!greeting.d.meta.stages.some(s => s.stage === 'figure_intent' || s.op === 'warm') && rpcCalls.length === beforeGreeting,
