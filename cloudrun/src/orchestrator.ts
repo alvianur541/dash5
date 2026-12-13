@@ -359,6 +359,10 @@ export async function generateResponseStream(
       ? { ...cocok, assembly: resolved.assembly, component: stripOtherManualAssemblies(cocok.component, resolved.assembly) }
       : cocok;
     const it: FigureIntent = arahPemasangan(scoped.show === 'none' && figCfg.autoOnPn && scoped.partNumbers.length ? { ...scoped, show: 'helpful', purpose: 'urai' } : scoped, trimmed);
+    const fotoPartBukanUnit = it.purpose === 'foto_unit' && !it.component.trim() && !it.partNumbers.length
+      && /\b(?:hexindo\s*parts?|parts?|pn|part\s*number|nomor\s+part|filter|element|seal|bearing|gasket)\b/i.test(`${trimmed} ${resolved.userContext.at(-1) ?? ''}`)
+      && !/\b(?:unit|excavator|exca|loader|alat|mesin(?:nya)?\s+utuh|brosur|brochure)\b/i.test(trimmed);
+    if (fotoPartBukanUnit) return { intent: { ...it, show: 'none' as const }, figures: [], more: [], reason: 'no_match' as const };
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !(figCfg.autoOnPn && it.partNumbers.length))) return { intent: it, figures: [], more: [] };
     const emb = it.component && !it.partNumbers.length ? () => getEmbedding(it.component) : null;
     return lookupFigures(model, { ...it, source: figureSource }, emb);

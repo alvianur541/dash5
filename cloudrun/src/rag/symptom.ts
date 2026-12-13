@@ -10,7 +10,7 @@ const SKIP_TITLE_RE = /CORRELATION TABLE|RELATIONSHIP TABLE|FAULT CODE|INTRODUCT
 const INDEX_TTL_MS = 30 * 60_000;
 const MAX_RECORDS = 200;
 const SNIPPET_CHARS = 1100;
-const PER_QUERY = 5;
+const PER_QUERY = 8;
 const MAX_PICK = 2;
 
 interface Entry { content: string; snippet: string }
@@ -65,7 +65,7 @@ export function symptomSnippet(content: string, queries: string[]): string {
   return `${titleOf(content).slice(0, 200)}\n${body.slice(at, at + SNIPPET_CHARS)}`;
 }
 
-const VERIFY_SYS = `Match a technician's complaint to troubleshooting sections of one manual. Output ONLY a JSON array of candidate numbers, best first, max ${MAX_PICK} (or []). Pick only same symptom or broader symptom clearly covering it; reject different systems, fault lists, layouts, or unrelated tests. Judge meaning across Indonesian/English.`;
+const VERIFY_SYS = `Match a technician's complaint to troubleshooting sections of one manual. Output ONLY a JSON array of candidate numbers, best first, max ${MAX_PICK} (or []). Pick only same symptom or broader symptom clearly covering it (e.g. "some cylinders are not operated or speeds are slow" covers one boom/arm/bucket not moving; "swing is slow or unmoving" covers swing not turning); prefer a section about the same actuator not moving over sections about drift, combined-operation timing, or jack-up; reject different systems, fault lists, layouts, or unrelated tests. Judge meaning across Indonesian/English.`;
 
 async function verify(complaint: string, cands: Entry[]): Promise<Entry[]> {
   const list = cands.map((c, i) => `[${i + 1}] ${c.snippet.replace(/^Section:\s*/, '')}`).join('\n');

@@ -98,12 +98,12 @@ const SPEC_FIGURE_RE = /\b(?:dimensions?|working ranges?|specifications?|mainten
 
 function bobotMesin(p: FigurePurpose, t: string): number {
   switch (p) {
-    case 'bongkar': return /disassembl|remov/i.test(t) ? 6 : 3;
-    case 'rakit': return /reassembl|install/i.test(t) ? 6 : 3;
+    case 'bongkar': return /disassembl|remov/i.test(t) ? 6 : /reassembl|install/i.test(t) ? -2 : 3;
+    case 'rakit': return /reassembl|install/i.test(t) ? 6 : /disassembl|remov/i.test(t) ? -2 : 3;
     case 'lepas_pasang': return /troubleshooting/i.test(t) ? -4 : /remov|install|disassembl|reassembl/i.test(t) ? 6 : 0;
     case 'tes': return /measur|adjust|inspect|timing|clearance|test|compression|depression|contact width|correction/i.test(t) ? 5 : 1;
     case 'troubleshooting': return /troubleshooting/i.test(t) ? 6 : 1;
-    case 'spesifikasi': return /standard|specification|torque|fixing nuts and bolts|depression|contact width/i.test(t) ? 5 : 0;
+    case 'spesifikasi': return /standard|specification|torque|tightening|fixing nuts and bolts|depression|contact width/i.test(t) ? 5 : /reassembl|install/i.test(t) ? 3 : /disassembl|remov/i.test(t) ? -1 : 0;
     case 'perawatan': return /clearance|timing|fuel system|strainer|filter/i.test(t) ? 3 : 0;
     case 'letak': return /external view|major components/i.test(t) ? 3 : -2;
     case 'cara_kerja': return /fuel system|lubricat|cooling/i.test(t) ? 2 : -1;
@@ -189,6 +189,14 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (it.purpose === 'tes' && /— langkah/i.test(c.title) && !inti.some(x => ada(x, judul))
       && inti.some(x => ada(x, norm(c.title.split(/— langkah/i)[1])))) return null;
   }
+  const label = /—\s*Figure\s+[\w.-]+:\s*(.+)$/i.exec(c.title)?.[1];
+  if (label && !c.pn_hit && words.length) {
+    const labelWords = [...new Set(kata(label))].filter(x => x.length >= 3);
+    const sama = labelWords.filter(x => words.some(w => ada(w, ` ${x} `) || ada(x, ` ${w} `)));
+    const asing = labelWords.filter(x => !sama.includes(x) && !GENERIK.has(x));
+    const pengikat = (x: string) => /^(?:bolts?|nuts?|screws?|washers?|gaskets?|o ?rings?|clamps?|pins?)$/.test(x);
+    if (sama.length && sama.every(pengikat) && asing.filter(x => !pengikat(x)).length >= 2) return null;
+  }
   const cov = words.length ? hit.length / words.length : 0;
   const semanticMatch = (c.cos_sim ?? 0) >= 0.72 && inti.length > 0 && inti.every(x => ada(x, hay));
   const cocok = c.pn_hit || (words.length > 0 && cov === 1) || (words.length >= 3 && cov >= 0.66 && inti.every(x => hit.includes(x)))
@@ -265,7 +273,7 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
     ...base,
     figures: dipilih.map(n => toRef(n.c)),
     more: usul.map(n => n.c.title),
-    ...(usul.length ? { suggestions: usul.map(n => toRef(n.c)) } : {}),
+    ...(usul.length && it.show !== 'helpful' ? { suggestions: usul.map(n => toRef(n.c)) } : {}),
     ...(items.length ? { items: items.map(e => e.slice(0, 160)) } : {}),
   };
 }

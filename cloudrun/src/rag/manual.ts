@@ -2,8 +2,9 @@ import type { ManualTopic } from '../question';
 import { evidenceDocument, evidenceFor, registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, rerankDocs } from './rerank';
 import { RAGResult, type SearchResult, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
-import { SYMPTOM_RE, escapeLike, isFaultCode, isFrontAttachmentPinSpec, manualTerms } from './terms';
+import { SYMPTOM_RE, escapeLike, isFaultCode, isFrontAttachmentPinSpec, manualTerms, translateWorkshopQuery } from './terms';
 import type { UnitModel } from '../types';
+import { deps } from '../deps';
 
 
 const TROUBLESHOOTING_KATEGORI_BY_MODEL: Record<string, string> = {
@@ -59,8 +60,13 @@ export async function searchTechnicalManualMulti(
       ? { Model: model, Kategori: getTroubleshootingKategori(model) }
       : { Model: model };
 
-  const { rankedDocs, allDocs, usedLooseFallback, embedFailed, embedError, msCari } =
-    await gatherCandidates(queries, model, faultCode, strictFilter);
+  let found = await gatherCandidates(queries, model, faultCode, strictFilter);
+  if (!found.allDocs.length && found.embedFailed && !deps().aborted?.()) {
+    console.warn('[cari] gagal (%s), diulang sekali', found.embedError);
+    await new Promise(r => setTimeout(r, 400));
+    found = await gatherCandidates(queries, model, faultCode, strictFilter);
+  }
+  const { rankedDocs, allDocs, usedLooseFallback, embedFailed, embedError, msCari } = found;
 
   if (allDocs.length === 0) return { content: '', hasResults: false, ...(embedFailed ? { ragError: embedError } : {}) };
 
@@ -274,7 +280,38 @@ export async function findComponentWeight(model: string, text: string, have: str
   }
 }
 
-export const REPAIR_RE = /\b(?:perbaik\w*|repair\w*|benerin|betulin|overhaul|rekondisi|cara\s+(?:ganti|bongkar|memperbaiki)|fix\s+it)\b/i;
+const TORQUE_Q_RE = /\b(?:torsi\w*|torque|kencang\w*|tighten\w*|pengencangan)\b/i;
+const TIGHTEN_STEP_RE = 'tighten[^\\n]{0,240}(sequence|steps?|order|stages?|angle)|(first|1st|second|2nd) step';
+
+export function tighteningComponent(text: string): string | null {
+  if (!TORQUE_Q_RE.test(text)) return null;
+  const words = translateWorkshopQuery(text).query.toLowerCase()
+    .replace(/\b(?:bolts?|nuts?|tightening|torque|engine|mesin|berapa|cek|nilai|spec\w*|standar\w*|baut|torsi|the|of|for|untuk|yang|yg)\b/g, ' ')
+    .split(/[^a-z0-9-]+/).filter(w => w.length >= 3);
+  return words.length ? words.slice(0, 3).join(' ') : null;
+}
+
+export async function findTighteningProcedure(model: string, text: string, have: string): Promise<string | null> {
+  const comp = tighteningComponent(text);
+  if (!comp || !sb()) return null;
+  try {
+    const { data } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model })
+      .ilike('content', `%${escapeLike(comp)} bolt%`)
+      .filter('content', 'imatch', TIGHTEN_STEP_RE)
+      .limit(8);
+    const compRe = new RegExp(`${comp.split(' ').map(escapeRe).join('\\s+')}\\s+bolts?[^\\n]{0,300}tighten|tighten[^\\n]{0,300}${comp.split(' ').map(escapeRe).join('\\s+')}\\s+bolts?`, 'i');
+    const hits = (data ?? []).filter((d: SearchResult) => compRe.test(d.content) && !have.includes(d.content.split('\n')[0])).slice(0, 2);
+    if (!hits.length) return null;
+    registerEvidence(hits);
+    console.info('[pengencangan] %d chunk prosedur "%s" ditambahkan', hits.length, comp);
+    return hits.map((d: SearchResult) => d.content).join('\n\n---\n\n');
+  } catch {
+    return null;
+  }
+}
+
+export const REPAIR_RE =/\b(?:perbaik\w*|repair\w*|benerin|betulin|overhaul|rekondisi|cara\s+(?:ganti|bongkar|memperbaiki)|fix\s+it)\b/i;
 const REPAIR_TITLE_RE = /\b(?:DISASSEMBLY|ASSEMBLY|REMOVAL|INSTALLATION|MAINTENANCE STANDARD|STRUCTURE|ADJUST\w*)\b/i;
 const REPAIR_NOUN = /^(?:motor|valve|gear|gearbox|pump|cylinder|bearing|joint|device|regulator|controller)$/;
 const REPAIR_SYSTEMS = ['swing', 'travel', 'boom', 'arm', 'bucket', 'engine', 'fan', 'steering'];
