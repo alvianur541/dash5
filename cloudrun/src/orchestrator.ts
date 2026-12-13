@@ -24,7 +24,7 @@ const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya seba
 const TABEL_HARGA_RE = /^\s*\|[^\n]*\b(?:Rp|IDR)\.?\s*\d/m;
 const ADA_HARGA_WEB_RE = /\[HARGA HEXINDOPARTS\.COM[^\]\n]*\]\n\s+Part Number/;
 
-const LEAK_RE =/^\s*\[(?:GAMBAR MANUAL TERLAMPIR[^\]]*|GAMBAR TIDAK[^\]]*|DATA MANUAL TERSEDIA|DATA PARTS CATALOG TERSEDIA|CONFIDENCE:[^\]]*|KODE TIDAK DITEMUKAN|ENGINE MANUAL|SUMBER EKSTERNAL[^\]]*|PETUNJUK KIT|ASPEK[^\]]*|SIMTOM[^\]]*|CATATAN KASUS[^\]]*|PENANYA:[^\]]*|Fault Code:[^\]]*)\]\s*\n?/gim;
+const LEAK_RE =/^\s*\[(?:GAMBAR MANUAL TERLAMPIR[^\]]*|GAMBAR TIDAK[^\]]*|DATA MANUAL TERSEDIA|DATA PARTS CATALOG TERSEDIA|CONFIDENCE:[^\]]*|KODE TIDAK DITEMUKAN|ENGINE MANUAL|SUMBER EKSTERNAL[^\]]*|PETUNJUK KIT|ASPEK[^\]]*|SIMTOM[^\]]*|CATATAN KASUS[^\]]*|CATATAN URUTAN[^\]]*|PENANYA:[^\]]*|Fault Code:[^\]]*)\]\s*\n?/gim;
 const LEAK_META_RE = /^\s*(?:Document|Section|Model|Kategori):\s.*\n?/gim;
 
 const LATEX_SYMBOL: Record<string, string> = {
@@ -47,7 +47,7 @@ export function rapikanFormat(text: string): string {
 
 export function scrubLeaks(text: string): string {
   text = text.replace(/\$\s*\\([A-Za-z]+)\s*\$/g, (m, k: string) => LATEX_SYMBOL[k] ?? m);
-  if (!/\[(?:GAMBAR|DATA|CONFIDENCE|KODE TIDAK|ENGINE MANUAL|SUMBER EKS|PETUNJUK|ASPEK|SIMTOM|CATATAN KASUS|Fault Code:)/.test(text)) return text;
+  if (!/\[(?:GAMBAR|DATA|CONFIDENCE|KODE TIDAK|ENGINE MANUAL|SUMBER EKS|PETUNJUK|ASPEK|SIMTOM|CATATAN KASUS|CATATAN URUTAN|Fault Code:)/.test(text)) return text;
   const before = text.length;
   let out = text.replace(LEAK_RE, '');
   const head = out.slice(0, 400);

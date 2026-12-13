@@ -41,7 +41,8 @@ module.exports = async function () {
   t(calls[0] === '%cylinder head bolt%', 'kueri ilike memakai nama komponen', calls[0]);
   t(isi?.includes('First step') && isi.includes('Figure 6-34') && !isi.includes('Intake Manifold'), 'prosedur dua tahap + urutan ikut, chunk komponen lain dibuang');
   const sudah = await runWithDeps(d, () => findTighteningProcedure('ZX48U-5A', 'torsi baut cylinder head', CHUNK_TORSI));
-  t(sudah === null, 'chunk yang sudah ada di data tidak ditambahkan dua kali');
+  t(isi?.includes('[CATATAN URUTAN') && isi.includes('Figure 6-34'), 'urutan hanya di gambar → catatan larangan mengarang pola');
+  t(sudah && !sudah.includes('First step') && sudah.includes('[CATATAN URUTAN'), 'chunk sudah ada di data: tidak ditambah dua kali, catatan urutan tetap ikut');
 
   const kandidat = [
     fig('Mesin 4TNV88 (Yanmar TNV DI): Disassembly of Cylinder Head › Removal of intake manifold — Figure 6-5: intake manifold bolts, gasket, cylinder head', 'ENGINE MANUAL', [...MESIN]),

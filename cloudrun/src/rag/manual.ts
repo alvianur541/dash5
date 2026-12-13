@@ -301,11 +301,19 @@ export async function findTighteningProcedure(model: string, text: string, have:
       .filter('content', 'imatch', TIGHTEN_STEP_RE)
       .limit(8);
     const compRe = new RegExp(`${comp.split(' ').map(escapeRe).join('\\s+')}\\s+bolts?[^\\n]{0,300}tighten|tighten[^\\n]{0,300}${comp.split(' ').map(escapeRe).join('\\s+')}\\s+bolts?`, 'i');
-    const hits = (data ?? []).filter((d: SearchResult) => compRe.test(d.content) && !have.includes(d.content.split('\n')[0])).slice(0, 2);
-    if (!hits.length) return null;
-    registerEvidence(hits);
-    console.info('[pengencangan] %d chunk prosedur "%s" ditambahkan', hits.length, comp);
-    return hits.map((d: SearchResult) => d.content).join('\n\n---\n\n');
+    const semua = (data ?? []).filter((d: SearchResult) => compRe.test(d.content)).slice(0, 4);
+    const hits = semua.filter((d: SearchResult) => !have.includes(d.content.split('\n')[0])).slice(0, 2);
+    const teks = semua.map((d: SearchResult) => d.content).join('\n');
+    const gambar = [...new Set([...teks.matchAll(/sequence shown in \(?(Figure\s+[\w.-]+)\)?/gi)].map(m => m[1]))];
+    const catatan = gambar.length && !/\b(?:cent(?:er|re)|outward|diagonal|criss|cross)\b/i.test(teks)
+      ? `[CATATAN URUTAN: urutan pengencangan hanya ditunjukkan di ${gambar.join(', ')}; polanya TIDAK tertulis di teks. Tulis "ikuti urutan di ${gambar[0]}", JANGAN menulis tengah ke luar, menyilang, atau pola lain.]`
+      : '';
+    if (!hits.length && !catatan) return null;
+    if (hits.length) {
+      registerEvidence(hits);
+      console.info('[pengencangan] %d chunk prosedur "%s" ditambahkan', hits.length, comp);
+    }
+    return [hits.map((d: SearchResult) => d.content).join('\n\n---\n\n'), catatan].filter(Boolean).join('\n\n');
   } catch {
     return null;
   }
