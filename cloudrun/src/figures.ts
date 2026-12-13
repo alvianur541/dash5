@@ -181,6 +181,10 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (!subject.length || !subject.every(word => ada(word, norm(it.component)))) return null;
   }
   if (it.matchHeading && !it.component.split('+').some(subject => judul.includes(norm(subject)))) return null;
+  if (!c.pn_hit && words.length >= 2 && /—\s*bagian\b/i.test(c.title)) {
+    const potong = [...c.title.split(/[,:—]/), ...kw].map(x => norm(x));
+    if (!potong.some(seg => words.every(x => ada(x, seg)))) return null;
+  }
   const hit = words.filter(x => ada(x, hay));
   const inti = words.filter(x => !GENERIK.has(x));
   if (c.kategori === 'ENGINE MANUAL' && !c.pn_hit && inti.length) {
@@ -584,8 +588,12 @@ const BUANG_RE = /\b(?:lanjutan\s+teknisi|gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?
 
 const KATA_PASANG_RE = /\b(?:pasang\w*|masang\w*|install\w*|reassembl\w*)\b/i;
 const KATA_LEPAS_RE = /\b(?:lepas\w*|bongkar\w*|copot\w*|turun\w*|remov\w*|ganti\w*|replac\w*)\b/i;
+const KATA_DALAM_RE = /\b(?:inner|innernya|isi\s+dalam\w*|komponen\s+dalam\w*|bagian\s+dalam\w*|dalaman\w*|internal\s+parts?)\b/i;
+
 export function arahPemasangan(it: FigureIntent, text: string): FigureIntent {
-  return it.purpose === 'lepas_pasang' && KATA_PASANG_RE.test(text) && !KATA_LEPAS_RE.test(text) ? { ...it, purpose: 'rakit' } : it;
+  if (it.purpose === 'lepas_pasang' && KATA_PASANG_RE.test(text) && !KATA_LEPAS_RE.test(text)) return { ...it, purpose: 'rakit' };
+  if ((it.purpose === 'bongkar' || it.purpose === 'umum') && KATA_DALAM_RE.test(text) && !KATA_LEPAS_RE.test(text)) return { ...it, purpose: 'urai' };
+  return it;
 }
 
 export function intentCadangan(text: string): FigureIntent | null {

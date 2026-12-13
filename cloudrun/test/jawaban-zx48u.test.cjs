@@ -1,4 +1,4 @@
-const { tighteningComponent, findTighteningProcedure, selectFigures, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
+const { tighteningComponent, findTighteningProcedure, selectFigures, arahPemasangan, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
 
 const fig = (title, kategori = 'ENGINE MANUAL', keywords = []) => ({ id: title, kind: 'component', title, fig_code: null, doc_name: 'D', kategori, page_num: 1, storage_path: `${title}.webp`,
   part_numbers: [], keywords, caption: '', width: 1, height: 1, focus: null, pn_hit: false, lex_rank: 0.4, trgm_sim: 0.7, cos_sim: null });
@@ -59,6 +59,15 @@ module.exports = async function () {
 
   const bantu = selectFigures(I('umum', 'injection pump', 'helpful'), pompa, 'ZX48U-5A');
   t(!(bantu.suggestions ?? []).length, 'gambar bantuan (tidak diminta) tidak menambah gambar lain');
+
+  const pump = [
+    fig('Main Harness — bagian kiri atas: Coolant Temperature Sensor, Fuel Pump, Alternator, Refuelling Pump', 'CIRCUIT DIAGRAM', ['main harness', 'harness']),
+    fig('PUMP DEVICE — gambar urai (hal. 059)', 'PARTS CATALOG', ['main pump', 'pump device', 'gambar urai']),
+  ];
+  const harness = selectFigures(I('bongkar', 'main pump'), pump, 'ZX48U-5A').figures.map(f => f.title);
+  t(!harness.some(x => /Main Harness/.test(x)), 'main pump tidak cocok ke potongan harness yang hanya memuat kata main dan fuel pump terpisah', harness.join(' | '));
+  t(arahPemasangan(I('bongkar', 'main pump'), 'gambar inner main pump').purpose === 'urai', 'inner main pump → gambar urai');
+  t(arahPemasangan(I('bongkar', 'main pump'), 'cara bongkar inner main pump').purpose === 'bongkar', 'minta bongkar tetap bongkar');
 
   return done();
 };
