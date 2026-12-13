@@ -155,6 +155,26 @@ async function ohIndeks(model: string): Promise<HybridResult[]> {
   return (data ?? []).map((d: { content: string; metadata?: any }) => ({ ...d, similarity: 1, match_type: 'section_title' }));
 }
 
+export function motorAssembly(query: string): string | null {
+  const match = /\b(swing|travel)\s+motor\b|\bmotor\s+(swing|travel)\b/i.exec(query);
+  if (!match || (/\btravel\b/i.test(query) && /\bswing\b/i.test(query)) || /\b(?:kit|seal|piston|shaft|gear|rotor|bearing|valve|filter|gasket|internal|repair|overhaul|oh|hose|sensor|housing|casing|brake|plate|spring|block)\w*\b/i.test(query)) return null;
+  return (match[1] || match[2]).toUpperCase() + ' DEVICE';
+}
+
+async function motorRows(query: string, model: string): Promise<HybridResult[]> {
+  const title = motorAssembly(query);
+  if (!title) return [];
+  try {
+    const { data } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model, Kategori: 'PARTS CATALOG' })
+      .ilike('content', 'Section: ' + title + '%MOTOR;OIL%').limit(5);
+    const rows = ((data ?? []) as HybridResult[]).filter(r => r.content?.split('\n')[0].trim().toUpperCase() === 'SECTION: ' + title
+      && /^\s*\w+\s*\|\s*[A-Z0-9-]+\s*\|\s*MOTOR;OIL\s*\|/im.test(r.content));
+    registerEvidence(rows);
+    return rows;
+  } catch { return []; }
+}
+
 export async function searchPartsCatalog(
   query: string,
   model: string,
@@ -216,9 +236,9 @@ export async function searchPartsCatalog(
     ...(hasEngineCatalog ? [hybrid(queryText, embedding, engineCount, { Model: model, Kategori: 'ENGINE PARTS CATALOG' }, 0.28)] : []),
   ];
 
-  const sectionPromise = engineSectionRows(`${query}\n${sectionHint}`, model);
+  const sectionPromise = Promise.all([motorRows(query, model), engineSectionRows(`${query}\n${sectionHint}`, model)]);
   const settled = await Promise.allSettled(queries);
-  const sectionRows = await sectionPromise;
+  const sectionRows = (await sectionPromise).flat();
   const getData = (idx: number): HybridResult[] =>
     idx >= 0 && settled[idx]?.status === 'fulfilled' && Array.isArray(settled[idx].value.data)
       ? settled[idx].value.data

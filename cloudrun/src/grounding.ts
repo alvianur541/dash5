@@ -7,6 +7,16 @@ interface GroundingClaim {
 }
 const normalize = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/[`*]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function repairWeightRows(content: string): string {
+  return content.replace(/\b(weight[ \t]*:[ \t]*)(\d+(?:\.\d+)?)[ \t]*\r?\n(?:[a-z][a-z ,'-]*(?:\(\d+\)[a-z ,'-]*)?\r?\n)?[ \t]*kg[ \t]*\((\d+(?:\.\d+)?)\s*lb\)/gi,
+    (raw, prefix, kg, lb) => {
+      const pounds = Number(kg) * 2.20462;
+      if (!pounds || Math.abs(pounds - Number(lb)) > Math.max(0.55, pounds * 0.05)) return raw;
+      const column = raw.split(/\r?\n/).slice(1, -1).join(' ');
+      return prefix + kg + ' kg (' + lb + ' lb)' + (column ? '\n' + column : '');
+    });
+}
+
 export function groundClaim(claim: GroundingClaim, docs: readonly EvidenceDocument[]): { status: 'supported' | 'missing' | 'unknown'; document_ids: Array<string | number | null> } {
   if (!claim.component || !claim.attribute || !claim.unit) return { status: 'unknown', document_ids: [] };
   const hits = docs.filter(d => (!d.model || d.model === claim.model)
@@ -15,7 +25,8 @@ export function groundClaim(claim: GroundingClaim, docs: readonly EvidenceDocume
   const measurement = new RegExp(`(?:^|[^\\d.,])${escape(claim.value)}\\s*${escape(claim.unit)}(?![a-z/])`, 'i');
   const matched = hits.filter(d => {
     const heading = normalize(d.section ?? '');
-    const rows = d.content.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) ?? d.content.split('\n');
+    const content = repairWeightRows(d.content);
+    const rows = content.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) ?? content.split('\n');
     const context = normalize(`${d.section ?? ''} ${rows.filter(row => !/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|kg|mm|L|Ω|Nm|N·m|rpm)/i.test(row)).join(' ')}`);
     return rows.some(raw => {
       const row = normalize(raw);
@@ -116,7 +127,7 @@ export function guardMeasurements(docs: readonly EvidenceDocument[], model: stri
   for (const doc of docs) {
     if ((doc.model && doc.model !== model) || /catalog|katalog|promo|oh package|hexindoparts|eksternal/i.test(doc.source ?? '')) continue;
     const heading = measurementScope(doc.section ?? '');
-    const rows = doc.content.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, row => `\n${row.replace(/\r?\n/g, ' ')}\n`).split('\n');
+    const rows = repairWeightRows(doc.content).replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, row => `\n${row.replace(/\r?\n/g, ' ')}\n`).split('\n');
     for (const raw of rows) {
       const line = plainMeasurement(html(raw));
       const local = measurementScope(line);

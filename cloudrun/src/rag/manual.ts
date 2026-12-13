@@ -151,7 +151,7 @@ export async function findPerformanceStandard(model: string, topicText: string, 
 
 const WEIGHT_Q_RE = /\b(?:berat\w*|weight|bobot|massa)\b/i;
 const WEIGHT_STOP = new Set([
-  'berapa', 'brp', 'berat', 'beratnya', 'weight', 'bobot', 'massa', 'nya', 'kg', 'ton', 'unit', 'total', 'dari', 'untuk',
+  'dan', 'dn', 'and', 'harga', 'harganya', 'hargany', 'price', 'berapa', 'brp', 'berat', 'beratnya', 'weight', 'bobot', 'massa', 'nya', 'kg', 'ton', 'unit', 'total', 'dari', 'untuk',
   'utk', 'yang', 'yg', 'itu', 'ini', 'ada', 'apa', 'the', 'of', 'saja', 'aja', 'kira', 'sekitar', 'cek', 'tolong', 'di',
   'pada', 'buat', 'assy', 'assembly', 'komponen', 'kah', 'sih', 'dong', 'ya', 'is', 'what', 'how', 'much', 'heavy',
 ]);

@@ -4,7 +4,7 @@ import { UnitModel, Message, InlineImage } from './types';
 import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
 import { deps, isCustomer } from './deps';
 import { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest, repeatingDrawing } from './question';
-import { auditMeasurements, guardMeasurements } from './grounding';
+import { auditMeasurements, guardMeasurements, repairWeightRows } from './grounding';
 import { evidenceBlocks } from './evidence';
 import { stage } from './telemetry';
 import { blokKasus, adalahLaporan, tanyaGejala } from './kasus';
@@ -380,7 +380,7 @@ export async function generateResponseStream(
         .replace(/Hitachi\s+Astrea\s*/gi, '')
         .replace(/\{?(mm|cm|m)\}?\^([23])\b/g, (_, u: string, d: string) => u + (d === '2' ? '²' : '³'))
     : '';
-  const ragContent       = promoOn ? ragRaw : tanpaHargaDb(ragRaw);
+  const ragContent       = repairWeightRows(promoOn ? ragRaw : tanpaHargaDb(ragRaw));
   const dataLabel        = routeResult.type === 'rag_found' ? routeResult.dataLabel : '';
   const ragConfidence    = routeResult.type === 'rag_found' ? routeResult.confidence : undefined;
   const lemah            = ragConfidence === 'low';

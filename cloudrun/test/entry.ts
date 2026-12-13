@@ -9,7 +9,7 @@ export { stripMeasuredValues, stripModelFromQuery, hangatkanDb } from '../src/ra
 export { isCasualExact, docKategoriFor, resolvePartsQuery, resolveMultiAspectQuery, isPromoPriceLine } from '../src/routes';
 export { exactPartRows, searchPartsCatalog, findCheckAdjustment, findComponentWeight, findSpecLines, weightComponent, findPerformanceStandard, engineSectionRows, searchTechnicalManualMulti, manualTerms } from '../src/rag';
 export { STREAM_LONG_NOTE } from '../src/stream';
-export { isMultiAspectQuery } from '../src/intent';
+export { decomposeAspects, isMultiAspectQuery } from '../src/intent';
 export { isShortFollowUp } from '../src/orchestrator';
 export { historyToContents, detectForeignModel } from '../src/routes';
 export { catatKasus, blokKasus, adalahLaporan } from '../src/kasus';

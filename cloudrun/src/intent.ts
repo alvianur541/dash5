@@ -253,7 +253,7 @@ export function resolveAffirmative(trimmed: string, history: Message[]): string 
 }
 
 const MULTI_CONNECTOR_RE =
-  /\b(?:dan|and|plus|sambil|bersamaan|juga|sekaligus|sekalian|lalu|kemudian|serta|beserta|trus|terus)\b|[+&]|(?<!\b(?:yang|yg)\s+)\b(?:sama|ama|sm)\b(?!\s+(?:dengan|dgn|persis|kaya|kyk|seperti))/i;
+  /\b(?:dan|dn|and|plus|sambil|bersamaan|juga|sekaligus|sekalian|lalu|kemudian|serta|beserta|trus|terus)\b|[+&]|(?<!\b(?:yang|yg)\s+)\b(?:sama|ama|sm)\b(?!\s+(?:dengan|dgn|persis|kaya|kyk|seperti))/i;
 const MULTI_TECH_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|ukuran|size|tekanan|pressure|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|spec|stroke|bore|pn|part\s*number|partnumber|harga|price|promo|motor|pump|valve|cylinder|silinder|filter|seal|gasket|bearing|rotor|stator|pin|bushing|shaft|swing|boom|arm|bucket|blade|track|engine|mesin|hydraulic|hidrolik|sensor|relay|solenoid|controller|alternator|starter|nozzle|injector|turbo|radiator|coupling|reduction|gear)\w*/i;
 const MULTI_ATTR_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|tekanan|pressure|torque|torsi|clearance|displacement|kapasitas|capacity|rpm|harga|price|part\s*number|partnumber|pn|spec|ukuran|size)\w*/gi;
 
@@ -269,7 +269,7 @@ export function isMultiAspectQuery(q: string): boolean {
   return words >= 5 || attrCount >= 2;
 }
 
-const ASPECT_PARTS_RE = /\b(part\s*number|partnumber|part\s*no|pn|price|harga|promo|catalog|kit|reman)\b/i;
+const ASPECT_PARTS_RE = /\b(part\s*number|partnumber|part\s*no|pn|price|harga(?:nya|ny)?|promo|catalog|kit|reman)\b/i;
 const ASPECT_SPEC_RE  = /\b(weight|berat|diameter|length|panjang|width|lebar|height|tinggi|thickness|tebal|pressure|tekanan|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|stroke|bore|procedure|prosedur|removal|installation|disassembly|assembly|adjust\w*|interval|slow|leak|bocor|lambat|overheat|noise|vibrat\w*|not\s+working|troubleshoot\w*|symptom|spec\w*)\b/i;
 
 type AspectKind = 'parts' | 'spec' | 'both';
@@ -318,6 +318,8 @@ Resolve references (itu/ini/nya/tadi) from context. Keep named doc, assembly, te
 Examples: "PN valve swing motor sama cara pasangnya"→["swing valve part number","swing device removal installation procedure"]; "berat swing motor dan PN rotor"→["swing motor weight","rotor part number"]; "harga filter oli sekalian interval gantinya"→["engine oil filter price","engine oil filter replacement interval"]; single need ("kenapa swing lambat")→["swing motor slow response"].`;
 
 export async function decomposeAspects(query: string, history: Message[] = []): Promise<string[]> {
+  const pair = /^(?:berapa\s+)?(?:berat|bobot|weight)\s+(?:of\s+)?([a-z][a-z -]{1,48}?)\s+(?:dan|dn|and|&|\+)\s+(?:berapa\s+)?(?:harga(?:nya|ny)?|price)[?.!\s]*$/i.exec(query);
+  if (pair && !MULTI_CONNECTOR_RE.test(pair[1]) && !pair[1].match(MULTI_ATTR_RE)) return [pair[1] + ' weight', pair[1] + ' price'];
   const ctx = history.slice(-4)
     .filter(m => m.content?.trim())
     .map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${m.content.slice(0, 300)}`)

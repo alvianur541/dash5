@@ -1,5 +1,6 @@
 import { UnitModel, Message, AgentEvent, UNIT_MODELS } from './types';
 import type { RAGResult } from './rag/retrieve';
+import { motorAssembly } from './rag/parts';
 import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findManualTopic, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
 import type { HasilWeb } from './rag';
 import { modelHasSource } from './constants';
@@ -707,13 +708,14 @@ export async function resolveMultiAspectQuery(
     const [tm, parts] = await Promise.all([
       wantTm && (!doc || doc.available) ? (async () => {
         emit({ type: 'tool_call', tool: 'search_technical_manual' });
-        const [r, spec, standard] = await Promise.all([
+        const [r, spec, standard, weight] = await Promise.all([
           searchTechnicalManualMulti([clean], model, MULTI_ASPECT_TM_TOP, doc?.kategori).catch(() => empty),
           findSpecLines(model, clean, '').catch(() => null),
           findPerformanceStandard(model, clean, ''),
+          findComponentWeight(model, clean, ''),
         ]);
         const separator = '\n\n---\n\n';
-        const literalSpec = [...new Set([standard, spec].flatMap(c => c?.split(separator) ?? []))]
+        const literalSpec = [...new Set([weight, standard, spec].flatMap(c => c?.split(separator) ?? []))]
           .filter(c => c && !r.content.includes(c) && (!doc || evidenceFor(c).source === doc.kategori)).join(separator);
         const merged = literalSpec
           ? { ...r, content: [literalSpec, r.content].filter(Boolean).join('\n\n---\n\n'), hasResults: true,
@@ -736,6 +738,13 @@ export async function resolveMultiAspectQuery(
   if (KATA_HARGA_RE.test(trimmed)) {
     const pns = [...new Set(perAspect.flatMap(a => {
       if (!a.parts.hasResults || !a.parts.content) return [];
+      const assembly = motorAssembly(a.sub);
+      if (assembly) {
+        const exact = a.parts.content.split(/\n(?=Section:)/i)
+          .filter(chunk => chunk.split('\n')[0].trim().toUpperCase() === 'SECTION: ' + assembly)
+          .flatMap(chunk => [...chunk.matchAll(/^[ \t]*\w+[ \t]*\|[ \t]*([A-Z0-9-]{5,})[ \t]*\|[ \t]*MOTOR;OIL[ \t]*\|/gim)].map(m => m[1]));
+        if (exact.length) return exact;
+      }
       const selected = pilihPnHarga(a.parts.content, [a.sub, trimmed]);
       return selected.length ? selected : pnChunkTeratas(a.parts.content, 4);
     }))].slice(0, 14);
@@ -773,6 +782,7 @@ export async function resolveMultiAspectQuery(
   const directive =
     `[PERTANYAAN MULTI-ASPEK — ${subs.length} aspek: ${subs.map((s, i) => `(${i + 1}) ${s}`).join(', ')}]\n` +
     `WAJIB jawab SEMUA aspek, satu bagian per aspek dengan heading sendiri, urutan sesuai nomor. ` +
+    `Berat hanya untuk komponen yang diminta, jangan beri berat assembly induk sebagai pembanding. Harga katalog dicek per PN melalui hasil Hexindoparts, ketiadaan promo tidak berarti harga normal tidak ada. ` +
     `Data tiap aspek ada di blok [ASPEK n/${subs.length}]. Aspek yang datanya ada tapi kamu lewati = jawaban tidak lengkap.` +
     (missing.length ? ` Aspek berikut belum ketemu di pencarian ini: ${missing.join('; ')} — katakan singkat belum ketemu (jangan simpulkan manual ${model} tidak memuatnya) dan sarankan satu istilah lain untuk ditanyakan ulang; jangan dikarang.` : '');
 
