@@ -34,14 +34,24 @@ const LATEX_SYMBOL: Record<string, string> = {
 
 const SITASI_MIRING_RE = /([*_])(\([^()\n]{0,160}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Diagram|Principle)\b[^()\n]{0,160}\))\1/g;
 
+function tanpaLatex(l: string): string {
+  if (!/\$\$|\\\(|\\frac|\\times|\\Delta/.test(l)) return l;
+  return l.replace(/\$\$|\\\(|\\\)/g, '')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2')
+    .replace(/\\([A-Za-z]+)\s*/g, (m, k: string) => (LATEX_SYMBOL[k] ?? m) + (/\s$/.test(m) && k !== 'Delta' ? ' ' : ''))
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
 export function rapikanFormat(text: string): string {
   let dalamKode = false;
+  const langkahCek = /\*\*(?:Hasil dan tindakan|Result and action):\*\*/.test(text);
   const baris = text.split('\n').map(l => {
     if (/^\s*```/.test(l)) { dalamKode = !dalamKode; return l; }
     if (dalamKode) return l;
     if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l)) return null;
-    return l.replace(/^(\s*#{1,6}\s+)\d{1,2}[.)]\s+/, '$1').replace(SITASI_MIRING_RE, '$2');
-  }).filter((l): l is string => l !== null);
+    const judul = langkahCek ? l : l.replace(/^(\s*#{1,6}\s+)\d{1,2}[.)]\s+/, '$1');
+    return tanpaLatex(judul).replace(SITASI_MIRING_RE, '$2');
+  }).filter((l): l is string => l !== null && l.trim() !== '$$');
   return baris.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 

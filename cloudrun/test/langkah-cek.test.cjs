@@ -1,5 +1,5 @@
 const { testNames, findTestProcedures, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
-const { SYSTEM_PROMPT } = require('./.build/entry.cjs');
+const { SYSTEM_PROMPT, rapikanFormat } = require('./.build/entry.cjs');
 
 const S1 = `| 6 | Measure the swing motor drainage. | With constant speed | 0.4 L/min or less | Faulty swing motor |
 | 5 | Monitor Pump 2 Delivery Pressure | When relieving swing | approx. 33.5 MPa | Faulty swing relief valve |
@@ -63,5 +63,9 @@ module.exports = async function () {
   const p = SYSTEM_PROMPT('ZX138MF-5G', false);
   t(/\*\*Tujuan:\*\*/.test(p) && /\*\*Alat:\*\*/.test(p) && /\*\*Standar:\*\*/.test(p) && /sub-langkah a\)/.test(p), 'format LANGKAH CEK memuat tujuan, alat, sub-langkah, standar');
   t(/Kalimat WAJIB Bahasa Indonesia/.test(p) && /Fully swing/.test(p), 'aturan kalimat Indonesia + contoh salah');
+  const cek = rapikanFormat('#### 1. Pemeriksaan Swing Pilot Pressure\n* **Hasil dan tindakan:** lanjut ke Langkah 2.\n     $$\\Delta Q = 60 \\times \\frac{q}{t}$$');
+  t(/#### 1\. Pemeriksaan/.test(cek), 'nomor langkah di judul LANGKAH CEK dipertahankan', cek);
+  t(/ΔQ = 60 × q\/t/.test(cek) && !/\$\$|\\frac/.test(cek), 'rumus LaTeX jadi teks biasa', cek);
+  t(rapikanFormat('### 2. Cara kerja\nisi') === '### Cara kerja\nisi', 'judul bernomor di jawaban biasa tetap dirapikan');
   return done();
 };
