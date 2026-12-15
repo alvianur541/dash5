@@ -69,5 +69,9 @@ module.exports = async function () {
   t(/#### 1\. Pemeriksaan/.test(cek), 'nomor langkah di judul LANGKAH CEK dipertahankan', cek);
   t(/ΔQ = 60 × q\/t/.test(cek) && !/\$\$|\\frac/.test(cek), 'rumus LaTeX jadi teks biasa', cek);
   t(rapikanFormat('### 2. Cara kerja\nisi') === '### Cara kerja\nisi', 'judul bernomor di jawaban biasa tetap dirapikan');
+  const ulang = rapikanFormat('- **Standar:** Kurang dari `15 L/min` (`less than 15 L/min`) pada kondisi relieved.\n- **Hasil dan tindakan:** di luar standar → travel motor rusak (*Faulty travel motor*). Rumus: $ΔQ = 60 × q/t$ (L/min). Harga $5$ USD tetap?');
+  t(!/less than|Faulty/.test(ulang), 'ulangan kalimat Inggris dalam kurung dibuang', ulang);
+  t(/Rumus: ΔQ = 60 × q\/t \(L\/min\)/.test(ulang), 'LaTeX satu dolar jadi teks biasa', ulang);
+  t(/`15 L\/min` pada/.test(ulang), 'nilai standar tetap utuh', ulang);
   return done();
 };

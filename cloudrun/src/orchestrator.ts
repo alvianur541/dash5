@@ -34,7 +34,10 @@ const LATEX_SYMBOL: Record<string, string> = {
 
 const SITASI_MIRING_RE = /([*_])(\([^()\n]{0,160}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Diagram|Principle)\b[^()\n]{0,160}\))\1/g;
 
+const ULANG_INGGRIS_RE = /\s*\((?:\*{1,2}|`)(?:Faulty|Stuck|There is|The measured|The check|Fully|When|With|less than|approx\.?|[\d.,–-]+\s*\S+\s+or less)[^()*`]{0,90}(?:\*{1,2}|`)\)/g;
+
 function tanpaLatex(l: string): string {
+  if (/(?:^|[\s(])\$[^$\n]{1,80}\$(?=[\s),.;:]|$)/.test(l)) l = l.replace(/(^|[\s(])\$([^$\n]{1,80})\$(?=[\s),.;:]|$)/g, '$1$2');
   if (!/\$\$|\\\(|\\frac|\\times|\\Delta/.test(l)) return l;
   return l.replace(/\$\$|\\\(|\\\)/g, '')
     .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2')
@@ -50,7 +53,7 @@ export function rapikanFormat(text: string): string {
     if (dalamKode) return l;
     if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l)) return null;
     const judul = langkahCek ? l : l.replace(/^(\s*#{1,6}\s+)\d{1,2}[.)]\s+/, '$1');
-    return tanpaLatex(judul).replace(SITASI_MIRING_RE, '$2');
+    return tanpaLatex(langkahCek ? judul.replace(ULANG_INGGRIS_RE, '') : judul).replace(SITASI_MIRING_RE, '$2');
   }).filter((l): l is string => l !== null && l.trim() !== '$$');
   return baris.join('\n').replace(/\n{3,}/g, '\n\n');
 }
