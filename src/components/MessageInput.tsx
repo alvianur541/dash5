@@ -265,11 +265,8 @@ export function MessageInput({
   const isTranscribing = recordingState === 'transcribing';
 
   return (
-    <div className="message-input-bar px-4 pt-0 pb-1 md:px-6 md:pt-1 flex flex-col">
-      <div
-        className="mx-auto w-full"
-        style={{ maxWidth: 'var(--input-content-max)' }}
-      >
+    <div className="message-input-bar">
+      <div>
 
         <div className={cn(
           "composer-surface relative",
@@ -321,7 +318,7 @@ export function MessageInput({
             </div>
           )}
 
-          <div className={cn("px-5 pb-[4px] flex flex-col justify-center", pendingImage ? "pt-2" : "pt-[16px]")}>
+          <div className={cn("px-4 md:px-5 pb-1 flex flex-col justify-center", pendingImage ? "pt-2" : "pt-3.5 md:pt-4")}>
             <textarea
               ref={textareaRef}
               value={input}
@@ -345,7 +342,7 @@ export function MessageInput({
             />
           </div>
 
-          <div className={cn("flex items-center pt-0 gap-0.5", welcome ? "px-3 pb-3" : "px-2.5 pb-2.5")}>
+          <div className="flex items-center gap-0.5 px-2.5 pb-2.5 md:px-3 md:pb-3">
 
             {isOffline ? (
               <WifiOff size={15} className="text-[var(--banner-warn)] mx-1.5 shrink-0" />
@@ -358,7 +355,7 @@ export function MessageInput({
                   title="Lampirkan gambar"
                   aria-label="Lampirkan gambar"
                 >
-                  <Camera size={welcome ? 18 : 20} aria-hidden="true" />
+                  <Camera size={20} aria-hidden="true" />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -376,7 +373,7 @@ export function MessageInput({
                 >
                   {isTranscribing
                     ? <Loader2 size={18} className="animate-spin" />
-                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={welcome ? 18 : 20} aria-hidden="true" />
+                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={20} aria-hidden="true" />
                   }
                 </button>
               </>
@@ -413,7 +410,7 @@ export function MessageInput({
                 title="Kirim"
                 aria-label="Kirim"
               >
-                <ArrowUp size={welcome ? 17 : 21} aria-hidden="true" />
+                <ArrowUp size={19} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -431,12 +428,11 @@ export function MessageInput({
           )}
         </AnimatePresence>
 
-        <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)]">
+        <div className="hidden md:flex items-center justify-center mt-2 text-[13px] leading-5 text-center text-[var(--text-muted)]">
           <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>
         </div>
 
       </div>
-      <div className="safe-area-spacer" />
     </div>
   );
 }

@@ -8,8 +8,8 @@ const LABEL: Record<LivePhase, string> = {
 
 export function LiveBar({ phase, unit, onStop, meterRef }: { meterRef: Ref<HTMLDivElement>; phase: LivePhase; unit: string; onStop: () => void }) {
   return (
-    <div className="message-input-bar px-4 pt-0 pb-1 md:px-6 md:pt-1 flex flex-col">
-      <div className="mx-auto w-full" style={{ maxWidth: 'var(--input-content-max)' }}>
+    <div className="message-input-bar">
+      <div>
         <div className="live-bar" data-phase={phase} role="status" aria-live="polite">
           <div ref={meterRef} className="live-eq" aria-hidden="true"><span /><span /><span /><span /><span /></div>
           <div className="flex-1 min-w-0">
@@ -20,11 +20,10 @@ export function LiveBar({ phase, unit, onStop, meterRef }: { meterRef: Ref<HTMLD
             <PhoneOff size={18} />
           </button>
         </div>
-        <div className="hidden md:flex items-center justify-center mt-2 text-[12px] text-[var(--text-muted)]">
+        <div className="hidden md:flex items-center justify-center mt-2 text-[13px] leading-5 text-center text-[var(--text-muted)]">
           <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>
         </div>
       </div>
-      <div className="safe-area-spacer" />
     </div>
   );
 }

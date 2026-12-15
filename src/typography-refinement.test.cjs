@@ -50,7 +50,7 @@ test('heading size, weight and spacing establish a relative hierarchy', () => {
   const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
   assert.deepEqual(sizes, [22, 19, 17]);
   assert.ok(sizes.every(size => size > 16));
-  assert.match(css, /font-weight: 600;[\s\S]*margin-top: 1\.65em;\s*margin-bottom: 0\.55em/);
+  assert.match(css, /font-weight: 600;[\s\S]*margin-top: 1\.35em;\s*margin-bottom: 0\.5em/);
 });
 
 test('Gemini-inspired answer styling preserves source book highlight, clean mono numbers, flat table PNs, and icon-only table save', () => {
@@ -66,6 +66,20 @@ test('Gemini-inspired answer styling preserves source book highlight, clean mono
   assert.match(rule('.markdown-body blockquote'), /border-left: 2\.5px solid/);
   assert.match(rule('.markdown-body tbody tr.md-row-total td'), /border-top: 1px solid var\(--border-strong\)/);
   assert.notEqual(property('.markdown-body hr', 'display'), 'none');
+});
+
+test('chat, welcome and voice share page margins and a 760px column', () => {
+  assert.match(css, /--chat-content-max: 760px/);
+  assert.equal(property('.message-input-bar > div', 'max-width'), 'var(--chat-content-max)');
+  assert.equal(property('.chat-messages-list', 'max-width'), 'var(--chat-content-max)');
+  assert.match(rule('.chat-messages-list'), /var\(--page-gutter\)/);
+  assert.match(rule('.message-input-bar'), /var\(--page-gutter\)/);
+  assert.match(rule('.message-input-bar'), /env\(safe-area-inset-bottom\)/);
+  for (const name of ['MessageInput', 'LiveVoice']) {
+    const source = read('components/' + name + '.tsx');
+    assert.match(source, /className="message-input-bar"/);
+    assert.doesNotMatch(source, /safe-area-spacer|--input-content-max/);
+  }
 });
 
 test('composer is 16px on phone and desktop with 24px leading', () => {

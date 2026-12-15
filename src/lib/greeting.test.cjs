@@ -23,7 +23,7 @@ test('bilah atas hanya berisi menu, nama unit dan chat baru', () => {
   const bar = app.slice(app.indexOf('shrink-0 topbar-native'), app.indexOf('topbar-spacer'));
   assert.deepEqual([...bar.matchAll(/className="(topbar-[a-z]+)"/g)].map(m => m[1]), ['topbar-hamburger', 'topbar-center', 'topbar-newchat']);
   assert.doesNotMatch(bar, /UnitIcon|handleRefresh|toggleTheme/);
-  assert.match(read('../index.css'), /html:not\(\[data-keyboard\]\) \.message-input-bar \{ padding-bottom: 14px;/);
+  assert.match(read('../index.css'), /html\[data-keyboard\] \.message-input-bar \{ padding-bottom: 10px;/);
 });
 
 test('sapaan tampil sebagai teks tanpa lencana chat dan tanpa tombol foto', () => {
@@ -68,10 +68,10 @@ test('tepi atas HP seperti sebelum 23 Nov: topbar fixed + spacer, #root tidak fi
   assert.doesNotMatch(vp, /--app-top/);
 });
 
-test('halaman awal memakai ukuran dan warna dari sebelum perombakan', () => {
+test('sapaan tetap terbaca untuk nama panjang dan layar kecil', () => {
   const css = read('../index.css');
   assert.match(css, /\.welcome-header \.unit-icon \{ width: min\(70cqw, 58cqh, 360px\)/);
-  assert.match(css, /\.welcome-header h1 \{[^}]*var\(--len, 29\)[^}]*36px\)\/1\.25 var\(--font-heading\)/);
+  assert.match(css, /\.welcome-header h1 \{[^}]*clamp\(18px, 5\.9cqi, 22px\)[^}]*var\(--len, 24\)[^}]*36px\)\/1\.25 var\(--font-heading\)/);
   assert.match(css, /\.welcome-subtitle em \{[^}]*color: var\(--accent-ink\)/);
   assert.ok(read('../components/MessageInput.tsx').includes('Tanyakan tentang unit ${selectedModel}'));
 });

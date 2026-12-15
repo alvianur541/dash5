@@ -277,9 +277,8 @@ export function Sidebar({
                   >
                     {(sessions.length > 1 || historyQuery) && (
                       <div className="history-search shrink-0">
-                        <Search size={12} className="shrink-0 text-[var(--text-muted)]" />
+                        <Search size={15} className="shrink-0 text-[var(--text-muted)]" />
                         <input
-                          style={{ fontSize: '16px' }}
                           value={historyQuery}
                           onChange={e => {
                             setHistoryQuery(e.target.value);
@@ -295,11 +294,11 @@ export function Sidebar({
                     )}
                     {sessions.length === 0 ? (
                       <div className="px-2 py-3 text-center">
-                        <p className="text-[12.5px] text-[var(--text-muted)]">Belum ada percakapan</p>
+                        <p className="text-[13px] text-[var(--text-muted)]">Belum ada percakapan</p>
                       </div>
                     ) : filteredSessions.length === 0 ? (
                       <div className="px-2 py-3 text-center">
-                        <p className="text-[12.5px] text-[var(--text-muted)]">Tidak ada yang cocok</p>
+                        <p className="text-[13px] text-[var(--text-muted)]">Tidak ada yang cocok</p>
                       </div>
                     ) : (
                       <div ref={historyList} className="space-y-0.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide" role="region" aria-label="Daftar riwayat">
