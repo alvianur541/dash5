@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
@@ -9,9 +9,9 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ModelSheet } from './components/ModelSheet';
 import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
-import { AlertCircle, Loader2, Menu, SquarePen, WifiOff, Wifi, ChevronDown, Camera, MessageCircleMore } from 'lucide-react';
+import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
-import { getGreeting, splitLastWord } from './lib/greeting';
+import { getGreeting } from './lib/greeting';
 import { UnitIcon } from './components/UnitIcons';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
@@ -129,7 +129,7 @@ export default function App() {
 
   function renderApp(userUid: string, userName: string) {
   const welcome = !messages.length && !isTyping && !loadingSession;
-  const [greetingHead, greetingTail] = splitLastWord(getGreeting({ name: userName || 'Operator' }));
+  const greeting = getGreeting({ name: userName || 'Operator' });
   return (
     <>
     <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
@@ -163,15 +163,20 @@ export default function App() {
               animate={{ opacity: 1, transitionEnd: { willChange: 'auto' } }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="shrink-0 topbar-native"
+              className={welcome ? "shrink-0 topbar-native home-topbar" : "shrink-0 topbar-native"}
             >
               <div className="flex items-center gap-1">
                 <button onClick={() => setIsSidebarCollapsed(false)} className="topbar-hamburger" aria-label="Buka sidebar">
-                  <Menu size={21} />
+                  <Menu size={welcome ? 18 : 21} />
                 </button>
+                {welcome && (
+                  <button onClick={handleRefresh} className="topbar-hamburger" aria-label="Refresh aplikasi (ambil versi terbaru)" disabled={isRefreshing}>
+                    <RotateCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
+                  </button>
+                )}
               </div>
               <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`${selectedModel}, ganti unit`} aria-haspopup="dialog" aria-expanded={modelSheet}>
-                <UnitIcon model={selectedModel} width={34} />
+                <UnitIcon model={selectedModel} width={welcome ? 26 : 34} />
                 <span className="topbar-model-slot">
                   <AnimatePresence mode="popLayout" initial={false}>
                     <m.span key={selectedModel} className="topbar-model-name"
@@ -184,8 +189,13 @@ export default function App() {
                 <ChevronDown size={14} className="text-[var(--text-muted)]" />
               </button>
               <div className="flex items-center gap-2">
+                {welcome && (
+                  <button onClick={toggleTheme} className="topbar-hamburger" aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}>
+                    {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                  </button>
+                )}
                 <button onClick={newChat} className="topbar-newchat" aria-label="Chat baru">
-                  <SquarePen size={19} />
+                  <SquarePen size={welcome ? 16 : 19} />
                 </button>
               </div>
             </m.div>
@@ -228,17 +238,9 @@ export default function App() {
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
               <UnitIcon key={selectedModel} model={selectedModel} width={224} priority />
-              <h1 id="welcome-title">
-                {greetingHead}
-                <span className="welcome-title-tail">{greetingTail}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span></span>
-              </h1>
+              <h1 id="welcome-title" style={{ '--len': greeting.length } as CSSProperties}>{greeting}</h1>
               <p className="welcome-subtitle">
-                Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>,{' '}
-                <span className="welcome-photo-action">atau kirim{' '}
-                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
-                    <Camera size={13} strokeWidth={2.2} aria-hidden="true" /> Foto monitor
-                  </button>
-                </span>
+                Tanya <em>fault code</em>, <em>part number</em>, atau <em>spesifikasi teknis</em>.
               </p>
             </header>
           </section>
@@ -249,6 +251,7 @@ export default function App() {
             <LiveBar meterRef={meterRef} phase={livePhase} unit={selectedModel} onStop={liveStop} />
           ) : (
             <MessageInput
+              welcome={welcome}
               key={userUid}
               onSendMessage={handleSendMessage}
               disabled={isTyping}

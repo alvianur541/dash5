@@ -7,6 +7,7 @@ import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
 
 interface MessageInputProps {
+  welcome?: boolean;
   onSendMessage: (content: string, attachments?: File[], source?: Message['source']) => boolean;
   disabled?: boolean;
   selectedModel: UnitModel;
@@ -88,7 +89,7 @@ async function compressImage(file: File): Promise<CompressResult> {
 }
 
 export function MessageInput({
-  onSendMessage, disabled, selectedModel, isOffline = false, isStreaming = false, onStop, onLive,
+  onSendMessage, disabled, selectedModel, welcome = false, isOffline = false, isStreaming = false, onStop, onLive,
 }: MessageInputProps) {
   const [input, setInput] = useState('');
   const [inputSource, setInputSource] = useState<Message['source']>();
@@ -126,12 +127,6 @@ export function MessageInput({
   }, []);
 
   useEffect(() => () => { if (pendingImage) URL.revokeObjectURL(pendingImage.url); }, [pendingImage]);
-
-  useEffect(() => {
-    const pick = () => { if (!disabled) fileInputRef.current?.click(); };
-    window.addEventListener('dash:pick-photo', pick);
-    return () => window.removeEventListener('dash:pick-photo', pick);
-  }, [disabled]);
 
   useEffect(() => {
     if (recordingState !== 'recording') { setRecordSec(0); return; }
@@ -340,6 +335,7 @@ export function MessageInput({
                 isRecording || isTranscribing ? '' :
                 isOffline ? 'Menunggu koneksi…' :
                 pendingImage ? 'Keterangan foto (opsional)…' :
+                welcome ? `Tanyakan tentang unit ${selectedModel}…` :
                 `Tanya tentang ${selectedModel}…`
               }
               rows={1}
@@ -349,7 +345,7 @@ export function MessageInput({
             />
           </div>
 
-          <div className="flex items-center px-2.5 pb-2.5 pt-0 gap-0.5">
+          <div className={cn("flex items-center pt-0 gap-0.5", welcome ? "px-3 pb-3" : "px-2.5 pb-2.5")}>
 
             {isOffline ? (
               <WifiOff size={15} className="text-[var(--banner-warn)] mx-1.5 shrink-0" />
@@ -362,7 +358,7 @@ export function MessageInput({
                   title="Lampirkan gambar"
                   aria-label="Lampirkan gambar"
                 >
-                  <Camera size={20} aria-hidden="true" />
+                  <Camera size={welcome ? 18 : 20} aria-hidden="true" />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -380,7 +376,7 @@ export function MessageInput({
                 >
                   {isTranscribing
                     ? <Loader2 size={18} className="animate-spin" />
-                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={20} aria-hidden="true" />
+                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={welcome ? 18 : 20} aria-hidden="true" />
                   }
                 </button>
               </>
@@ -417,7 +413,7 @@ export function MessageInput({
                 title="Kirim"
                 aria-label="Kirim"
               >
-                <ArrowUp size={21} aria-hidden="true" />
+                <ArrowUp size={welcome ? 17 : 21} aria-hidden="true" />
               </button>
             )}
           </div>

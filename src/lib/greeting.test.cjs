@@ -16,20 +16,21 @@ test('sapaan kembali ke narasi 20 Nov', () => {
   assert.equal(load().getGreeting({ name: 'Hasanuddin' }), 'Halo Hasanuddin, mau cek apa?');
 });
 
-test('kata terakhir sapaan dipisah supaya lencana chat menempel di "apa?" (tidak melayang di kanan saat judul turun baris)', () => {
-  const { splitLastWord } = load();
-  assert.deepEqual([...splitLastWord('Halo Hasanuddin, mau cek apa?')], ['Halo Hasanuddin, mau cek ', 'apa?']);
-  assert.deepEqual([...splitLastWord('Halo')], ['', 'Halo']);
+test('sapaan tampil sebagai teks tanpa lencana chat dan tanpa tombol foto', () => {
+  const app = read('../App.tsx');
+  assert.match(app, /'--len': greeting\.length/);
+  assert.match(app, /\{greeting\}<\/h1>/);
+  assert.doesNotMatch(app, /MessageCircleMore|welcome-chat-icon|welcome-chip|Foto monitor|atau kirim|dash:pick-photo/);
+  assert.doesNotMatch(read('../index.css'), /welcome-chip|welcome-chat-icon|welcome-photo-action/);
 });
 
-test('subjudul 20 Nov: fault code, part number, spesifikasi teknis + tombol Foto monitor yang membuka pemilih foto', () => {
+test('subjudul hanya menyebut tiga topik dan kamera tetap tersedia di kotak ketik', () => {
   const app = read('../App.tsx');
-  assert.match(app, /className="welcome-subtitle"/);
-  assert.match(app, /Tanya <em>fault code<\/em>, <em>part number<\/em>, <em>spesifikasi teknis<\/em>,/);
-  assert.match(app, /className="welcome-photo-action">atau kirim/);
-  assert.match(app, /new Event\('dash:pick-photo'\)/);
-  assert.doesNotMatch(app, /welcome-hint|WELCOME_HINT/);
-  assert.match(read('../components/MessageInput.tsx'), /addEventListener\('dash:pick-photo'/);
+  assert.match(app, /Tanya <em>fault code<\/em>, <em>part number<\/em>, atau <em>spesifikasi teknis<\/em>\./);
+  const input = read('../components/MessageInput.tsx');
+  assert.doesNotMatch(input, /dash:pick-photo/);
+  assert.match(input, /fileInputRef\.current\?\.click\(\)/);
+  assert.match(input, /title="Lampirkan gambar"/);
 });
 
 test('baris model unit di sambutan dihapus, model unit tampil di kotak ketik', () => {
@@ -57,20 +58,10 @@ test('tepi atas HP seperti sebelum 23 Nov: topbar fixed + spacer, #root tidak fi
   assert.doesNotMatch(vp, /--app-top/);
 });
 
-test('sambutan mengikuti contoh: judul rata + lencana chat, kata kunci & tombol foto aksen', () => {
-  const app = read('../App.tsx');
+test('halaman awal memakai ukuran dan warna dari sebelum perombakan', () => {
   const css = read('../index.css');
-  assert.match(app, /className="welcome-title-tail">\{greetingTail\}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore/);
-  assert.doesNotMatch(css, /--welcome-face|--photo-face|--photo-ink/);
-  const blok = css.slice(css.indexOf('.welcome-header {'), css.indexOf('@keyframes welcome-arrive'));
-  assert.doesNotMatch(blok, /background-clip: text/);
-  assert.match(blok, /\.welcome-header h1 \{[^}]*text-wrap: balance; overflow-wrap: anywhere;/);
-  assert.match(blok, /font: 700 clamp\(24px, 5\.3cqw, 39px\)/);
-  assert.match(blok, /font-size: clamp\(24px, 6\.5vw, 28px\)/);
-  assert.match(blok, /\.welcome-title-tail \{ white-space: nowrap; \}/);
-  assert.match(blok, /\.welcome-chat-icon \{[^}]*vertical-align: middle[^}]*width: 1\.3em; height: 1\.3em/);
-  assert.match(blok, /\.welcome-chat-icon \{[^}]*background: color-mix\(in srgb, var\(--accent-main\) 14%, transparent\)[^}]*color: var\(--accent-ink\)/);
-  assert.match(blok, /\.welcome-subtitle em \{[^}]*color: var\(--text-secondary\)/);
-  assert.match(blok, /\.welcome-chip \{[^}]*color: var\(--accent-ink\)[^}]*background: color-mix\(in srgb, var\(--accent-main\) 8%, transparent\)[^}]*border: 1px solid color-mix\(in srgb, var\(--accent-main\) 30%, transparent\)/);
-  assert.match(blok, /\.welcome-chip::after \{[^}]*inset: -8px -4px/);
+  assert.match(css, /\.welcome-header \.unit-icon \{ width: min\(70cqw, 58cqh, 360px\)/);
+  assert.match(css, /\.welcome-header h1 \{[^}]*var\(--len, 29\)[^}]*36px\)\/1\.25 var\(--font-heading\)/);
+  assert.match(css, /\.welcome-subtitle em \{[^}]*color: var\(--accent-ink\)/);
+  assert.ok(read('../components/MessageInput.tsx').includes('Tanyakan tentang unit ${selectedModel}'));
 });
