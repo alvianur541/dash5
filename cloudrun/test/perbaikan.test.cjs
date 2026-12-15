@@ -1,4 +1,4 @@
-const { repairTargets, findRepairSections, answerGuard, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
+const { repairTargets, findRepairSections, answerGuard, scrubLeaks, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
 
 const S1_ANSWER = `Gejala ini mengacu ke **Troubleshooting S-1: Swing is slow or unmoving** (Troubleshooting Manual — Swing System).
 Penyebab upperstructure tidak bisa swing:
@@ -74,6 +74,11 @@ module.exports = async function () {
   guard('| Part Number | Nama Part | Harga |');
   t(guard('| `4610138PI` | MOTOR;OIL | Rp 56.742.611 |').text.includes('4610138PI'), 'PN bersufiks dari blok harga web tidak ditandai belum terverifikasi');
   t(guard('| `4610199` | MOTOR;OIL | Rp 1 |').text.includes('belum terverifikasi'), 'PN karangan tetap ditandai');
+
+  t(guard('| 4610138XX | MOTOR;OIL | Rp 1 |').text.includes('belum terverifikasi'), 'akar PN sama tidak mengesahkan varian yang tidak ada');
+  const proposed = answerGuard(null, 'ZX200-5G', 'Apakah PN 4610138XX benar?', 'id', 'PN 4610138PI', false);
+  t(proposed('PN 4610138XX').withheld === 1 && proposed('PN 4610138XX tidak ditemukan').withheld === 0, 'PN dari teknisi bukan bukti, boleh diulang saat tidak ditemukan');
+  t(scrubLeaks('[BAGIAN PERBAIKAN DI MANUAL ZX138MF-5G: instruksi]\n[PROSEDUR UKUR DI MANUAL ZX138MF-5G: instruksi]\nHasil') === 'Hasil', 'petunjuk internal perbaikan dan prosedur ukur tidak masuk jawaban');
 
   delete process.env.GROUNDING_MASK;
   const measure = answerGuard([{ model: 'ZX200-5G', source: 'TROUBLESHOOTING', section: 'TROUBLESHOOTING S-1',

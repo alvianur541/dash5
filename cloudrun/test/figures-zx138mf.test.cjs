@@ -1,4 +1,4 @@
-const { selectFigures, intentDariRag, rpcTerms, suite } = require('./helpers.cjs');
+const { selectFigures, intentDariRag, rpcTerms, figurePromptNote, resolveQuestion, saringDenganJawaban, generateResponseStream, runWithDeps, mockDeps, USAGE, suite } = require('./helpers.cjs');
 
 const M = 'ZX138MF-5G';
 const fig = (title, kategori, extra = {}) => ({ id: title, kind: 'component', title, fig_code: null, doc_name: 'D', kategori, page_num: 1,
@@ -56,5 +56,63 @@ module.exports = async function () {
 
   t(rpcTerms(I('spesifikasi', 'main pump P-Q diagram')).includes('p-q diagram'), 'kueri gambar membawa istilah p-q diagram');
 
+  const op = 'OPERATIONAL PRINCIPLE';
+  const intent = text => {
+    const { manualTopic: topic, assembly } = resolveQuestion(text, [], M);
+    return { ...I('cara_kerja', topic?.component ?? ''), source: topic?.kategori, assembly, matchHeading: topic?.matchFigureHeading, detail: topic?.figureDetail };
+  };
+  const valve = intent('Gambar make-up valve di swing');
+  const drawing = fig('Valve Unit (Swing Device) · TDAD-03-02-005', op, { legend: '1- Port M; 2- Make-Up Valve; 4- Control Valve' });
+  const choices = [
+    fig('Valve Unit (Swing Device) · TDAD-03-02-004', op, { legend: '1- Poppet; 2- Spring', keywords: ['make-up valve'] }),
+    fig('Make-Up Valve (Travel Device)', op),
+    fig('Make-Up Valve (Swing Device)', op, { storage_path: 'zx200-5g/x/other.webp' }),
+    drawing,
+  ];
+  const swing = selectFigures(valve, choices, M);
+  t(judul(swing).join() === drawing.title && !swing.suggestions, 'judul serupa, rakitan dan model berbeda, pilih legenda persis');
+  t(figurePromptNote(swing).includes('2- Make-Up Valve'), 'legenda pendek ikut dikirim untuk gambar eksplisit');
+  const helpful = { ...swing, intent: { ...valve, show: 'helpful' } };
+  t(saringDenganJawaban(helpful, 'Make-up valve di swing device.').figures.length === 1, 'legenda cocok dengan jawaban walau judul Valve Unit generik');
+  t(!saringDenganJawaban(helpful, 'Make-up valve pada travel device.').figures.length, 'legenda sama pada rakitan lain ditolak');
+  const pump = intent('Pengontrolan flow rate pompa 2');
+  const wrong = fig('Pump 1 Flow Rate Control Valve (Signal Control Valve)', op, { keywords: ['pump 2'], cos_sim: 0.99 });
+  const right = fig('Pump 1 Flow Rate Control Valve, Pump 2 Flow Rate Control Valve (Signal Control Valve)', op);
+  t(rpcTerms(pump).includes('pump 2 flow rate control valve') && judul(selectFigures(pump, [wrong, right], M)).join() === right.title, 'pertahankan nomor pompa dari kueri hingga hasil');
+  t(!selectFigures({ ...pump, matchHeading: false }, [wrong], M).figures.length, 'kemiripan dan tag tidak boleh menggantikan nomor pompa');
+  const limit = intent('Fungsi pump 2 flow rate limit control');
+  const layout = fig('Pump Control (Control System) · TDCR-02-02-012', op, { caption: 'Legenda: 1- Sensor', legend: '21- Maximum Pump 2 Flow Rate Limit Control Solenoid Valve' });
+  t(rpcTerms(limit).every(v => v.length <= 40) && selectFigures(limit, [right, { ...layout, title: 'Pump Control (Control System) · TDCR-02-013' }, layout], M).figures[0]?.title === layout.title, 'pembatas opsional berbeda dari control valve, istilah RPC muat 40 karakter');
+  t(!resolveQuestion('Penyebab solenoid flow pompa 2 error', [], M).manualTopic, 'keluhan tetap lewat diagnosis');
+  t(!resolveQuestion('PN make up valve swing', [], M).manualTopic, 'permintaan nomor part tetap lewat katalog');
+
+  const manual = (id, section, body) => ({ id, metadata: { Model: M, Kategori: op }, content: 'Section: ' + section + '\nModel: ' + M + '\nKategori: ' + op + '\n\n' + body });
+  const docs = [
+    manual(1, 'SECTION 3 COMPONENT OPERATION - Group 2 Swing Device', '### Valve Unit\n#### Make-Up Valve\nVALVE_EVIDENCE\n### Relief Valve\nOTHER_SECTION'),
+    manual(2, 'SECTION 3 COMPONENT OPERATION - Group 6 Signal Control Valve', '### Pump 1 Flow Rate Control Valve, Pump 2 Flow Rate Control Valve\nFLOW_EVIDENCE'),
+    manual(3, 'SECTION 2 SYSTEM - Group 2 Control System', '### Pump 2 Flow Rate Limit Control (Only Machine with Optional Parts Equipped)\nLIMIT_EVIDENCE'),
+  ];
+  const run = async (question, history, answer) => {
+    const db = {
+      from() {
+        let pat = '';
+        return { select() { return this; }, contains() { return this; }, ilike(_, pattern) { pat = pattern; return this; },
+          limit: async () => ({ data: docs.filter(doc => pat && pat.split('%').every(s => doc.content.includes(s))) }) };
+      },
+      rpc: async name => ({ data: name === 'match_manual_figures' ? [...choices, right, wrong, layout] : [] }),
+    };
+    const { d } = mockDeps([[{ text: answer, usageMetadata: USAGE, finishReason: 'STOP' }]], { supabase: db, figures: { enabled: true, auto: true } });
+    let sent = '';
+    const stream = d.stream;
+    d.stream = async (body, ...args) => { sent = JSON.stringify(body.contents.at(-1)); return stream(body, ...args); };
+    await runWithDeps(d, () => generateResponseStream(M, 'Teknisi', history, question, () => {}));
+    return { sent, image: d.meta.figures?.[0]?.title };
+  };
+  const answer = await run('Cara kerja make up valve swing', [], 'Make-up valve pada swing device.');
+  t(answer.image === drawing.title && answer.sent.includes('VALVE_EVIDENCE') && !answer.sent.includes('OTHER_SECTION'), 'RAG dan gambar otomatis satu subbagian');
+  const follow = await run('Kirim gambarnya', [{ role: 'user', content: 'Cara kerja make up valve swing' }], 'Make-up valve pada swing device.');
+  t(follow.image === drawing.title && follow.sent.includes('2- Make-Up Valve'), 'gambar susulan memakai rakitan dan legenda pertanyaan awal');
+  const flow = await run('Pengontrolan flow rate pompa 2', [], 'Pump 2 Flow Rate Control Valve.');
+  t(flow.image === right.title && flow.sent.includes('FLOW_EVIDENCE') && flow.sent.includes('LIMIT_EVIDENCE') && flow.sent.includes('opsional'), 'pertanyaan umum mendapat dua fungsi yang dibedakan');
   return done();
 };

@@ -151,6 +151,7 @@ export interface FigureIntent {
   assembly?: ManualAssembly;
   source?: string;
   matchHeading?: boolean;
+  points?: string[];
   detail?: RegExp;
   system: 'hidrolik' | 'listrik' | '';
   partNumbers: string[];

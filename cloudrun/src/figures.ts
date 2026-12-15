@@ -1,7 +1,7 @@
 import { deps } from './deps';
 import type { ManualFigureRef } from './types';
 import type { FigureIntent, FigurePurpose } from './intent';
-import { extractCatalogCode, manualAssemblies, singleManualAssembly } from './rag/terms';
+import { extractCatalogCode, manualAssemblies, manualTestPoints, singleManualAssembly } from './rag/terms';
 
 export type { ManualFigureRef };
 
@@ -138,12 +138,24 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
   }
 }
 
+function figurePoints(it: FigureIntent): string[] {
+  if (it.fullSheet || it.partNumbers.length || it.purpose === 'foto_unit') return [];
+  return it.points?.length ? it.points : manualTestPoints(it.component);
+}
+
+function matchLabel(component: string, legend?: string | null): string | undefined {
+  if (!legend || component.includes('+')) return;
+  const subject = norm(component);
+  if (kata(component).length < 2) return;
+  return legend.split(/;\s+/).find(item => norm(item.replace(/^\s*[\da-z]+[.:-]\s*/i, '')) === subject);
+}
+
 interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
   if (!cocokUnit(c, model)) return null;
   if (it.source && c.kategori !== it.source && !(it.source === 'TECHNICAL MANUAL' && ['OPERATIONAL PRINCIPLE', 'TROUBLESHOOTING'].includes(c.kategori))) return null;
-  if (it.detail && !it.detail.test(`${c.title} ${c.caption ?? ''}`)) return null;
+  if (it.detail && !it.detail.test(`${c.title} ${c.fig_code ?? ''} ${c.caption ?? ''}`)) return null;
   if (it.purpose === 'cara_kerja' && !c.pn_hit && /\b(?:adjustment|inspection|test) procedure\b/i.test(c.title)) return null;
   if (it.purpose === 'cara_kerja' && /\bflow combiner\b/i.test(it.component) && /\bauxiliary flow combiner\b/i.test(c.title)
       && !/\baux(?:iliary)?\b/i.test(it.component) && !it.optional) return null;
@@ -165,7 +177,14 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (it.purpose === 'spesifikasi' && it.show !== 'explicit' && !it.component.trim() && !c.pn_hit) return null;
   const w = tabelSeri ? 6 : bobotSumber(it.purpose, c);
   if (w <= -4 && !c.pn_hit) return null;
-  const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : '';
+  const points = figurePoints(it);
+  if (points.length) {
+    const present = manualTestPoints(c.title + '\n' + (c.legend ?? ''));
+    if (!points.every(p => present.includes(p))) return null;
+  }
+  const labelMatch = c.kind === 'component' && (points.length || (it.matchHeading && it.detail) || it.purpose === 'letak')
+    && matchLabel(it.component, c.legend);
+  const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : labelMatch ? ` ${labelMatch}` : '';
   const kw = c.kategori === 'ENGINE MANUAL' || POMPA_LAIN_RE.test(c.title) ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
   const assembly = it.assembly ?? singleManualAssembly(it.component);
   if (assembly && !c.pn_hit) {
@@ -180,7 +199,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     const subject = kata(c.title.split(/\s+(?:—|\()/)[0]);
     if (!subject.length || !subject.every(word => ada(word, norm(it.component)))) return null;
   }
-  if (it.matchHeading && !it.component.split('+').some(subject => judul.includes(norm(subject)))) return null;
+  if (it.matchHeading && !labelMatch && !it.component.split('+').some(subject => judul.includes(norm(subject)))) return null;
   if (!c.pn_hit && words.length >= 2 && /—\s*bagian\b/i.test(c.title)) {
     const potong = [...c.title.split(/[,:—]/), ...kw].map(x => norm(x));
     if (!potong.some(seg => words.every(x => ada(x, seg)))) return null;
@@ -213,6 +232,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (/\b(?:foto (?:sampul|pembuka)|tampak (?:depan|samping|belakang)|cover photo)\b/i.test(c.title)) skor += 3;
     if (/\b(?:pabrik|lini perakitan|assembly line|factory)\b/i.test(c.title)) skor -= 3;
   }
+  if (labelMatch) skor += 2;
   if (c.pn_hit) skor += 10;
   const prosedur = JUDUL_PROSEDUR[it.purpose];
   if (prosedur) {
@@ -236,11 +256,15 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
   const bagian = it.component.split('+').map(kata).filter(b => b.length);
   const words = [...new Set(bagian.flat())];
   if (it.partNumbers.length && !words.length && it.purpose !== 'foto_unit' && grupPn.size > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: grupPn.size };
-  if (it.show === 'helpful' && !it.partNumbers.length && words.length > 0 && words.every(w => GENERIK.has(w))) return { ...base, reason: 'no_match' };
+  if (it.show === 'helpful' && !it.partNumbers.length && words.length > 0 && words.every(w => GENERIK.has(w)) && !figurePoints(it).length) return { ...base, reason: 'no_match' };
   const hay = konteks.trim() ? norm(konteks) : '';
   const nilai = (ws: string[]) => cands.map(c => nilaiKandidat(it, ws, c, model)).filter((n): n is Nilai => !!n)
     .map(n => hay ? { ...n, skor: n.skor + bonusKonteks(n.c, ws, hay) } : n).sort((a, b) => b.skor - a.skor);
   let urut = nilai(words);
+  if (it.matchHeading && bagian.length === 1) {
+    const direct = urut.filter(n => norm(judulRingkas(n.c.title)).includes(norm(it.component)));
+    if (direct.length) urut = direct;
+  }
   if (bagian.length >= 2) {
     const subjects = it.component.split('+').map(norm);
     const perBagian = bagian.map((b, i) => nilai(b).find(n => !it.matchHeading || norm(judulRingkas(n.c.title)).includes(subjects[i]))).filter((n): n is Nilai => !!n);
@@ -305,9 +329,17 @@ export function rpcTerms(it: FigureIntent): string[] {
   if (it.purpose === 'spesifikasi' && it.component.toLowerCase() === 'pin and bushing') return ['pin and bushing'];
   const bagian = it.component.split('+').map(kata);
   const words = bagian.flatMap(b => b.some(w => !GENERIK.has(w)) ? b.filter(w => !GENERIK.has(w)) : b);
-  const frasa = bagian.map(b => b.join(' ')).filter(b => b.includes(' '));
+  const points = figurePoints(it);
+  const frasa = it.component.split('+').map((s, i) => {
+    const subject = norm(s).trim();
+    const point = points.find(p => subject.includes(p));
+    if (!point) return bagian[i].join(' ');
+    if (subject.length <= 40) return subject;
+    const tail = subject.slice(subject.indexOf(point));
+    return tail.length <= 40 ? tail : tail.slice(0, 41).replace(/\s+\S*$/, '');
+  }).filter(b => b.includes(' ') && b.length <= 40);
   if (/\bp\s*-?\s*q\b/i.test(it.component)) frasa.unshift('p-q diagram');
-  return [...new Set([...words, ...frasa, ...(it.assembly ? [it.assembly] : []), ...words.flatMap(w => SINONIM[w] ?? []), ...(RPC_TAG[it.purpose] ?? [])])].slice(0, 20);
+  return [...new Set([...points, ...words, ...frasa, ...(it.assembly ? [it.assembly] : []), ...words.flatMap(w => SINONIM[w] ?? []), ...(RPC_TAG[it.purpose] ?? [])])].slice(0, 20);
 }
 
 async function denganBatas<T>(p: PromiseLike<T>): Promise<T | 'timeout'> {
@@ -660,7 +692,13 @@ export function saringDenganJawaban(res: FigureResult, jawaban: string): FigureR
   if (res.intent.show !== 'helpful' || !res.figures.length) return res;
   const teks = norm(jawaban);
   const nyambung = (f: ManualFigureRef) => {
+    const points = figurePoints(res.intent);
+    if (points.length && !points.every(point => manualTestPoints(jawaban).includes(point))) return false;
+    if (f.kind === 'component' && (points.length || res.intent.detail || res.intent.purpose === 'letak') && matchLabel(res.intent.component, f.legend) && teks.includes(norm(res.intent.component))) {
+      return !res.intent.assembly || manualAssemblies(jawaban).includes(res.intent.assembly);
+    }
     const subjek = subjekJudul(f.title);
+    if (points.length && teks.includes(norm(res.intent.component))) return true;
     return subjek.length > 0 && subjek.filter(w => adaDiJawaban(w, teks)).length / subjek.length >= 0.75;
   };
   const figures = res.figures.filter(nyambung);
@@ -682,13 +720,14 @@ export function figurePromptNote(r: FigureResult | null): string {
     const legends = semua.filter(f => f.legend?.trim()).map(f => {
       const potong = f.legend!.slice(0, Math.min(f.kind === 'exploded' ? 1400 : 750, sisa));
       sisa -= potong.length;
-      return potong.length > 100 ? `\nLegenda resmi ${f.kind === 'exploded' ? f.kategori : 'gambar'} (${f.title}): ${potong}` : '';
+      return potong.trim() ? `\nLegenda resmi ${f.kind === 'exploded' ? f.kategori : 'gambar'} (${f.title}): ${potong}` : '';
     }).join('');
     const foto = semua.every(f => f.kind === 'photo' && (f.kategori === 'BROCHURE' || f.kategori === FOTO_PART));
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI DALAM JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
       + (r.items?.length ? `\nBaris legenda yang cocok (kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
       + legends
       + '\nAplikasi meletakkan tiap gambar tepat sesudah paragraf/langkah yang menyebut nama komponennya — jadi sebut nama komponen pada gambar (istilah Inggris manual) di kalimat yang membahasnya, dan pisahkan paragraf/langkah dengan baris kosong. Boleh merujuk "lihat gambar" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.'
+      + (semua.some(f => f.kind === 'exploded') ? ' Gambar urai hanya menunjukkan susunan dan identitas part. Ambil prosedur dan nilai teknis dari teks manual yang relevan.' : '')
       + (foto ? ' Semua foto sudah tampil dalam galeri — cukup 1–2 kalimat pengantar, tanpa mengulang keterangan tiap foto.' : '')
       + (semua.some(f => /circuit/i.test(f.kategori)) ? ' Gambar circuit diagram menunjukkan posisi di skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');
   }

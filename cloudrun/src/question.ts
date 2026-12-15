@@ -12,6 +12,8 @@ export interface ManualTopic {
   kategori: string;
   heading?: string;
   relatedHeading?: string;
+  subheading?: string;
+  relatedSubheading?: string;
   matchFigureHeading?: boolean;
   figureDetail?: RegExp;
 }
@@ -52,6 +54,33 @@ function functionComponent(raw: string, component: string | null): string | unde
   if (subject === 'motor travel') return 'travel motor';
   if (subject === 'unloading valve') return 'unload valve';
   return english[subject] ?? subject;
+}
+
+function zx138ManualTopic(raw: string, context: readonly string[]): ManualTopic | undefined {
+  const follow = (s: string) => drawingOnlyRequest(s) || repeatingDrawing(s, context);
+  const subject = follow(raw) ? [...context].reverse().find(s => !follow(s)) ?? '' : raw;
+  const name = subject.toLowerCase().replace(/\bzx138mf[- ]?5g\b|[?!.,]/g, ' ').replace(/-/g, ' ')
+    .replace(/\b(?:tolong|coba|apa|bagaimana|jelaskan|jelasin|fungsi(?:nya)?|(?:cara|prinsip) (?:kerja|krja)|kirim(?:kan)?|tampilkan|gambar(?:nya|ny)?|diagram|skema|di|pada)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const op = { purpose: 'cara_kerja', kategori: 'OPERATIONAL PRINCIPLE', matchFigureHeading: true } as const;
+  if (/^(?:(?:swing(?: motor| device)?|motor swing) make ?up valve|make ?up valve (?:swing(?: motor| device)?|motor swing))$/.test(name)) {
+    return { ...op, component: 'make-up valve', query: 'swing device valve unit make-up valve operation',
+      heading: 'SECTION 3 COMPONENT OPERATION - Group 2 Swing Device', subheading: 'Valve Unit', figureDetail: /\bswing device\b/i };
+  }
+  const flow = name.replace(/\bpompa\b/g, 'pump').replace(/\b(?:pengontrolan|kontrol)\b/g, 'control');
+  const valve = 'SECTION 3 COMPONENT OPERATION - Group 6 Signal Control Valve';
+  const valveTitle = 'Pump 1 Flow Rate Control Valve, Pump 2 Flow Rate Control Valve';
+  const limit = 'SECTION 2 SYSTEM - Group 2 Control System';
+  const limitTitle = 'Pump 2 Flow Rate Limit Control';
+  if (/^(?:pump 2 flow rate limit control|(?:limit control|pembatasan) flow rate pump 2)$/.test(flow)) {
+    return { ...op, component: 'maximum pump 2 flow rate limit control solenoid valve', query: limitTitle,
+      heading: limit, subheading: limitTitle, figureDetail: /pump control system layout|\bTDCR-02-02-012\b/i };
+  }
+  const pump = /^(?:pump ([12]) flow rate control(?: valve)?|control flow rate pump ([12])|flow rate control valve pump ([12]))$/.exec(flow);
+  if (!pump) return;
+  const component = 'pump ' + (pump[1] ?? pump[2] ?? pump[3]) + ' flow rate control valve';
+  return { ...op, component, query: 'signal control valve ' + component, heading: valve, subheading: valveTitle,
+    ...(!flow.includes('valve') && flow.includes('pump 2') ? { relatedHeading: limit, relatedSubheading: limitTitle } : {}) };
 }
 
 function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQuestion['manualTopic'] {
@@ -204,7 +233,8 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);
   return Object.freeze<ResolvedQuestion>({ raw, text, model, component: explicit ?? COMPONENT_RE.exec(userContext.join(' '))?.[0] ?? null,
     manualTopic: model === 'ZX48U-5A' && !acceptedOffer ? zx48ManualTopic(operation, raw, userContext)
-      : model === 'ZX200-5G' && !acceptedOffer ? zx200ManualTopic(raw, userContext) : undefined,
+      : model === 'ZX200-5G' && !acceptedOffer ? zx200ManualTopic(raw, userContext)
+      : model === 'ZX138MF-5G' && !acceptedOffer ? zx138ManualTopic(raw, userContext) : undefined,
     functionComponent: text === raw ? operation : undefined,
     changedOperation: !!operation && newComponent && !!priorComponent && !acceptedOffer && !allPrior.some(p => SYMPTOM_RE.test(p)),
     ...(assemblies.length === 1 ? { assembly: assemblies[0] } : {}),

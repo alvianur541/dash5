@@ -16,7 +16,7 @@ import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, 
 import { lookupFigures, arahPemasangan, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, kodePart, fotoPartUntuk, pilihFotoPart, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
-import { isFrontAttachmentPinSpec, stripOtherManualAssemblies } from './rag/terms';
+import { isFrontAttachmentPinSpec, manualTestPoints, stripOtherManualAssemblies } from './rag/terms';
 import { AgentEventEmit, historyToContents, extractFaultCodes, extractRelatedPCodes, detectForeignModel, detectFaultCodeInQuery, serviceIntervalHours, asksManualTask, streamCanned, faultBatchLimit, resolveFaultCodes, resolvePartsQuery, resolveNaturalLanguageQuery, resolveMultiAspectQuery, isCasualExact, extractImageFacts, namedManualCategory, REDO_RE, type RagRouteResult } from './routes';
 
 const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya sebagian cocok dengan pertanyaan. Jawab dari bagian yang relevan saja; kalau inti pertanyaan (angka/nilai/prosedur yang ditanya) TIDAK ada di data, katakan terus terang di kalimat PERTAMA bahwa bagian itu belum ketemu di data ini (jangan simpulkan manualnya tidak memuat), jangan menjawab hal lain seolah itu jawabannya. Jangan ngarang detail.]`;
@@ -24,7 +24,7 @@ const MEDIUM_CAVEAT = `\n\n[CONFIDENCE: MEDIUM — data yang tertarik hanya seba
 const TABEL_HARGA_RE = /^\s*\|[^\n]*\b(?:Rp|IDR)\.?\s*\d/m;
 const ADA_HARGA_WEB_RE = /\[HARGA HEXINDOPARTS\.COM[^\]\n]*\]\n\s+Part Number/;
 
-const LEAK_RE =/^\s*\[(?:GAMBAR MANUAL TERLAMPIR[^\]]*|GAMBAR TIDAK[^\]]*|DATA MANUAL TERSEDIA|DATA PARTS CATALOG TERSEDIA|CONFIDENCE:[^\]]*|KODE TIDAK DITEMUKAN|ENGINE MANUAL|SUMBER EKSTERNAL[^\]]*|PETUNJUK KIT|ASPEK[^\]]*|SIMTOM[^\]]*|CATATAN KASUS[^\]]*|CATATAN URUTAN[^\]]*|PENANYA:[^\]]*|Fault Code:[^\]]*)\]\s*\n?/gim;
+const LEAK_RE =/^\s*\[(?:GAMBAR MANUAL TERLAMPIR[^\]]*|GAMBAR TIDAK[^\]]*|DATA MANUAL TERSEDIA|DATA PARTS CATALOG TERSEDIA|CONFIDENCE:[^\]]*|KODE TIDAK DITEMUKAN|ENGINE MANUAL|SUMBER EKSTERNAL[^\]]*|PETUNJUK KIT|ASPEK[^\]]*|SIMTOM[^\]]*|(?:BAGIAN PERBAIKAN|PROSEDUR UKUR) DI MANUAL[^\]]*|CATATAN KASUS[^\]]*|CATATAN URUTAN[^\]]*|PENANYA:[^\]]*|Fault Code:[^\]]*)\]\s*\n?/gim;
 const LEAK_META_RE = /^\s*(?:Document|Section|Model|Kategori):\s.*\n?/gim;
 
 const LATEX_SYMBOL: Record<string, string> = {
@@ -60,7 +60,7 @@ export function rapikanFormat(text: string): string {
 
 export function scrubLeaks(text: string): string {
   text = text.replace(/\$\s*\\([A-Za-z]+)\s*\$/g, (m, k: string) => LATEX_SYMBOL[k] ?? m);
-  if (!/\[(?:GAMBAR|DATA|CONFIDENCE|KODE TIDAK|ENGINE MANUAL|SUMBER EKS|PETUNJUK|ASPEK|SIMTOM|CATATAN KASUS|CATATAN URUTAN|Fault Code:)/.test(text)) return text;
+  if (!/\[(?:GAMBAR|DATA|CONFIDENCE|KODE TIDAK|ENGINE MANUAL|SUMBER EKS|PETUNJUK|ASPEK|SIMTOM|BAGIAN PERBAIKAN|PROSEDUR UKUR|CATATAN KASUS|CATATAN URUTAN|Fault Code:)/.test(text)) return text;
   const before = text.length;
   let out = text.replace(LEAK_RE, '');
   const head = out.slice(0, 400);
@@ -112,14 +112,12 @@ export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | 
   if (!measure && !parts && !diagnostic) return null;
   const catalog = parts ? potonganKatalog(data).flatMap(c => c.pns) : [];
   const normalizePn = (pn: string) => pn.replace(/-/g, '').toUpperCase();
-  const literal = parts ? ((data + ' ' + input).match(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi) ?? []).filter(v => /\d{3}/.test(v)) : [];
+  const literal = parts ? (data.match(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi) ?? []).filter(v => /\d{3}/.test(v)) : [];
   const tokens = new Set([...catalog, ...literal].map(normalizePn));
-  const base = (pn: string) => pn.replace(/[A-Z]{1,4}$/, '');
-  const bases = new Set([...tokens].map(base));
-  const known = (pn: string) => tokens.has(pn) || bases.has(base(pn)) || tokens.has(base(pn));
+  const known = (pn: string) => tokens.has(pn);
   const missing = lang === 'en' ? '[unverified part number]' : '[PN belum terverifikasi]';
   let pnColumn = -1;
-  return (line: string) => {
+  const guard = (line: string) => {
     const checked = measure ? measure(line) : { text: line, withheld: 0 };
     const result = { text: groundingMask() ? checked.text : line, withheld: checked.withheld };
     if (diagnostic && lang === 'id') result.text = result.text.replace(/\b(?:koil|coil|stepping motor|ec motor|motor|sensor)(?: motor)?\s+(?:sudah\s+)?(?:dipastikan|pasti|dijamin)\s+(?:bagus|baik|normal|sehat)\b/gi,
@@ -146,11 +144,12 @@ export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | 
     }
     return result;
   };
+  return Object.assign(guard, { parts });
 }
 
-function measurementOutput(guard: ReturnType<typeof guardMeasurements> | null, send: (text: string) => void) {
+function measurementOutput(guard: ReturnType<typeof answerGuard>, send: (text: string) => void) {
   if (!guard) return { chunk: send, flush: () => {}, final: (text: string) => ({ text, withheld: 0 }) };
-  if (!groundingMask()) {
+  if (!groundingMask() && !guard.parts) {
     return {
       chunk: send,
       flush: () => {},
@@ -369,7 +368,7 @@ export async function generateResponseStream(
     const cocok = pulih !== dasar && /\b(?:jangkauan|working range|digging depth|digging reach)\b/i.test(topik ?? '')
       ? { ...pulih, purpose: 'spesifikasi' as const, component: 'working range' } : pulih;
     const scoped = resolved.assembly && !cocok.component.includes('+')
-      ? { ...cocok, assembly: resolved.assembly, component: stripOtherManualAssemblies(cocok.component, resolved.assembly) }
+      ? { ...cocok, assembly: resolved.assembly, component: topic ? cocok.component : stripOtherManualAssemblies(cocok.component, resolved.assembly) }
       : cocok;
     const it: FigureIntent = arahPemasangan(scoped.show === 'none' && figCfg.autoOnPn && scoped.partNumbers.length ? { ...scoped, show: 'helpful', purpose: 'urai' } : scoped, trimmed);
     const fotoPartBukanUnit = it.purpose === 'foto_unit' && !it.component.trim() && !it.partNumbers.length
@@ -377,8 +376,9 @@ export async function generateResponseStream(
       && !/\b(?:unit|excavator|exca|loader|alat|mesin(?:nya)?\s+utuh|brosur|brochure)\b/i.test(trimmed);
     if (fotoPartBukanUnit) return { intent: { ...it, show: 'none' as const }, figures: [], more: [], reason: 'no_match' as const };
     if (it.show === 'none' || (it.show === 'helpful' && !figCfg.auto && !(figCfg.autoOnPn && it.partNumbers.length))) return { intent: it, figures: [], more: [] };
+    const points = manualTestPoints(drawingOnly || repeatDrawing ? resolved.userContext.at(-1) ?? '' : trimmed);
     const emb = it.component && !it.partNumbers.length ? () => getEmbedding(it.component) : null;
-    return lookupFigures(model, { ...it, source: figureSource }, emb);
+    return lookupFigures(model, { ...it, points, source: figureSource }, emb);
   }) : null;
 
   const routeResult = isFaultCode

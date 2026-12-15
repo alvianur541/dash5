@@ -23,15 +23,25 @@ export async function findManualTopic(topic: ManualTopic, model: string): Promis
   if (!topic.heading || !sb()) return null;
   try {
     const headings = topic.relatedHeading ? [topic.heading, topic.relatedHeading] : [topic.heading];
-    const groups = await Promise.all(headings.map(async heading => {
+    const groups = await Promise.all(headings.map(async (heading, index) => {
+      const sub = index ? topic.relatedSubheading : topic.subheading;
       const prefix = `Section: ${heading}`;
       const { data, error } = await sb().from('documents').select('id, content, metadata')
         .contains('metadata', { Model: model, Kategori: topic.kategori })
-        .ilike('content', `${prefix}%`).limit(4);
+        .ilike('content', sub ? `${prefix}%\n### ${sub}%` : `${prefix}%`).limit(4);
       if (error) return [];
       return (data ?? []).filter((d: SearchResult) => d.metadata?.Model === model && d.metadata?.Kategori === topic.kategori
         && d.content.toLowerCase().startsWith(prefix.toLowerCase())
-        && (topic.component !== 'make-up valve' || /make[- ]up valve/i.test(d.content)));
+        && (topic.component !== 'make-up valve' || /make[- ]up valve/i.test(d.content)))
+        .flatMap((d: SearchResult) => {
+          if (!sub) return [d];
+          const start = d.content.toLowerCase().indexOf('\n### ' + sub.toLowerCase());
+          if (start < 0) return [];
+          const body = d.content.slice(start + 1).split(/\n#{1,3}\s/)[0].trim();
+          if (!body.includes('\n') || (topic.component === 'make-up valve' && !/make[- ]up valve/i.test(body))) return [];
+          const head = d.content.split('\n').filter(l => /^(Section|Model|Kategori|Document):/.test(l)).slice(0, 4);
+          return [{ ...d, content: [...head, '', body].join('\n') }];
+        });
     }));
     const rows: SearchResult[] = groups.flat();
     if (!rows.length) return null;
@@ -303,7 +313,7 @@ export async function findTighteningProcedure(model: string, text: string, have:
     const compRe = new RegExp(`${comp.split(' ').map(escapeRe).join('\\s+')}\\s+bolts?[^\\n]{0,300}tighten|tighten[^\\n]{0,300}${comp.split(' ').map(escapeRe).join('\\s+')}\\s+bolts?`, 'i');
     const semua = (data ?? []).filter((d: SearchResult) => compRe.test(d.content)).slice(0, 4);
     const hits = semua.filter((d: SearchResult) => !have.includes(d.content.split('\n')[0])).slice(0, 2);
-    const teks = semua.map((d: SearchResult) => d.content).join('\n');
+    const teks = semua.filter((d: SearchResult) => hits.includes(d) || have.includes(d.content)).map((d: SearchResult) => d.content).join('\n');
     const gambar = [...new Set([...teks.matchAll(/sequence shown in \(?(Figure\s+[\w.-]+)\)?/gi)].map(m => m[1]))];
     const catatan = gambar.length && !/\b(?:cent(?:er|re)|outward|diagonal|criss|cross)\b/i.test(teks)
       ? `[CATATAN URUTAN: urutan pengencangan hanya ditunjukkan di ${gambar.join(', ')}; polanya TIDAK tertulis di teks. Tulis "ikuti urutan di ${gambar[0]}", JANGAN menulis tengah ke luar, menyilang, atau pola lain.]`
@@ -379,7 +389,9 @@ export async function findTestProcedures(model: string, data: string, have: stri
       if (!cut.complete) {
         const { data: lanjut } = await sb().from('documents').select('id, content, metadata').eq('id', Number(row.id) + 1).limit(1);
         const next = (lanjut ?? [])[0] as SearchResult | undefined;
-        if (next && next.metadata?.Model === model) {
+        const sections = (text: string) => text.split('\n')[0].replace(/^Section:\s*/i, '').split(/\s*→\s*/).map(s => s.trim());
+        if (next && next.metadata?.Model === model && next.metadata?.Kategori === row.metadata?.Kategori
+          && sections(row.content).at(-1) === sections(next.content)[0]) {
           const isi = next.content.replace(/^(?:(?:Section|Model|Kategori|Document):[^\n]*\n)+/i, '');
           const stop = /\n#{1,3}\s+(?!.*\b(?:Group|SECTION)\b)(?!.*?(?:summary|preparation|measurement|evaluation))[^\n]+\r?\n/i.exec(isi);
           body += '\n' + (stop ? isi.slice(0, stop.index) : isi.slice(0, 3000)).trim();
@@ -463,7 +475,7 @@ export async function findRepairSections(model: string, question: string, histor
     }
     registerEvidence(picked);
     console.info('[perbaikan] target=%s ditemukan=%d dipakai=%d', targets.join('|'), rows.length, picked.length);
-    return picked.length ? { content: picked.map(d => d.content).join('\n\n---\n\n'), titles: [...new Set(rows.map((d: SearchResult) => title(d.content)))] } : null;
+    return picked.length ? { content: picked.map(d => d.content).join('\n\n---\n\n'), titles: [...new Set(picked.map(d => title(d.content)))] } : null;
   } catch {
     return null;
   }

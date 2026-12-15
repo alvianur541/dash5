@@ -614,7 +614,9 @@ export async function resolveNaturalLanguageQuery(
     const exact = await exactTopic;
     if (exact?.confidence === 'high' && exact.evidence?.length) {
       emit({ type: 'tool_result', tool: 'search_technical_manual', found: true });
-      return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: assembleEvidence(exact.evidence), evidence: exact.evidence, confidence: exact.confidence };
+      const condition = topic.subheading && /only machine with optional parts equipped/i.test(exact.content)
+        ? '[CATATAN KASUS: Bedakan fungsi katup dari pembatas aliran opsional. Jangan anggap perlengkapan opsional terpasang.]\n\n' : '';
+      return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: condition + assembleEvidence(exact.evidence), evidence: exact.evidence, confidence: exact.confidence };
     }
   }
   const symptomPromise = findSymptomSections(model, [query, complaint], complaint, `${trimmed} ${query} ${prevUser}`);
@@ -648,10 +650,11 @@ export async function resolveNaturalLanguageQuery(
   const simtomNote = simtom.length
     ? `[SIMTOM MANUAL PALING MIRIP: ${simtom.map(c => `"${c.split('\n')[0].replace(/^Section:\s*/, '').replace(/\r/g, '').trim()}"`).join(', ')} — pakai prosedurnya HANYA kalau gejalanya cocok dengan keluhan teknisi. Kalau tidak persis sama, sebut sebagai "simtom terdekat di manual" dan jelaskan bedanya; jangan bilang prosedurnya belum ketemu.]\n\n`
     : '';
-  const repairNote = repair
+  const included = (content: string) => content.split(separator).every(c => inRequestedSource(c.trim()));
+  const repairNote = repair && included(repair.content)
     ? `[BAGIAN PERBAIKAN DI MANUAL ${model}: ${repair.titles.map(t => `"${t}"`).join(', ')} — data di bawah memuat isinya sebagian. Jangan bilang prosedur perbaikan tidak tercantum.]\n\n`
     : '';
-  const ukurNote = ukur
+  const ukurNote = ukur && included(ukur.content)
     ? `[PROSEDUR UKUR DI MANUAL ${model}: ${ukur.titles.map(t => `"${t}"`).join(', ')} — pakai isinya untuk **Cara cek** langkah yang merujuknya (persiapan, pemasangan alat/ST, kondisi, cara ukur, lama/berapa kali, standar).]\n\n`
     : '';
   const extraParts = [...new Set([repair?.content ?? null, ukur?.content ?? null, kencang, perfRaw, beratRaw, nilai, caRaw, ...simtom]
@@ -718,14 +721,18 @@ export async function resolveMultiAspectQuery(
     const [tm, parts] = await Promise.all([
       wantTm && (!doc || doc.available) ? (async () => {
         emit({ type: 'tool_call', tool: 'search_technical_manual' });
-        const [r, spec, standard, weight] = await Promise.all([
+        const [r, spec, standard, weight, tightening, adjustment, repair] = await Promise.all([
           searchTechnicalManualMulti([clean], model, MULTI_ASPECT_TM_TOP, doc?.kategori).catch(() => empty),
           findSpecLines(model, clean, '').catch(() => null),
           findPerformanceStandard(model, clean, ''),
           findComponentWeight(model, clean, ''),
+          findTighteningProcedure(model, clean, ''),
+          findCheckAdjustment(model, clean, ''),
+          findRepairSections(model, clean, [], ''),
         ]);
         const separator = '\n\n---\n\n';
-        const literalSpec = [...new Set([weight, standard, spec].flatMap(c => c?.split(separator) ?? []))]
+        const tests = isSymptomQuery(clean) && r.hasResults ? await findTestProcedures(model, r.content, r.content, clean) : null;
+        const literalSpec = [...new Set([weight, standard, spec, tightening, adjustment, repair?.content, tests?.content].flatMap(c => c?.split(separator) ?? []))]
           .filter(c => c && !r.content.includes(c) && (!doc || evidenceFor(c).source === doc.kategori)).join(separator);
         const merged = literalSpec
           ? { ...r, content: [literalSpec, r.content].filter(Boolean).join('\n\n---\n\n'), hasResults: true,
