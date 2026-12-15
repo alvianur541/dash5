@@ -66,6 +66,8 @@ module.exports = async () => {
     t(seen.at(-1)?.enabled === false && !live.some(e => e.ev === 'figures'), 'Live Voice: figures mati');
     await ask({ model: 'ZX48U-5A', userInput: 'gambar mesin' });
     t(seen.at(-1)?.enabled === true, 'ZX48U aktif dalam konfigurasi bawaan');
+    await ask({ model: 'ZX138MF-5G', userInput: 'gambar regulator pompa' });
+    t(seen.at(-1)?.enabled === true, 'ZX138MF aktif dalam konfigurasi bawaan');
     const other = await ask({ model: 'ZX65USB-5A', userInput: 'gambar fuse box' });
     t(seen.at(-1)?.enabled === false && !other.some(e => e.ev === 'figures'), 'model di luar canary: figures mati');
   } finally {

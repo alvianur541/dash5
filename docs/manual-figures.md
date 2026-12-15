@@ -13,6 +13,11 @@ Pilot: `ZX200-5G` Circuit Diagram (TTDCD-EN-01, 11 halaman). Hasilnya 161 gambar
 | `connector` | 67 | satu sel connector chart per konektor (pin, housing, PN konektor) |
 | `tile` | 19 | potongan harness A1 (cab & engine harness) |
 
+**ZX138MF-5G (15 Des 2026):** 596 gambar, prefix storage `zx138mf-5g/`, semua ter-embed. Operational Principle
+TODAGF0-EN-01 252, Troubleshooting TTDAGF0-EN-01 (rev. 20260803) 242, Brosur Indonesia KS-EN395HMAP-ID 25
+(17 foto + 8 halaman), Circuit Diagram TTDAGF0-EN-01 77 (13 lembar + 64 potongan). Extractor: `tools/figures/zx138mf/`.
+Model ini masuk default `MANUAL_FIGURES_MODELS`.
+
 ## Alur
 
 ```
@@ -108,7 +113,7 @@ python tools/figures/upload.py --out out/zx200-5g-circuit --dry-run
 python tools/figures/upload.py --out out/zx200-5g-circuit
 
 # 4. Cloud Run env (canary)
-ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G,ZX48U-5A  MANUAL_FIGURES_AUTO_ON_PN=false
+ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G,ZX48U-5A,ZX138MF-5G  MANUAL_FIGURES_AUTO_ON_PN=false
 ```
 
 Rollback: `ENABLE_MANUAL_FIGURES=false`. Untuk satu gambar yang salah: `update manual_figures set enabled=false
