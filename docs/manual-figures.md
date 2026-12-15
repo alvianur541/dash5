@@ -13,9 +13,10 @@ Pilot: `ZX200-5G` Circuit Diagram (TTDCD-EN-01, 11 halaman). Hasilnya 161 gambar
 | `connector` | 67 | satu sel connector chart per konektor (pin, housing, PN konektor) |
 | `tile` | 19 | potongan harness A1 (cab & engine harness) |
 
-**ZX138MF-5G (15 Des 2026):** 596 gambar, prefix storage `zx138mf-5g/`, semua ter-embed. Operational Principle
+**ZX138MF-5G (15 Des 2026):** 857 gambar, prefix storage `zx138mf-5g/`, semua ter-embed. Operational Principle
 TODAGF0-EN-01 252, Troubleshooting TTDAGF0-EN-01 (rev. 20260803) 242, Brosur Indonesia KS-EN395HMAP-ID 25
-(17 foto + 8 halaman), Circuit Diagram TTDAGF0-EN-01 77 (13 lembar + 64 potongan). Extractor: `tools/figures/zx138mf/`.
+(17 foto + 8 halaman), Circuit Diagram TTDAGF0-EN-01 77 (13 lembar + 64 potongan), Parts Catalog PDAGF0-1-3 204 dan
+Equipment Components PDAGF0-E1-3 57 gambar urai (grup khusus ZX130/130_WW dilewati). Extractor: `tools/figures/zx138mf/`.
 Model ini masuk default `MANUAL_FIGURES_MODELS`.
 
 ## Alur
