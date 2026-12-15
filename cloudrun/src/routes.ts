@@ -1,7 +1,7 @@
 import { UnitModel, Message, AgentEvent, UNIT_MODELS } from './types';
 import type { RAGResult } from './rag/retrieve';
 import { motorAssembly } from './rag/parts';
-import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findManualTopic, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findRepairSections, findTighteningProcedure, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
+import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findManualTopic, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findRepairSections, findTighteningProcedure, findTestProcedures, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
 import type { HasilWeb } from './rag';
 import { modelHasSource } from './constants';
 import { Part, VContent, InlineDataPart, callProxy, getText, INTENT_MODEL } from './vertex';
@@ -643,13 +643,18 @@ export async function resolveNaturalLanguageQuery(
   const simtom = symptoms.filter(inRequestedSource);
   const separator = '\n\n---\n\n';
   const have = new Set(ragResult.content.split(separator).map(c => c.trim()));
+  const ukur = simtom.length || isSymptomQuery(resolved.text)
+    ? await findTestProcedures(model, [...simtom, ragResult.content].join('\n'), [...simtom, ragResult.content].join('\n'), `${resolved.text} ${query}`) : null;
   const simtomNote = simtom.length
     ? `[SIMTOM MANUAL PALING MIRIP: ${simtom.map(c => `"${c.split('\n')[0].replace(/^Section:\s*/, '').replace(/\r/g, '').trim()}"`).join(', ')} — pakai prosedurnya HANYA kalau gejalanya cocok dengan keluhan teknisi. Kalau tidak persis sama, sebut sebagai "simtom terdekat di manual" dan jelaskan bedanya; jangan bilang prosedurnya belum ketemu.]\n\n`
     : '';
   const repairNote = repair
     ? `[BAGIAN PERBAIKAN DI MANUAL ${model}: ${repair.titles.map(t => `"${t}"`).join(', ')} — data di bawah memuat isinya sebagian. Jangan bilang prosedur perbaikan tidak tercantum.]\n\n`
     : '';
-  const extraParts = [...new Set([repair?.content ?? null, kencang, perfRaw, beratRaw, nilai, caRaw, ...simtom]
+  const ukurNote = ukur
+    ? `[PROSEDUR UKUR DI MANUAL ${model}: ${ukur.titles.map(t => `"${t}"`).join(', ')} — pakai isinya untuk **Cara cek** langkah yang merujuknya (persiapan, pemasangan alat/ST, kondisi, cara ukur, lama/berapa kali, standar).]\n\n`
+    : '';
+  const extraParts = [...new Set([repair?.content ?? null, ukur?.content ?? null, kencang, perfRaw, beratRaw, nilai, caRaw, ...simtom]
     .flatMap(c => c ? c.split(separator).map(part => part.trim()) : []))]
     .filter(c => c && !have.has(c) && inRequestedSource(c));
   const extra = extraParts.join(separator);
@@ -663,7 +668,7 @@ export async function resolveNaturalLanguageQuery(
       ragError: isRerankError(ragResult.ragError) ? ragResult.ragError : undefined,
     };
   }
-  const notes = docNote + simtomNote + repairNote;
+  const notes = docNote + simtomNote + repairNote + ukurNote;
   emit({ type: 'tool_result', tool: 'search_technical_manual', found: ragResult.hasResults });
 
   if (ragResult.ragError) {

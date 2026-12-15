@@ -319,6 +319,81 @@ export async function findTighteningProcedure(model: string, text: string, have:
   }
 }
 
+const UKUR_RE = /\b(?:measure|check)\s+(?:the\s+)?((?:[a-z0-9-]+\s+){0,5}?(?:drainage|delivery pressure|set pressure|relief pressure|pilot pressure|flow rate))\b/gi;
+const UKUR_BUANG = /^(?:if|whether|the|a|an|that|and|or|for|in|of|to|at|with|when|while|it|this)\s+/;
+
+export function testNames(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').matchAll(UKUR_RE)) {
+    let name = m[1].toLowerCase().replace(/\s+/g, ' ').trim();
+    while (UKUR_BUANG.test(name)) name = name.replace(UKUR_BUANG, '');
+    if (name.split(' ').length >= 2 && !out.includes(name)) out.push(name);
+  }
+  return out.slice(0, 3);
+}
+
+function potongTes(content: string, name: string): { head: string; body: string; complete: boolean } | null {
+  const re = new RegExp(`\\n[#*\\s]*${name.split(' ').map(escapeRe).join('\\s+')}[\\s*]*\\r?\\n`, 'i');
+  const m = re.exec(content);
+  if (!m) return null;
+  const head = content.split('\n').filter(l => /^(?:Section|Model|Kategori|Document):/i.test(l)).slice(0, 4).join('\n');
+  const rest = content.slice(m.index + 1);
+  const next = /\n#{1,3}\s+(?!.*\b(?:Group|SECTION)\b)(.+)\r?\n/g;
+  let cut = -1;
+  for (const n of rest.matchAll(next)) {
+    if (n.index && n.index > 20 && !new RegExp(name.split(' ').map(escapeRe).join('\\s+'), 'i').test(n[1])) { cut = n.index; break; }
+  }
+  const body = (cut > 0 ? rest.slice(0, cut) : rest).trim();
+  return { head, body, complete: cut > 0 || /\bEvaluation\b/i.test(body) };
+}
+
+export async function findTestProcedures(model: string, data: string, have: string, fokus = ''): Promise<{ content: string; titles: string[] } | null> {
+  const kataFokus = new Set(fokus.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 4));
+  const semua = testNames(data);
+  const kena = semua.filter(n => n.split(' ').some(w => kataFokus.has(w)));
+  const names = kena.length ? kena : semua.slice(0, 1);
+  if (!names.length || !sb()) return null;
+  try {
+    const alternation = names.map(n => n.split(' ').map(escapeRe).join('\\s+')).join('|');
+    const { data: rows } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model })
+      .filter('content', 'imatch', `\\n[#* \\t]*(${alternation})[ \\t*]*\\r?\\n[^\\n]*\\n?[^\\n]*(summary|preparation|measurement)`)
+      .order('id').limit(12);
+    const all: SearchResult[] = (rows ?? []).filter((d: SearchResult) => /^(?:TECHNICAL MANUAL|TROUBLESHOOTING|WORKSHOP MANUAL)$/i.test(d.metadata?.Kategori ?? ''));
+    const parts: string[] = [];
+    const titles: string[] = [];
+    const sumber: Array<{ id?: number | string; content: string; metadata?: SearchResult["metadata"] }> = [];
+    let size = 0;
+    for (const name of names) {
+      const row = all.find(d => potongTes(d.content, name));
+      if (!row) continue;
+      const cut = potongTes(row.content, name)!;
+      let body = cut.body;
+      if (!cut.complete) {
+        const { data: lanjut } = await sb().from('documents').select('id, content, metadata').eq('id', Number(row.id) + 1).limit(1);
+        const next = (lanjut ?? [])[0] as SearchResult | undefined;
+        if (next && next.metadata?.Model === model) {
+          const isi = next.content.replace(/^(?:(?:Section|Model|Kategori|Document):[^\n]*\n)+/i, '');
+          const stop = /\n#{1,3}\s+(?!.*\b(?:Group|SECTION)\b)(?!.*?(?:summary|preparation|measurement|evaluation))[^\n]+\r?\n/i.exec(isi);
+          body += '\n' + (stop ? isi.slice(0, stop.index) : isi.slice(0, 3000)).trim();
+        }
+      }
+      body = body.slice(0, 6000);
+      if (have.includes(body.slice(0, 200)) || size + body.length > 12000) continue;
+      parts.push(`${cut.head}\n\n${body}`);
+      sumber.push({ id: row.id, content: parts.at(-1)!, metadata: row.metadata });
+      titles.push(name.replace(/\b\w/g, c => c.toUpperCase()));
+      size += body.length;
+    }
+    if (!parts.length) return null;
+    registerEvidence(sumber);
+    console.info('[prosedur-ukur] %s dipakai=%d', names.join('|'), parts.length);
+    return { content: parts.join('\n\n---\n\n'), titles };
+  } catch {
+    return null;
+  }
+}
+
 export const REPAIR_RE =/\b(?:perbaik\w*|repair\w*|benerin|betulin|overhaul|rekondisi|cara\s+(?:ganti|bongkar|memperbaiki)|fix\s+it)\b/i;
 const REPAIR_TITLE_RE = /\b(?:DISASSEMBLY|ASSEMBLY|REMOVAL|INSTALLATION|MAINTENANCE STANDARD|STRUCTURE|ADJUST\w*)\b/i;
 const REPAIR_NOUN = /^(?:motor|valve|gear|gearbox|pump|cylinder|bearing|joint|device|regulator|controller)$/;

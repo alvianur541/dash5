@@ -32,7 +32,7 @@ module.exports = async function () {
     while (common < a.length && common < b.length && a[common] === b[common]) common++;
     const full = SYSTEM_PROMPT('ZX200-5G', false);
     const casual = SYSTEM_PROMPT_CASUAL('ZX200-5G', false);
-    t(a.length < 16_000, `SYSTEM_PROMPT base terkompresi <16K (${a.length} chars)`);
+    t(a.length < 17_500, `SYSTEM_PROMPT base terkompresi <17.5K (${a.length} chars)`);
     t(full.length < 26_000, `SYSTEM_PROMPT full terkompresi <26K (${full.length} chars)`);
     t(casual.length < 1_700, `SYSTEM_PROMPT_CASUAL terkompresi <1.7K (${casual.length} chars)`);
     t(common > 8_000, `prefix statis lintas model tetap >8K untuk Vertex cache (${common} chars)`);
