@@ -94,7 +94,7 @@ const PROSEDUR: Partial<Record<FigurePurpose, RegExp>> = {
 const TAG_SALAH_MESIN = new Set(['main pump', 'pompa utama', 'pompa hidrolik', 'pompa pilot', 'jok', 'kursi']);
 const POMPA_LAIN_RE = /\b(?:fuel|feed|coolant|water|oil|priming|vacuum|refuell?ing|injection|lube|grease)[\s_-]+pump\b/i;
 const PERFORMANCE_TEST_RE = /\((?:machine|operational) performance test\)/i;
-const SPEC_FIGURE_RE = /\b(?:dimensions?|working ranges?|specifications?|maintenance standards?|pin and bushing|lifting capacit\w*|refill capacit\w*|component weights?|operating weight|tightening|torque)\b/i;
+const SPEC_FIGURE_RE = /\b(?:dimensions?|working ranges?|specifications?|maintenance standards?|pin and bushing|lifting capacit\w*|refill capacit\w*|component weights?|operating weight|tightening|torque|p-?q diagram)\b/i;
 
 function bobotMesin(p: FigurePurpose, t: string): number {
   switch (p) {
@@ -125,8 +125,8 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
     case 'letak': return layout ? 5 : cd && c.kind === 'component' ? 1 : om ? 1 : ws || pc ? -2 : 0;
     case 'cara_kerja': return op && !layout ? 5 : cd ? 2 : ts ? 0 : layout ? -1 : -4;
     case 'wiring': return cd ? (c.kind === 'connector' ? 2 : 4) : op || ts ? 1 : -4;
-    case 'konektor': return cd ? (c.kind === 'connector' ? 6 : 2) : ts ? 1 : op ? 0 : -4;
-    case 'bongkar': case 'rakit': case 'lepas_pasang': return ws ? (PROSEDUR[p]!.test(c.title) ? 6 : 3) : pc ? 0 : -3;
+    case 'konektor': return cd ? (c.kind === 'connector' ? 6 : 2) : ts ? (/connector|harness|wiring|check/i.test(c.title) ? 1 : -4) : op ? 0 : -4;
+    case 'bongkar': case 'rakit': case 'lepas_pasang': return ws ? (PROSEDUR[p]!.test(c.title) ? 6 : 3) : pc ? 2 : ts ? -4 : -3;
     case 'urai': return (pc || c.kategori === 'TECHNICAL NEWS') && c.kind === 'exploded' ? 6 : -3;
     case 'tes': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 3 : 5) : ws ? 0 : op ? 0 : -3;
     case 'troubleshooting': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 5 : 3) : op && !layout ? 2 : cd ? 1 : -4;
@@ -220,6 +220,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (it.component.trim() && prosedur.some(v => judul.trim().startsWith(norm(`${v} of ${it.component}`).trim()))) skor += 2;
   }
   if (/optional/i.test(c.title) && !it.optional) skor -= 2;
+  if (/\b(?:auxiliary|only for)\b/i.test(c.title) && !/\b(?:aux\w*|only)\b/i.test(it.component)) skor -= 1.5;
   return { c, skor };
 }
 
@@ -305,6 +306,7 @@ export function rpcTerms(it: FigureIntent): string[] {
   const bagian = it.component.split('+').map(kata);
   const words = bagian.flatMap(b => b.some(w => !GENERIK.has(w)) ? b.filter(w => !GENERIK.has(w)) : b);
   const frasa = bagian.map(b => b.join(' ')).filter(b => b.includes(' '));
+  if (/\bp\s*-?\s*q\b/i.test(it.component)) frasa.unshift('p-q diagram');
   return [...new Set([...words, ...frasa, ...(it.assembly ? [it.assembly] : []), ...words.flatMap(w => SINONIM[w] ?? []), ...(RPC_TAG[it.purpose] ?? [])])].slice(0, 20);
 }
 
@@ -628,7 +630,7 @@ export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | nul
   for (const [, judul] of rag.matchAll(/^Section:\s*([^\n]+)/gim)) {
     const assemblies = manualAssemblies(judul);
     if (it.assembly && assemblies.length && !assemblies.includes(it.assembly)) continue;
-    const segmen = judul.split(/\s+-\s+/).map(s => s.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
+    const segmen = judul.split(/\s*→/)[0].split(/\s+-\s+/).map(s => s.replace(/\(.*?\)/g, '').replace(/^Group\s+\d+\s+/i, '').trim()).filter(Boolean);
     const pokok = bebas && segmen.length > 1 && !JUDUL_KATEGORI_RE.test(segmen[0]) ? segmen[0] : segmen.at(-1) ?? '';
     const komponen = pokok.split(/\s*(?:,|&|\band\b)\s*/i)[0].split(/\s+/).slice(0, 5).join(' ');
     if (!komponen || komponen.toLowerCase() === it.component.toLowerCase()) continue;
