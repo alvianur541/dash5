@@ -9,7 +9,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ModelSheet } from './components/ModelSheet';
 import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
-import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown } from 'lucide-react';
+import { AlertCircle, Loader2, Menu, SquarePen, WifiOff, Wifi, ChevronDown } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
 import { getGreeting } from './lib/greeting';
 import { UnitIcon } from './components/UnitIcons';
@@ -163,20 +163,12 @@ export default function App() {
               animate={{ opacity: 1, transitionEnd: { willChange: 'auto' } }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className={welcome ? "shrink-0 topbar-native home-topbar" : "shrink-0 topbar-native"}
+              className="shrink-0 topbar-native"
             >
-              <div className="flex items-center gap-1">
-                <button onClick={() => setIsSidebarCollapsed(false)} className="topbar-hamburger" aria-label="Buka sidebar">
-                  <Menu size={welcome ? 18 : 21} />
-                </button>
-                {welcome && (
-                  <button onClick={handleRefresh} className="topbar-hamburger" aria-label="Refresh aplikasi (ambil versi terbaru)" disabled={isRefreshing}>
-                    <RotateCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
-                  </button>
-                )}
-              </div>
+              <button onClick={() => setIsSidebarCollapsed(false)} className="topbar-hamburger" aria-label="Buka sidebar">
+                <Menu size={21} />
+              </button>
               <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`${selectedModel}, ganti unit`} aria-haspopup="dialog" aria-expanded={modelSheet}>
-                <UnitIcon model={selectedModel} width={welcome ? 26 : 34} />
                 <span className="topbar-model-slot">
                   <AnimatePresence mode="popLayout" initial={false}>
                     <m.span key={selectedModel} className="topbar-model-name"
@@ -188,16 +180,9 @@ export default function App() {
                 </span>
                 <ChevronDown size={14} className="text-[var(--text-muted)]" />
               </button>
-              <div className="flex items-center gap-2">
-                {welcome && (
-                  <button onClick={toggleTheme} className="topbar-hamburger" aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}>
-                    {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-                  </button>
-                )}
-                <button onClick={newChat} className="topbar-newchat" aria-label="Chat baru">
-                  <SquarePen size={welcome ? 16 : 19} />
-                </button>
-              </div>
+              <button onClick={newChat} className="topbar-newchat" aria-label="Chat baru">
+                <SquarePen size={19} />
+              </button>
             </m.div>
           )}
         </AnimatePresence>

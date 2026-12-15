@@ -420,6 +420,10 @@ img {
 
 .message-input-bar { background: transparent; }
 
+@media (max-width: 767px) {
+  html:not([data-keyboard]) .message-input-bar { padding-bottom: 14px; }
+}
+
 @media (min-width: 768px) {
   .input-bar-float {
     background: var(--bg-app);
@@ -510,11 +514,6 @@ img {
   }
 }
 
-@media (max-width: 380px) {
-  .topbar-center .unit-icon { display: none; }
-  .topbar-native .topbar-center { gap: 3px; padding-inline: 6px; }
-  .topbar-native > .gap-2 { gap: 4px; }
-}
 .history-meta { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-muted); font-weight: 450; }
 .history-model { font-size: 12px; font-weight: 550; color: var(--text-secondary); letter-spacing: 0.01em; }
 .sb-user { min-height: 44px; }
@@ -790,8 +789,8 @@ img {
   .topbar-hamburger, .topbar-newchat { width: 44px; height: 44px; border-radius: 14px; }
   .topbar-native .topbar-newchat { color: var(--text-primary); background: transparent; box-shadow: none; }
   .topbar-native .topbar-center {
-    gap: 8px; min-height: 44px; padding: 4px 10px;
-    background: transparent; border: none; border-radius: 12px;
+    gap: 8px; min-height: 44px; padding: 4px 12px;
+    background: var(--bg-card-hover); border: none; border-radius: 12px;
   }
 
   .chat-messages-list { padding-top: 16px; padding-inline: 14px; gap: 18px; }
@@ -924,27 +923,6 @@ img {
 }
 .scroll-fab:active { transform: scale(0.92); color: var(--text-primary); }
 
-.home-topbar .topbar-model-name { font-size: 15px; }
-@media (max-width: 767px) {
-  .topbar-native.home-topbar { padding: 8px 12px; }
-  .home-topbar .topbar-hamburger { width: 40px; height: 40px; border-radius: 12px; }
-  .home-topbar .topbar-newchat {
-    width: 40px; height: 40px; border-radius: 50%; color: #fff; background: var(--accent-main);
-    box-shadow: 0 2px 10px color-mix(in srgb, var(--accent-main) 40%, transparent);
-  }
-  .home-topbar .topbar-center {
-    min-height: 36px; gap: 5px; padding: 5px 14px; border-radius: 999px;
-    background: color-mix(in srgb, var(--accent-main) 10%, var(--bg-card));
-    border: 1px solid color-mix(in srgb, var(--accent-main) 22%, transparent);
-  }
-}
-@media (max-width: 380px) {
-  .home-topbar .topbar-center { padding-inline: 6px; gap: 3px; }
-}
-@media (max-width: 350px) {
-  .home-topbar .topbar-hamburger:nth-child(2) { display: none; }
-  .home-topbar .topbar-center { left: 52px; right: 96px; }
-}
 @media all and (display-mode: standalone) and (max-width: 767px) {
   .topbar-native { padding-top: max(10px, env(safe-area-inset-top)); }
 }

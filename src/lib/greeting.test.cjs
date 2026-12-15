@@ -12,8 +12,18 @@ const load = () => {
   return module.exports;
 };
 
-test('sapaan kembali ke narasi 20 Nov', () => {
-  assert.equal(load().getGreeting({ name: 'Hasanuddin' }), 'Halo Hasanuddin, mau cek apa?');
+test('sapaan Welcome back mengikuti nama pengguna', () => {
+  const { getGreeting } = load();
+  assert.equal(getGreeting({ name: 'Alvianur' }), 'Welcome back, Alvianur');
+  assert.equal(getGreeting({ name: 'Faiz' }), 'Welcome back, Faiz');
+});
+
+test('bilah atas hanya berisi menu, nama unit dan chat baru', () => {
+  const app = read('../App.tsx');
+  const bar = app.slice(app.indexOf('shrink-0 topbar-native'), app.indexOf('topbar-spacer'));
+  assert.deepEqual([...bar.matchAll(/className="(topbar-[a-z]+)"/g)].map(m => m[1]), ['topbar-hamburger', 'topbar-center', 'topbar-newchat']);
+  assert.doesNotMatch(bar, /UnitIcon|handleRefresh|toggleTheme/);
+  assert.match(read('../index.css'), /html:not\(\[data-keyboard\]\) \.message-input-bar \{ padding-bottom: 14px;/);
 });
 
 test('sapaan tampil sebagai teks tanpa lencana chat dan tanpa tombol foto', () => {
