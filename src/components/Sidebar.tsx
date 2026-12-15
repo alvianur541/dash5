@@ -69,6 +69,7 @@ export function Sidebar({
   isOffline = false,
 }: SidebarProps) {
   const [historyQuery, setHistoryQuery] = useState('');
+  const historyList = useRef<HTMLDivElement>(null);
   const filteredSessions = historyQuery.trim()
     ? sessions.filter(s => (s.title + ' ' + s.model).toLowerCase().includes(historyQuery.trim().toLowerCase()))
     : sessions;
@@ -172,31 +173,33 @@ export function Sidebar({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide">
-            <div className="px-2 pt-1 shrink-0">
-              <button onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat">
-                <span className="sb-new-icon"><Plus size={15} strokeWidth={2.25} /></span>
-                <span>Chat baru</span>
-              </button>
-            </div>
+          <div className="sb-content flex flex-col flex-1 min-h-0">
+            <div className="sb-actions shrink-0">
+              <div className="px-2 pt-1 shrink-0">
+                <button onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat" aria-label="Chat baru">
+                  <span className="sb-new-icon"><Plus size={15} strokeWidth={2.25} /></span>
+                  <span>Chat baru</span>
+                </button>
+              </div>
 
-            <div className="sb-unit-selector">
-              <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
-              <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
-                aria-haspopup="dialog" aria-expanded={modelsOpen}>
-                {family && <UnitIcon family={family.kind} width={48} />}
-                <span className="unit-selector-name">
-                  <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
-                  <span>{family?.type}</span>
-                  <span className="sr-only">, ganti unit</span>
-                </span>
-                <ChevronsUpDown size={15} aria-hidden="true" />
-              </button>
+              <div className="sb-unit-selector">
+                <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
+                <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
+                  aria-haspopup="dialog" aria-expanded={modelsOpen}>
+                  {family && <UnitIcon family={family.kind} width={48} />}
+                  <span className="unit-selector-name">
+                    <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
+                    <span>{family?.type}</span>
+                    <span className="sr-only">, ganti unit</span>
+                  </span>
+                  <ChevronsUpDown size={15} aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             {pocketItems.length > 0 && (
-              <div className="shrink-0 px-2">
-                <div className="border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
+              <div className="sb-saved shrink-0 px-2">
+                <div className="sb-divider border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
                 <button
                   type="button"
                   onClick={() => setShowBookmarks(v => !v)}
@@ -217,7 +220,7 @@ export function Sidebar({
                       transition={{ duration: 0.18 }}
                       className="overflow-hidden"
                     >
-                      <div className="space-y-0.5 pb-1">
+                      <div className="sb-bookmarks space-y-0.5 pb-1 overflow-y-auto overscroll-contain scrollbar-hide">
                         {pocketItems.map(item => (
                           <div key={item.id} className="relative group/pocket">
                             <button
@@ -248,8 +251,8 @@ export function Sidebar({
               </div>
             )}
 
-            <div className="shrink-0 px-2">
-              <div className="border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
+            <div className="sb-history-head shrink-0 px-2">
+              <div className="sb-divider border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
               <button
                 type="button"
                 onClick={() => setShowHistory(v => !v)}
@@ -262,23 +265,26 @@ export function Sidebar({
               </button>
             </div>
 
-            <div className="px-2 pb-2">
+            <div className="flex-1 min-h-0 px-2 pb-2">
               <AnimatePresence initial={false}>
                 {showHistory && (
                   <m.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.18 }}
-                    className="overflow-hidden"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    className="flex h-full flex-col"
                   >
                     {(sessions.length > 1 || historyQuery) && (
-                      <div className="history-search">
+                      <div className="history-search shrink-0">
                         <Search size={12} className="shrink-0 text-[var(--text-muted)]" />
                         <input
                           style={{ fontSize: '16px' }}
                           value={historyQuery}
-                          onChange={e => setHistoryQuery(e.target.value)}
+                          onChange={e => {
+                            setHistoryQuery(e.target.value);
+                            historyList.current?.scrollTo(0, 0);
+                          }}
                           placeholder="Cari riwayat…"
                           aria-label="Cari riwayat"
                         />
@@ -296,7 +302,7 @@ export function Sidebar({
                         <p className="text-[12.5px] text-[var(--text-muted)]">Tidak ada yang cocok</p>
                       </div>
                     ) : (
-                      <div className="space-y-0.5">
+                      <div ref={historyList} className="space-y-0.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide" role="region" aria-label="Daftar riwayat">
                         {filteredSessions.map((session, index) => {
                           const group = period(session.updatedAt);
                           const first = index === 0 || group !== period(filteredSessions[index - 1].updatedAt);

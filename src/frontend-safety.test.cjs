@@ -96,6 +96,16 @@ test('mobile sidebar drawer is sized by the app container, not the iOS initial c
   assert.match(read('App.tsx'), /<div className="relative flex h-full overflow-hidden/);
 });
 
+test('sidebar keeps the unit picker and search outside the history scroller', () => {
+  const sidebar = read('components/Sidebar.tsx');
+  const picker = sidebar.indexOf('className="sb-unit-selector"');
+  const search = sidebar.indexOf('className="history-search');
+  const list = sidebar.indexOf('ref={historyList}');
+  assert.ok(picker > 0 && picker < search && search < list);
+  assert.doesNotMatch(sidebar.slice(0, picker), /overflow-y-auto/);
+  assert.match(sidebar.slice(list), /^ref={historyList}[^>]*min-h-0 overflow-y-auto overscroll-contain[^>]*aria-label="Daftar riwayat"/);
+});
+
 test('only voice-originated user messages receive the microphone indicator', () => {
   const input = read('components/MessageInput.tsx');
   const chat = read('components/ChatWindow.tsx');
