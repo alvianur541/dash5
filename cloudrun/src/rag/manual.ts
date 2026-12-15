@@ -320,6 +320,9 @@ export async function findTighteningProcedure(model: string, text: string, have:
 }
 
 const UKUR_RE = /\b(?:measure|check)\s+(?:the\s+)?((?:[a-z0-9-]+\s+){0,5}?(?:drainage|delivery pressure|set pressure|relief pressure|pilot pressure|flow rate))\b/gi;
+const UKUR_ACAK_RE = /\b[Mm]easure (?:the )?((?:[a-z0-9-]+ ){1,3})(?:[^.]{0,120}?)\b(drainage|flow rate)\b/g;
+const UKUR_UMUM = new Set(['relief pressure', 'delivery pressure', 'pilot pressure', 'set pressure', 'motor drainage']);
+const UKUR_SAMPAH = new Set(['mentioned', 'faulty', 'at', 'port', 'valve', 'normal', 'value', 'values', 'not', 'are', 'is']);
 const UKUR_BUANG = /^(?:if|whether|the|a|an|that|and|or|for|in|of|to|at|with|when|while|it|this)\s+/;
 
 export function testNames(text: string): string[] {
@@ -329,7 +332,11 @@ export function testNames(text: string): string[] {
     while (UKUR_BUANG.test(name)) name = name.replace(UKUR_BUANG, '');
     if (name.split(' ').length >= 2 && !out.includes(name)) out.push(name);
   }
-  return out.slice(0, 3);
+  for (const m of text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').matchAll(UKUR_ACAK_RE)) {
+    const name = `${m[1].trim()} ${m[2]}`.toLowerCase();
+    if (!out.some(n => n.endsWith(name) || name.endsWith(n))) out.push(name);
+  }
+  return out.filter(n => !UKUR_UMUM.has(n) && !n.split(' ').some(w => UKUR_SAMPAH.has(w))).slice(0, 3);
 }
 
 function potongTes(content: string, name: string): { head: string; body: string; complete: boolean } | null {

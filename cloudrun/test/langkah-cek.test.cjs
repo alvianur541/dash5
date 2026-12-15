@@ -53,6 +53,8 @@ module.exports = async function () {
   t(names.includes('swing motor drainage') && names.includes('main relief set pressure'), 'nama tes dari tabel troubleshooting', names);
   t(!names.some(n => /pump 2 delivery/.test(n)), 'item "Monitor …" (MPDr) bukan prosedur tes', names);
 
+  const acak = testNames('5 Measure the travel motor With the motor The measured values Faulty travel motor drainage relieved are not within');
+  t(acak.includes('travel motor drainage'), 'tabel ZX200 kolom teracak tetap terbaca', acak);
   const { d } = mockDeps([], { supabase: fakeDb() });
   const hasil = await runWithDeps(d, () => findTestProcedures('ZX138MF-5G', S1, S1));
   const isi = hasil?.content ?? '';
