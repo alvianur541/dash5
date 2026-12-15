@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
@@ -9,7 +9,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ModelSheet } from './components/ModelSheet';
 import { StatusBanner } from './components/StatusBanner';
 import { UnitModel } from './types';
-import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown, Camera, MessageCircleMore } from 'lucide-react';
+import { AlertCircle, Loader2, Menu, SquarePen, WifiOff, Wifi, ChevronDown, Camera, MessageCircleMore } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
 import { getGreeting, splitLastWord } from './lib/greeting';
 import { UnitIcon } from './components/UnitIcons';
@@ -63,7 +63,7 @@ export default function App() {
   } = useChat(user, isOnline);
 
   const onLiveEnd = useCallback((err?: string) => { livePersist(); if (err) setError(err); }, [livePersist, setError]);
-  const { phase: livePhase, active: liveActive, allowed: liveAllowed, start: liveStart, stop: liveStop } = useLiveVoice(user?.uid, selectedModel, liveUpsert, livePersist, onLiveEnd, () => messagesRef.current);
+  const { phase: livePhase, meterRef, active: liveActive, allowed: liveAllowed, start: liveStart, stop: liveStop } = useLiveVoice(user?.uid, selectedModel, liveUpsert, livePersist, onLiveEnd, () => messagesRef.current);
   const startLive = useCallback(() => { setError(null); void liveStart(); }, [liveStart, setError]);
   const newChat = useCallback(() => { liveStop(); startNewSession(); }, [liveStop, startNewSession]);
   const selectSession = useCallback((id: string) => { liveStop(); return handleSelectSession(id); }, [liveStop, handleSelectSession]);
@@ -147,6 +147,8 @@ export default function App() {
         onToggle={() => setIsSidebarCollapsed(v => !v)}
         theme={theme}
         onThemeToggle={toggleTheme}
+        onRefresh={handleRefresh}
+        refreshing={isRefreshing}
         pocketItems={pocket.pocket}
         onOpenPocketItem={pocket.setPocketView}
         onDeletePocketItem={pocket.remove}
@@ -165,14 +167,11 @@ export default function App() {
             >
               <div className="flex items-center gap-1">
                 <button onClick={() => setIsSidebarCollapsed(false)} className="topbar-hamburger" aria-label="Buka sidebar">
-                  <Menu size={18} />
-                </button>
-                <button onClick={handleRefresh} className="topbar-hamburger" aria-label="Refresh aplikasi (ambil versi terbaru)" disabled={isRefreshing}>
-                  <RotateCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
+                  <Menu size={21} />
                 </button>
               </div>
               <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`${selectedModel}, ganti unit`} aria-haspopup="dialog" aria-expanded={modelSheet}>
-                <UnitIcon model={selectedModel} width={26} />
+                <UnitIcon model={selectedModel} width={34} />
                 <span className="topbar-model-slot">
                   <AnimatePresence mode="popLayout" initial={false}>
                     <m.span key={selectedModel} className="topbar-model-name"
@@ -185,11 +184,8 @@ export default function App() {
                 <ChevronDown size={14} className="text-[var(--text-muted)]" />
               </button>
               <div className="flex items-center gap-2">
-                <button onClick={toggleTheme} className="topbar-hamburger" aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}>
-                  {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-                </button>
                 <button onClick={newChat} className="topbar-newchat" aria-label="Chat baru">
-                  <SquarePen size={16} />
+                  <SquarePen size={19} />
                 </button>
               </div>
             </m.div>
@@ -232,7 +228,7 @@ export default function App() {
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
               <UnitIcon key={selectedModel} model={selectedModel} width={224} priority />
-              <h1 id="welcome-title" style={{ '--len': greetingHead.length + greetingTail.length } as CSSProperties}>
+              <h1 id="welcome-title">
                 {greetingHead}
                 <span className="welcome-title-tail">{greetingTail}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span></span>
               </h1>
@@ -250,7 +246,7 @@ export default function App() {
 
         <div ref={inputBarRef} className="input-bar-float">
           {liveActive ? (
-            <LiveBar phase={livePhase} unit={selectedModel} onStop={liveStop} />
+            <LiveBar meterRef={meterRef} phase={livePhase} unit={selectedModel} onStop={liveStop} />
           ) : (
             <MessageInput
               key={userUid}

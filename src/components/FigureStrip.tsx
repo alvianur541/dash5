@@ -64,7 +64,7 @@ export function FigureStrip({ figures: raw, onOpen }: { figures: ManualFigureRef
   const isPhotoOnly = figures.every(f => f.kind === 'photo');
   return (
     <section className="figure-strip" aria-label={isPhotoOnly ? 'Foto unit dari brosur' : 'Gambar dari manual'}>
-      <div className={`figure-grid${figures.length === 1 ? ' is-single' : ''}`}>
+      <div className={`figure-grid${isPhotoOnly ? '' : ' technical-grid'}${figures.length === 1 ? ' is-single' : ''}`}>
         {figures.map(f => <FigureCard key={f.id} figure={f} onOpen={() => onOpen(f)} />)}
       </div>
     </section>
@@ -127,13 +127,14 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; s: number; mx: number; my: number; x: number; y: number } | null>(null);
   const tapStart = useRef<{ x: number; y: number; time: number } | null>(null);
+  const swipe = useRef<typeof tapStart.current>(null);
   const lastTap = useRef<typeof tapStart.current>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
 
   useEffect(() => {
     setView({ s: 1, x: 0, y: 0 });
     pointers.current.clear();
-    pinch.current = tapStart.current = lastTap.current = null;
+    pinch.current = swipe.current = tapStart.current = lastTap.current = null;
   }, [figure.id]);
   useEffect(() => {
     const opener = document.activeElement;
@@ -181,12 +182,13 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
     const point = local(e);
     pointers.current.set(e.pointerId, point);
     if (pointers.current.size === 2) {
-      tapStart.current = lastTap.current = null;
+      swipe.current = tapStart.current = lastTap.current = null;
       const [a, b] = [...pointers.current.values()];
       const { s, x, y } = view;
       pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, x, y };
     } else if (pointers.current.size === 1) {
       tapStart.current = { ...point, time: Date.now() };
+      swipe.current = view.s <= 1.01 ? tapStart.current : null;
     }
   };
   const onPointerMove = (e: ReactPointerEvent) => {
@@ -212,6 +214,14 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
   const onPointerUp = (e: ReactPointerEvent) => {
     const tap = tapStart.current, last = lastTap.current;
     const now = Date.now();
+    if (swipe.current && e.type === 'pointerup' && view.s <= 1.01 && now - swipe.current.time < 700) {
+      const end = local(e);
+      const dx = end.x - swipe.current.x;
+      if (Math.abs(dx) > Math.max(54, Math.abs(end.y - swipe.current.y) * 1.6)) {
+        if (dx < 0) onNext?.(); else onPrev?.();
+      }
+    }
+    swipe.current = null;
     if (tap && e.type === 'pointerup' && now - tap.time < 300) {
       if (last && now - last.time < 300 && Math.hypot(last.x - tap.x, last.y - tap.y) < 24) {
         zoomAt((view.s > 1.2 ? 1 : 2.5) / view.s, tap.x, tap.y);
@@ -304,7 +314,7 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
         {figure.legend && (
           <details className="figure-legend" open={figure.legend.length < 220}>
             <summary>Keterangan nomor</summary>
-            <p>{figure.legend}</p>
+            <p>{figure.legend.replace(/;\s+(?=\d{1,3}\s*[-:.])/g, '\n')}</p>
           </details>
         )}
         {isSchematic(figure) && <span className="figure-note">Skema rangkaian — bukan letak fisik. PN di gambar hanya referensi.</span>}

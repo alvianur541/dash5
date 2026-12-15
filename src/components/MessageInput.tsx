@@ -315,7 +315,7 @@ export function MessageInput({
                 <img src={pendingImage.url} alt="Foto terlampir" className="w-14 h-14 rounded-xl object-cover border border-[var(--border-main)]" />
                 <button
                   onClick={() => setPendingImage(null)}
-                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[var(--text-primary)] text-[var(--bg-app)] flex items-center justify-center"
+                  className="absolute -top-1.5 -right-1.5 w-6 h-6 after:absolute after:-inset-2.5 rounded-full bg-[var(--text-primary)] text-[var(--bg-app)] flex items-center justify-center"
                   title="Hapus foto"
                   aria-label="Hapus foto"
                 >
@@ -338,18 +338,18 @@ export function MessageInput({
               enterKeyHint="send"
               placeholder={
                 isRecording || isTranscribing ? '' :
-                isOffline ? 'Mode offline — chat aktif saat sinyal kembali…' :
+                isOffline ? 'Menunggu koneksi…' :
                 pendingImage ? 'Keterangan foto (opsional)…' :
-                `Tanyakan tentang unit ${selectedModel}…`
+                `Tanya tentang ${selectedModel}…`
               }
               rows={1}
               disabled={disabled || isTranscribing}
               style={{ height: '24px', resize: 'none' }}
-              className="w-full bg-transparent border-none outline-none resize-none text-[var(--text-primary)] font-ui text-[15px] md:text-[14px] placeholder:text-[var(--text-muted)] py-0 leading-[24px] max-h-[80px] md:max-h-[120px] overflow-y-auto scrollbar-hide block"
+              className="w-full bg-transparent border-none outline-none resize-none text-[var(--text-primary)] font-ui text-[16px] placeholder:text-[var(--text-muted)] py-0 leading-[24px] max-h-[80px] md:max-h-[120px] overflow-y-auto scrollbar-hide block"
             />
           </div>
 
-          <div className="flex items-center px-3 pb-[12px] pt-0 gap-0.5">
+          <div className="flex items-center px-2.5 pb-2.5 pt-0 gap-0.5">
 
             {isOffline ? (
               <WifiOff size={15} className="text-[var(--banner-warn)] mx-1.5 shrink-0" />
@@ -362,7 +362,7 @@ export function MessageInput({
                   title="Lampirkan gambar"
                   aria-label="Lampirkan gambar"
                 >
-                  <Camera size={18} aria-hidden="true" />
+                  <Camera size={20} aria-hidden="true" />
                 </button>
                 <input
                   ref={fileInputRef}
@@ -380,7 +380,7 @@ export function MessageInput({
                 >
                   {isTranscribing
                     ? <Loader2 size={18} className="animate-spin" />
-                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={18} aria-hidden="true" />
+                    : isRecording ? <Square size={14} fill="currentColor" /> : <Mic size={20} aria-hidden="true" />
                   }
                 </button>
               </>
@@ -417,7 +417,7 @@ export function MessageInput({
                 title="Kirim"
                 aria-label="Kirim"
               >
-                <ArrowUp size={17} aria-hidden="true" />
+                <ArrowUp size={21} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -428,7 +428,7 @@ export function MessageInput({
             <m.p
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               role="alert"
-              className="text-center text-[12px] text-[var(--status-danger)] font-medium pt-1"
+              className="text-center text-[14px] text-[var(--status-danger)] font-medium pt-1"
             >
               {transcribeError}
             </m.p>

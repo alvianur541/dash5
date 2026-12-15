@@ -15,6 +15,7 @@ export type LivePhase = 'idle' | 'connecting' | 'listening' | 'searching' | 'spe
 
 export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (m: Message) => void, onTurnEnd: () => void, onEnd: (error?: string) => void, getHistory: () => Message[]) {
   const [phase, setPhase] = useState<LivePhase>('idle');
+  const meterRef = useRef<HTMLDivElement>(null);
   const [allowed, setAllowed] = useState<{ uid?: string; ok: boolean }>({ ok: false });
   useEffect(() => {
     if (!uid) return;
@@ -66,6 +67,9 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
       stream = mic;
       if (stopped) { mic.getTracks().forEach(t => t.stop()); return; }
       const ctx = new AudioContext(); audio = ctx; const speaker = louderOutput(ctx);
+      const meter = ctx.createAnalyser();
+      meter.fftSize = 512;
+      const waveform = new Float32Array(meter.fftSize);
       await ctx.resume();
       const token = await getAuthToken(); if (stopped) return;
       if (!token) throw new Error('Login tidak tersedia.');
@@ -97,6 +101,11 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
               if (stopped || ws?.readyState !== WebSocket.OPEN) return;
               const channels = Array.from({ length: e.inputBuffer.numberOfChannels }, (_, i) => e.inputBuffer.getChannelData(i));
               const chunk = resample(channels); const now = Date.now();
+              if (meterRef.current) {
+                if (playing.size) meter.getFloatTimeDomainData(waveform);
+                const amplitude = rms(playing.size ? waveform : chunk);
+                meterRef.current.style.setProperty('--signal', String(Math.min(1, amplitude * 9)));
+              }
               if (!gate.open(now)) {
                 pending.length = 0;
                 preroll.push(...chunk);
@@ -132,7 +141,7 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
             const raw = atob(part.inlineData.data); const bytes = Uint8Array.from(raw, x => x.charCodeAt(0)); const view = new DataView(bytes.buffer);
             const buffer = ctx.createBuffer(1, bytes.length / 2, 24000); const samples = buffer.getChannelData(0);
             for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
-            const source = ctx.createBufferSource(); source.buffer = buffer; source.connect(speaker); playing.add(source);
+            const source = ctx.createBufferSource(); source.buffer = buffer; source.connect(speaker); source.connect(meter); playing.add(source);
             source.onended = () => { playing.delete(source); if (!playing.size && !stopped) setPhase('listening'); };
             next = Math.max(next, ctx.currentTime); source.start(next); next += buffer.duration;
             gate.speakingUntil(Date.now() + (next - ctx.currentTime) * 1000);
@@ -145,6 +154,6 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
 
   const stop = useCallback(() => stopRef.current(), []);
   const interrupt = useCallback(() => interruptRef.current(), []);
-  return { phase, active: phase !== 'idle', allowed: !!uid && allowed.uid === uid && allowed.ok, start, stop, interrupt };
+  return { phase, meterRef, active: phase !== 'idle', allowed: !!uid && allowed.uid === uid && allowed.ok, start, stop, interrupt };
 }
 

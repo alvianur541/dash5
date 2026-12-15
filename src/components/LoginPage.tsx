@@ -68,7 +68,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
   );
 
   return (
-    <div className="relative h-full w-full overflow-y-auto overflow-x-hidden flex flex-col items-center justify-center px-4 bg-[var(--bg-app)]">
+    <div className="relative h-full w-full overflow-y-auto overflow-x-hidden flex flex-col items-center px-6 bg-[var(--bg-app)] login-stage">
       <m.button
         onClick={onThemeToggle}
         initial={{ opacity: 0 }}
@@ -87,7 +87,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
         variants={stage}
         initial="hidden"
         animate="show"
-        className="relative w-full max-w-[360px] flex flex-col items-center gap-8"
+        className="relative w-full max-w-[368px] flex flex-col items-center gap-8 my-auto shrink-0"
       >
         <div className="relative flex flex-col items-center gap-3">
           <m.span variants={glowIn} className="login-glow" aria-hidden="true" />
@@ -108,46 +108,47 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
           </m.h1>
         </div>
 
-        <form ref={formRef} onSubmit={handleLogin} className="w-full space-y-2.5">
+        <form ref={formRef} onSubmit={handleLogin} className="w-full space-y-4">
           <m.div variants={rise}>
+            <label htmlFor="login-id" className="login-label">ID pengguna</label>
             <input
+              id="login-id"
               type="text"
               value={username}
               onChange={e => setUsername(e.target.value)}
-              placeholder="ID"
-              aria-label="ID"
               required
               autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              autoFocus
               className={inputClass}
             />
           </m.div>
-          <m.div variants={rise} className="relative">
-            <input
-              type={showPw ? 'text' : 'password'}
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="Password"
-              aria-label="Password"
-              required
-              autoComplete="current-password"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              className={cn(inputClass, 'pr-12')}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPw(v => !v)}
-              className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              aria-label={showPw ? 'Sembunyikan password' : 'Lihat password'}
-              aria-pressed={showPw}
-            >
-              {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
-            </button>
+          <m.div variants={rise}>
+            <label htmlFor="login-password" className="login-label">Kata sandi</label>
+            <div className="relative">
+              <input
+                id="login-password"
+                type={showPw ? 'text' : 'password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+                autoComplete="current-password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                className={cn(inputClass, 'pr-12')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw(v => !v)}
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                aria-label={showPw ? 'Sembunyikan password' : 'Lihat password'}
+                aria-pressed={showPw}
+              >
+                {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </m.div>
 
           <AnimatePresence>
@@ -174,7 +175,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
               disabled={loginLoading}
               whileHover={loginLoading ? undefined : { y: -1 }}
               whileTap={loginLoading ? undefined : { scale: 0.975 }}
-              className="login-submit w-full h-11 bg-[var(--accent-solid)] text-white font-semibold rounded-xl flex items-center justify-center gap-2 disabled:cursor-not-allowed text-[14px]"
+              className="login-submit w-full h-12 bg-[var(--accent-solid)] text-white font-semibold rounded-xl flex items-center justify-center gap-2 disabled:cursor-not-allowed text-[16px]"
             >
               <AnimatePresence mode="wait" initial={false}>
                 {loginLoading ? (

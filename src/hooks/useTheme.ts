@@ -17,6 +17,7 @@ function applyTheme(theme: Theme) {
   const root = document.documentElement;
   root.classList.remove('dark-theme', 'light-theme');
   root.classList.add(`${theme}-theme`);
+  root.style.colorScheme = theme;
   localStorage.setItem('dash-theme', theme);
   document.querySelectorAll('meta[name="theme-color"]').forEach(el => el.remove());
   const meta = document.createElement('meta');

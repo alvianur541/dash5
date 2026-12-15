@@ -7,8 +7,11 @@ const css = read('index.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].trim() === selector).map(m => m[2]).join(';');
 const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1].trim();
 
-test('conversation prose, user messages, tables, codes and sidebar share a uniform 14px scale', () => {
-  for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question', '.markdown-body table', '.markdown-body thead th', '.markdown-body code', '.markdown-body .md-val']) {
+test('conversation prose is 16px with compact 14px technical data', () => {
+  for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
+    assert.equal(property(selector, 'font-size'), '16px');
+  }
+  for (const selector of ['.markdown-body table', '.markdown-body thead th', '.markdown-body code', '.markdown-body .md-val']) {
     assert.equal(property(selector, 'font-size'), '14px');
   }
   assert.equal(property('.markdown-body', 'line-height'), '1.72');
@@ -45,8 +48,8 @@ test('English price labels get the same table styling and image-footer notes as 
 
 test('heading size, weight and spacing establish a relative hierarchy', () => {
   const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
-  assert.deepEqual(sizes, [17, 16, 15]);
-  assert.ok(sizes.every(size => size > 14));
+  assert.deepEqual(sizes, [22, 19, 17]);
+  assert.ok(sizes.every(size => size > 16));
   assert.match(css, /font-weight: 600;[\s\S]*margin-top: 1\.65em;\s*margin-bottom: 0\.55em/);
 });
 
@@ -65,9 +68,9 @@ test('Gemini-inspired answer styling preserves source book highlight, clean mono
   assert.notEqual(property('.markdown-body hr', 'display'), 'none');
 });
 
-test('composer is 15px on phones (zoom locked by maximum-scale=1), 14px on desktop, 24px leading', () => {
+test('composer is 16px on phone and desktop with 24px leading', () => {
   const input = read('components/MessageInput.tsx');
-  assert.match(input, /font-ui text-\[15px\] md:text-\[14px\][^\n]+leading-\[24px\]/);
+  assert.match(input, /font-ui text-\[16px\][^\n]+leading-\[24px\]/);
 });
 
 test('surrounding navigation and modal roles stay subordinate to conversation prose', () => {
@@ -76,8 +79,8 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   assert.doesNotMatch(sidebar, /text-\[11\.5px\]|font-semibold uppercase tracking/);
   assert.match(sidebar, /className="sb-row unit-selector-trigger"/);
   assert.equal(property('.sb-unit', 'font-size'), 'inherit');
-  assert.equal(property('.sb-row', 'font-size'), '14px');
-  assert.equal(property('.sb-head', 'font-size'), '14px');
+  assert.equal(property('.sb-row', 'font-size'), '15px');
+  assert.equal(property('.sb-head', 'font-size'), '15px');
   assert.doesNotMatch(css, /text-transform: uppercase; letter-spacing: 0.07em/);
   assert.equal(property('.sidebar-font', 'font-family'), 'var(--font-ui)');
   assert.match(css, /font-family: 'Plus Jakarta Sans'[^}]*plus-jakarta-sans-v1.woff2/);
@@ -86,7 +89,7 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   assert.match(read('components/ModelSheet.tsx'), /text-\[17px\] font-heading/);
   assert.match(read('components/ChangePasswordDialog.tsx'), /font-heading font-semibold text-\[17px\]/);
   assert.match(read('components/SupportModal.tsx'), /text-\[17px\] font-heading/);
-  assert.equal(property('.topbar-model-name', 'font-size'), '15px');
+  assert.equal(property('.topbar-model-name', 'font-size'), '16px');
 });
 
 test('table rows remain dense, nowrap and deliberately horizontally scrollable', () => {

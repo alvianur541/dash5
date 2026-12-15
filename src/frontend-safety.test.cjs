@@ -89,7 +89,7 @@ test('PWA and mobile view are locked against pinch zoom and pull; editable input
   for (const file of ['LoginPage', 'ChangePasswordDialog']) {
     assert.match(read(`components/${file}.tsx`), /text-\[16px\]/);
   }
-  assert.match(read('components/MessageInput.tsx'), /text-\[15px\]/);
+  assert.match(read('components/MessageInput.tsx'), /font-ui text-\[16px\]/);
 });
 
 test('mobile sidebar drawer is sized by the app container, not the iOS initial containing block', () => {

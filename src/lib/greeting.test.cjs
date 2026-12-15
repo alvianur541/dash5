@@ -37,7 +37,7 @@ test('baris model unit di sambutan dihapus, model unit tampil di kotak ketik', (
   assert.doesNotMatch(read('../index.css'), /welcome-unit/);
   const input = read('../components/MessageInput.tsx');
   assert.doesNotMatch(input, /Tulis pertanyaan tentang unit…/);
-  assert.match(input, /`Tanyakan tentang unit \$\{selectedModel\}…`/);
+  assert.match(input, /`Tanya tentang \$\{selectedModel\}…`/);
 });
 
 test('chip contoh pertanyaan sudah dihapus dari sambutan', () => {
@@ -48,7 +48,7 @@ test('chip contoh pertanyaan sudah dihapus dari sambutan', () => {
 test('tepi atas HP seperti sebelum 23 Nov: topbar fixed + spacer, #root tidak fixed', () => {
   const css = read('../index.css');
   assert.match(css, /@media \(max-width: 767px\) \{\s*:root \{ --topbar-h: 57px; \}\s*\.topbar-native \{ position: fixed; top: 0; left: 0; right: 0; z-index: 30; \}\s*\.topbar-spacer \{ height: var\(--topbar-h\); flex-shrink: 0; \}/);
-  assert.match(css, /display-mode: standalone\) and \(max-width: 767px\) \{\s*:root \{ --topbar-h: calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 49px\); \}/);
+  assert.match(css, /display-mode: standalone\) and \(max-width: 767px\) \{\s*:root \{ --topbar-h: calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 51px\); \}/);
   const root = css.match(/#root \{([^}]+)\}/)[1];
   assert.doesNotMatch(root, /position: fixed/);
   assert.match(read('../App.tsx'), /isSidebarCollapsed && <div className="topbar-spacer" aria-hidden="true" \/>/);
@@ -64,13 +64,13 @@ test('sambutan mengikuti contoh: judul rata + lencana chat, kata kunci & tombol 
   assert.doesNotMatch(css, /--welcome-face|--photo-face|--photo-ink/);
   const blok = css.slice(css.indexOf('.welcome-header {'), css.indexOf('@keyframes welcome-arrive'));
   assert.doesNotMatch(blok, /background-clip: text/);
-  assert.match(blok, /\.welcome-header h1 \{[^}]*display: block; white-space: nowrap;[^}]*\}/);
-  assert.match(blok, /\.welcome-header h1 \{[^}]*font: 700 clamp\(14px, calc\(100cqi \/ \(var\(--len, 29\) \* \.56 \+ 2\.4\)\), 36px\)/);
-  assert.match(app, /<h1 id="welcome-title" style=\{\{ '--len': greetingHead\.length \+ greetingTail\.length \}/);
+  assert.match(blok, /\.welcome-header h1 \{[^}]*text-wrap: balance; overflow-wrap: anywhere;/);
+  assert.match(blok, /font: 700 clamp\(24px, 5\.3cqw, 39px\)/);
+  assert.match(blok, /font-size: clamp\(24px, 6\.5vw, 28px\)/);
   assert.match(blok, /\.welcome-title-tail \{ white-space: nowrap; \}/);
   assert.match(blok, /\.welcome-chat-icon \{[^}]*vertical-align: middle[^}]*width: 1\.3em; height: 1\.3em/);
   assert.match(blok, /\.welcome-chat-icon \{[^}]*background: color-mix\(in srgb, var\(--accent-main\) 14%, transparent\)[^}]*color: var\(--accent-ink\)/);
-  assert.match(blok, /\.welcome-subtitle em \{[^}]*color: var\(--accent-ink\)/);
+  assert.match(blok, /\.welcome-subtitle em \{[^}]*color: var\(--text-secondary\)/);
   assert.match(blok, /\.welcome-chip \{[^}]*color: var\(--accent-ink\)[^}]*background: color-mix\(in srgb, var\(--accent-main\) 8%, transparent\)[^}]*border: 1px solid color-mix\(in srgb, var\(--accent-main\) 30%, transparent\)/);
   assert.match(blok, /\.welcome-chip::after \{[^}]*inset: -8px -4px/);
 });

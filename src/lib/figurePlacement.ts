@@ -84,3 +84,11 @@ export function uniqueFigures(...lists: Array<ManualFigureRef[] | undefined>): M
   const seen = new Set<string>();
   return lists.flatMap(l => l ?? []).filter(f => !seen.has(f.storagePath) && !!seen.add(f.storagePath));
 }
+
+export function citedFigure(label: string, figures: ManualFigureRef[]) {
+  const source = label.replace(/^sumber\s*:\s*/i, '').trim().toLowerCase();
+  const page = source.match(/^(.+?)[\s,·—–-]+(?:hal(?:aman)?|page|p)\.?\s*(\d+)\.?$/);
+  if (!page) return;
+  const matches = figures.filter(f => f.docName?.trim().toLowerCase() === page[1] && f.pageNum === Number(page[2]));
+  return matches.length === 1 ? matches[0] : undefined;
+}

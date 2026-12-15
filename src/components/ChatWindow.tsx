@@ -3,7 +3,7 @@ import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, 
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence } from 'motion/react';
-import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic, ArrowUpRight } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
 import { AnswerStatus } from './AnswerStatus';
@@ -11,7 +11,7 @@ import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
 import type { AgentEvent } from '../types';
 import { tidyStreamingTail } from '../lib/streamPacer';
-import { placeFigures, uniqueFigures } from '../lib/figurePlacement';
+import { citedFigure, placeFigures, uniqueFigures } from '../lib/figurePlacement';
 
 const Markdown = lazy(() => import('./Markdown'));
 const FigureStrip = lazy(() => import('./FigureStrip'));
@@ -79,17 +79,29 @@ const TableSaveCtx = createContext<((table: HTMLTableElement) => void) | undefin
 function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: string }) {
   const onSave = useContext(TableSaveCtx);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const el = wrapRef.current;
+    const table = el?.querySelector('table');
+    if (!el || !table || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setOverflow(el.scrollWidth > el.clientWidth + 2));
+    observer.observe(el);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div className="table-wrap-outer">
       <div
         ref={wrapRef}
         className="markdown-table-wrap"
+        tabIndex={overflow ? 0 : undefined}
         onScroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollLeft > 2)}
       >
         <table className={sticky}>{children}</table>
       </div>
       {onSave && (
         <div className="table-tools">
+          {overflow && <span className="table-hint">Geser tabel ke samping ↔</span>}
           <button
             className="table-expand-btn"
             onClick={() => {
@@ -99,7 +111,7 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
             aria-label="Simpan tabel jadi gambar"
             title="Simpan gambar"
           >
-            <ImageDown size={15} />
+            <ImageDown size={18} />
           </button>
         </div>
       )}
@@ -114,12 +126,22 @@ const PN_SUFFIX_RE = /^\d{5,}[A-Z]{1,4}$/;
 const isValue = (t: string) => t.length <= LONG_CODE && !PN_SUFFIX_RE.test(t) && /\s|[a-zµ°Ω%]/i.test(t) && VALUE_RE.test(t);
 const stripParens = (t: string) => t.replace(/^\(\s*/, '').replace(/\s*\)\.?$/, '');
 
+const FigureSourceCtx = createContext<{ gallery: ManualFigureRef[]; openFig: (f: ManualFigureRef) => void } | null>(null);
+
 function Cite({ text }: { text: string }) {
+  const source = useContext(FigureSourceCtx);
   const label = stripParens(text);
+  const figure = source && citedFigure(label, source.gallery);
   const cut = label.search(/\s/);
   const head = cut < 0 ? label : label.slice(0, cut);
   const rest = cut < 0 ? '' : label.slice(cut);
-  return <span className="md-cite"><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</span>;
+  const content = <><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</>;
+  if (!source || !figure) return <span className="md-cite">{content}</span>;
+  return (
+    <button type="button" className="md-cite" aria-haspopup="dialog" onClick={() => source.openFig(figure)}>
+      {content} <ArrowUpRight size={13} aria-hidden="true" />
+    </button>
+  );
 }
 
 const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle|MANUAL|CATALOG|KATALOG|BULLETIN|NEWS|BROSUR|PROMO|DIAGRAM|PRINCIPLE|OH Package|OH PACKAGE|Periodic Maintenance)\b[^()]{0,140}\))/;
@@ -319,9 +341,11 @@ const MessageItem = memo(function MessageItem({
           {segments ? (
             <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
               <TableSaveCtx.Provider value={onSaveTable ? saveTable : undefined}>
-                {segments.map((seg, i) => seg.kind === 'md'
-                  ? <div key={i} className="markdown-body"><Markdown components={MD_COMPONENTS}>{seg.text}</Markdown></div>
-                  : <Suspense key={i} fallback={null}><FigureStrip figures={seg.figures} onOpen={openFig} /></Suspense>)}
+                <FigureSourceCtx.Provider value={{ gallery, openFig }}>
+                  {segments.map((seg, i) => seg.kind === 'md'
+                    ? <div key={i} className="markdown-body"><Markdown components={MD_COMPONENTS}>{seg.text}</Markdown></div>
+                    : <Suspense key={i} fallback={null}><FigureStrip figures={seg.figures} onOpen={openFig} /></Suspense>)}
+                </FigureSourceCtx.Provider>
               </TableSaveCtx.Provider>
             </Suspense>
           ) : (

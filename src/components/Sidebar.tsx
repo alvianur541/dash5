@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Layers3, Sun, Moon, Bookmark, History as HistoryIcon, Search, WifiOff } from 'lucide-react';
+import { PanelLeft, Plus, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Layers3, Sun, Moon, Bookmark, History as HistoryIcon, Search, WifiOff } from 'lucide-react';
 import { setRevealOrigin } from '../lib/revealOrigin';
 import { unitFamily, UnitIcon } from './UnitIcons';
 import { relativeTime } from '../lib/relativeTime';
@@ -39,6 +39,8 @@ interface SidebarProps {
   onToggle: () => void;
   theme?: 'dark' | 'light';
   onThemeToggle?: () => void;
+  onRefresh: () => void;
+  refreshing: boolean;
   pocketItems?: PocketItem[];
   onOpenPocketItem?: (item: PocketItem) => void;
   onDeletePocketItem?: (id: string) => void;
@@ -59,6 +61,8 @@ export function Sidebar({
   onToggle,
   theme,
   onThemeToggle,
+  onRefresh,
+  refreshing,
   pocketItems = [],
   onOpenPocketItem,
   onDeletePocketItem,
@@ -71,7 +75,6 @@ export function Sidebar({
   const { user, logout } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showChangePw, setShowChangePw] = useState(false);
-  const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   const [showHistory, setShowHistory] = useState(true);
   const [showBookmarks, setShowBookmarks] = useState(false);
@@ -96,7 +99,12 @@ export function Sidebar({
     return () => window.removeEventListener('resize', check);
   }, []);
 
-  const SIDEBAR_W = isMobile ? 300 : 260;
+  const SIDEBAR_W = isMobile ? 300 : 276;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const period = (time: number) => time >= today.getTime() ? 'Hari ini'
+    : time >= today.getTime() - 86400000 ? 'Kemarin'
+    : time >= today.getTime() - 6 * 86400000 ? '7 hari terakhir' : 'Sebelumnya';
   const family = unitFamily(selectedModel);
 
   return (
@@ -117,6 +125,7 @@ export function Sidebar({
 
       <m.div
         role="navigation"
+        inert={isCollapsed}
         aria-label="Menu samping"
         initial={false}
         animate={
@@ -141,13 +150,16 @@ export function Sidebar({
               className="sidebar-wordmark"
             />
             <div className="flex items-center gap-1">
-              {!isMobile && onThemeToggle && (
+              <button type="button" onClick={onRefresh} aria-label="Muat ulang aplikasi" title="Muat ulang aplikasi" disabled={refreshing}>
+                <RotateCw size={16} className={refreshing ? 'animate-spin' : ''} />
+              </button>
+              {onThemeToggle && (
                 <button
                   onClick={onThemeToggle}
                   className="p-1.5 hover:bg-white/8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                   aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}
                 >
-                  {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                  {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
                 </button>
               )}
               <button
@@ -155,48 +167,104 @@ export function Sidebar({
                 className="p-1.5 hover:bg-white/8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                 aria-label="Tutup sidebar"
               >
-                {isMobile ? <X size={15} /> : <PanelLeft size={15} />}
+                {isMobile ? <X size={19} /> : <PanelLeft size={17} />}
               </button>
             </div>
           </div>
 
-          <div className="px-2 pt-1 shrink-0">
-            <button onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat">
-              <span className="sb-new-icon"><Plus size={15} strokeWidth={2.25} /></span>
-              <span>New chat</span>
-            </button>
-          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide">
+            <div className="px-2 pt-1 shrink-0">
+              <button onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat">
+                <span className="sb-new-icon"><Plus size={15} strokeWidth={2.25} /></span>
+                <span>Chat baru</span>
+              </button>
+            </div>
 
-          <div className="sb-unit-selector">
-            <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
-            <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
-              aria-haspopup="dialog" aria-expanded={modelsOpen}>
-              {family && <UnitIcon family={family.kind} width={48} />}
-              <span className="unit-selector-name">
-                <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
-                <span>{family?.type}</span>
-                <span className="sr-only">, ganti unit</span>
-              </span>
-              <ChevronsUpDown size={15} aria-hidden="true" />
-            </button>
-          </div>
+            <div className="sb-unit-selector">
+              <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
+              <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
+                aria-haspopup="dialog" aria-expanded={modelsOpen}>
+                {family && <UnitIcon family={family.kind} width={48} />}
+                <span className="unit-selector-name">
+                  <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
+                  <span>{family?.type}</span>
+                  <span className="sr-only">, ganti unit</span>
+                </span>
+                <ChevronsUpDown size={15} aria-hidden="true" />
+              </button>
+            </div>
 
-          {pocketItems.length > 0 && (
+            {pocketItems.length > 0 && (
+              <div className="shrink-0 px-2">
+                <div className="border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
+                <button
+                  type="button"
+                  onClick={() => setShowBookmarks(v => !v)}
+                  aria-expanded={showBookmarks}
+                  className="sb-head is-button"
+                >
+                  <Bookmark size={17} />
+                  <span>Bookmark</span>
+                  {isOffline && <span className="offline-pill"><WifiOff size={9} /> tersimpan offline</span>}
+                  <ChevronRight size={14} className={cn("sb-chevron ml-auto transition-transform duration-200", showBookmarks && "rotate-90")} />
+                </button>
+                <AnimatePresence initial={false}>
+                  {showBookmarks && (
+                    <m.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.18 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="space-y-0.5 pb-1">
+                        {pocketItems.map(item => (
+                          <div key={item.id} className="relative group/pocket">
+                            <button
+                              onClick={() => { onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
+                              className="w-full text-left pl-[37px] py-2 rounded-[9px] transition-colors duration-100 pr-10 hover:bg-white/5 active:bg-white/8 group/pbtn"
+                            >
+                              <span className="block truncate text-[13.5px] text-[var(--text-secondary)] group-hover/pbtn:text-[var(--text-primary)] transition-colors">
+                                {pocketPreview(item.answer) || '(kosong)'}
+                              </span>
+                            </button>
+                            <button
+                              onClick={(e) => { e.stopPropagation(); onDeletePocketItem?.(item.id); }}
+                              className={cn(
+                                "absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-all flex items-center justify-center",
+                                isMobile ? "w-9 h-9 opacity-100" : "w-7 h-7 opacity-0 group-hover/pocket:opacity-100 focus-visible:opacity-100"
+                              )}
+                              title="Hapus dari Bookmark"
+                              aria-label="Hapus dari Bookmark"
+                            >
+                              <Trash2 size={isMobile ? 14 : 12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </m.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+
             <div className="shrink-0 px-2">
               <div className="border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
               <button
                 type="button"
-                onClick={() => setShowBookmarks(v => !v)}
-                aria-expanded={showBookmarks}
+                onClick={() => setShowHistory(v => !v)}
+                aria-expanded={showHistory}
                 className="sb-head is-button"
               >
-                <Bookmark size={17} />
-                <span>Bookmark</span>
-                {isOffline && <span className="offline-pill"><WifiOff size={9} /> tersimpan offline</span>}
-                <ChevronRight size={14} className={cn("sb-chevron ml-auto transition-transform duration-200", showBookmarks && "rotate-90")} />
+                <HistoryIcon size={17} />
+                <span>Riwayat</span>
+                <ChevronRight size={14} className={cn("sb-chevron ml-auto transition-transform duration-200", showHistory && "rotate-90")} />
               </button>
+            </div>
+
+            <div className="px-2 pb-2">
               <AnimatePresence initial={false}>
-                {showBookmarks && (
+                {showHistory && (
                   <m.div
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: 'auto', opacity: 1 }}
@@ -204,143 +272,80 @@ export function Sidebar({
                     transition={{ duration: 0.18 }}
                     className="overflow-hidden"
                   >
-                    <div className="space-y-0.5 pb-1">
-                      {pocketItems.map(item => (
-                        <div key={item.id} className="relative group/pocket">
-                          <button
-                            onClick={() => { onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
-                            className="w-full text-left pl-[37px] py-2 rounded-[9px] transition-colors duration-100 pr-10 hover:bg-white/5 active:bg-white/8 group/pbtn"
-                          >
-                            <span className="block truncate text-[13.5px] text-[var(--text-secondary)] group-hover/pbtn:text-[var(--text-primary)] transition-colors">
-                              {pocketPreview(item.answer) || '(kosong)'}
-                            </span>
-                          </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); onDeletePocketItem?.(item.id); }}
-                            className={cn(
-                              "absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-all flex items-center justify-center",
-                              isMobile ? "w-9 h-9 opacity-100" : "w-7 h-7 opacity-0 group-hover/pocket:opacity-100 focus-visible:opacity-100"
-                            )}
-                            title="Hapus dari Bookmark"
-                            aria-label="Hapus dari Bookmark"
-                          >
-                            <Trash2 size={isMobile ? 14 : 12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
+                    {(sessions.length > 1 || historyQuery) && (
+                      <div className="history-search">
+                        <Search size={12} className="shrink-0 text-[var(--text-muted)]" />
+                        <input
+                          style={{ fontSize: '16px' }}
+                          value={historyQuery}
+                          onChange={e => setHistoryQuery(e.target.value)}
+                          placeholder="Cari riwayat…"
+                          aria-label="Cari riwayat"
+                        />
+                        {historyQuery && (
+                          <button onClick={() => setHistoryQuery('')} aria-label="Hapus pencarian" className="text-[var(--text-muted)]"><X size={12} /></button>
+                        )}
+                      </div>
+                    )}
+                    {sessions.length === 0 ? (
+                      <div className="px-2 py-3 text-center">
+                        <p className="text-[12.5px] text-[var(--text-muted)]">Belum ada percakapan</p>
+                      </div>
+                    ) : filteredSessions.length === 0 ? (
+                      <div className="px-2 py-3 text-center">
+                        <p className="text-[12.5px] text-[var(--text-muted)]">Tidak ada yang cocok</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {filteredSessions.map((session, index) => {
+                          const group = period(session.updatedAt);
+                          const first = index === 0 || group !== period(filteredSessions[index - 1].updatedAt);
+                          const isActive = session.id === currentSessionId;
+                          return (
+                            <div key={session.id}>
+                              {first && !historyQuery.trim() && <h3 className="history-group">{group}</h3>}
+                              <div className="relative">
+                                <button
+                                  aria-current={isActive ? "page" : undefined}
+                                  onClick={() => { onSelectSession(session.id); if (isMobile) onToggle(); }}
+                                  className={cn(
+                                    "w-full flex items-start gap-[10px] text-left pl-[10px] py-2 rounded-[9px] text-[14px] transition-colors duration-100 pr-11 active:bg-white/8",
+                                    isActive
+                                      ? "bg-[var(--accent-active)]/10 text-[var(--text-primary)] font-medium"
+                                      : "text-[var(--text-secondary)] hover:bg-white/5 hover:text-[var(--text-primary)]"
+                                  )}
+                                >
+                                  <span className="w-[17px] h-[20px] shrink-0 flex items-center justify-center">
+                                    <span className={cn("sb-dot", isActive && "is-on")} />
+                                  </span>
+                                  <span className="flex flex-col min-w-0 gap-[3px]">
+                                    <span className="block truncate">{session.title}</span>
+                                    <span className="history-meta">
+                                      <span className="history-model">{session.model}</span>
+                                      <span>·</span>
+                                      <span>{relativeTime(session.updatedAt)}</span>
+                                    </span>
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteSession(session.id)}
+                                  className="history-delete absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
+                                  title="Hapus sesi"
+                                  aria-label={"Hapus percakapan " + session.title}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </m.div>
                 )}
               </AnimatePresence>
             </div>
-          )}
-
-          <div className="shrink-0 px-2">
-            <div className="border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
-            <button
-              type="button"
-              onClick={() => setShowHistory(v => !v)}
-              aria-expanded={showHistory}
-              className="sb-head is-button"
-            >
-              <HistoryIcon size={17} />
-              <span>History</span>
-              <ChevronRight size={14} className={cn("sb-chevron ml-auto transition-transform duration-200", showHistory && "rotate-90")} />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto scrollbar-hide px-2 pb-2">
-            <AnimatePresence initial={false}>
-              {showHistory && (
-                <m.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="overflow-hidden"
-                >
-                  {sessions.length > 4 && (
-                    <div className="history-search">
-                      <Search size={12} className="shrink-0 text-[var(--text-muted)]" />
-                      <input
-                        style={{ fontSize: '16px' }}
-                        value={historyQuery}
-                        onChange={e => setHistoryQuery(e.target.value)}
-                        placeholder="Cari riwayat…"
-                        aria-label="Cari riwayat"
-                      />
-                      {historyQuery && (
-                        <button onClick={() => setHistoryQuery('')} aria-label="Hapus pencarian" className="text-[var(--text-muted)]"><X size={12} /></button>
-                      )}
-                    </div>
-                  )}
-                  {sessions.length === 0 ? (
-                    <div className="px-2 py-3 text-center">
-                      <p className="text-[12.5px] text-[var(--text-muted)]">Belum ada history chat</p>
-                    </div>
-                  ) : filteredSessions.length === 0 ? (
-                    <div className="px-2 py-3 text-center">
-                      <p className="text-[12.5px] text-[var(--text-muted)]">Tidak ada yang cocok</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-0.5">
-                      {filteredSessions.map((session) => {
-                        const isActive = session.id === currentSessionId;
-                        return (
-                          <div
-                            key={session.id}
-                            className="relative group/item"
-                            onMouseEnter={() => setHoveredSession(session.id)}
-                            onMouseLeave={() => setHoveredSession(null)}
-                          >
-                            <button
-                              onClick={() => { onSelectSession(session.id); if (isMobile) onToggle(); }}
-                              className={cn(
-                                "w-full flex items-start gap-[10px] text-left pl-[10px] py-2 rounded-[9px] text-[13.5px] transition-colors duration-100 pr-10 active:bg-white/8",
-                                isActive
-                                  ? "bg-[var(--accent-active)]/20 text-[var(--text-primary)] font-medium"
-                                  : "text-[var(--text-secondary)] hover:bg-white/5 hover:text-[var(--text-primary)]"
-                              )}
-                            >
-                              <span className="w-[17px] h-[20px] shrink-0 flex items-center justify-center">
-                                <span className={cn("sb-dot", isActive && "is-on")} />
-                              </span>
-                              <span className="flex flex-col min-w-0 gap-[3px]">
-                                <span className="block truncate">{session.title}</span>
-                                <span className="history-meta">
-                                  <span className="history-model">{session.model}</span>
-                                  <span>·</span>
-                                  <span>{relativeTime(session.updatedAt)}</span>
-                                </span>
-                              </span>
-                            </button>
-                            <AnimatePresence>
-                              {(isMobile || hoveredSession === session.id) && (
-                                <m.button
-                                  initial={{ opacity: 0, scale: 0.8 }}
-                                  animate={{ opacity: 1, scale: 1 }}
-                                  exit={{ opacity: 0, scale: 0.8 }}
-                                  transition={{ duration: 0.1 }}
-                                  onClick={(e) => { e.stopPropagation(); onDeleteSession(session.id); }}
-                                  className={cn(
-                                    "absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-colors flex items-center justify-center",
-                                    isMobile ? "w-9 h-9" : "w-7 h-7"
-                                  )}
-                                  title="Hapus sesi"
-                                  aria-label="Hapus percakapan"
-                                >
-                                  <Trash2 size={isMobile ? 14 : 12} />
-                                </m.button>
-                              )}
-                            </AnimatePresence>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </m.div>
-              )}
-            </AnimatePresence>
           </div>
 
           <div className="shrink-0 px-2 pt-2 pb-3 border-t border-[var(--border-main)] sidebar-footer-safe">
@@ -401,7 +406,7 @@ export function Sidebar({
                       className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors"
                     >
                       <LogOut size={14} className="text-[var(--text-muted)]" />
-                      <span>Log out</span>
+                      <span>Keluar</span>
                     </button>
                   </m.div>
                 )}

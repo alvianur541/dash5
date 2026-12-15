@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { m, useReducedMotion } from 'motion/react';
+import { BookOpen, ScanLine, TextSearch, PencilLine } from 'lucide-react';
 import type { AgentEvent } from '../types';
 
 type Phase = 'read' | 'lookup' | 'scan' | 'write';
@@ -48,24 +49,19 @@ function activity(events: AgentEvent[], photo: boolean): Activity {
   return view;
 }
 
-function ActivityMark({ still }: { still: boolean }) {
-  return (
-    <svg viewBox="0 0 24 12" fill="currentColor">
-      {[4, 12, 20].map((x, i) => (
-        <m.circle key={x} cx={x} cy={6.5} r={2.3}
-          opacity={still ? [0.55, 0.8, 1][i] : undefined}
-          animate={still ? undefined : { y: [0, -2.6, 0, 0], opacity: [0.45, 1, 0.45, 0.45] }}
-          transition={{ duration: 1.25, repeat: Infinity, ease: 'easeInOut', delay: i * 0.16, times: [0, 0.3, 0.62, 1] }} />
-      ))}
-    </svg>
-  );
-}
+const phaseIcon = { read: TextSearch, scan: ScanLine, lookup: BookOpen, write: PencilLine };
 
 export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { events: AgentEvent[]; photo: boolean }) {
   const still = !!useReducedMotion();
   const { phase, text } = activity(events, photo);
   const [shown, setShown] = useState({ phase, text });
   const shownAt = useRef(0);
+  const Icon = phaseIcon[shown.phase];
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaiting(true), 12000);
+    return () => window.clearTimeout(timer);
+  }, []);
   useEffect(() => {
     if (phase === shown.phase && text === shown.text) {
       if (!shownAt.current) shownAt.current = performance.now();
@@ -81,7 +77,11 @@ export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { even
   return (
     <div className="markdown-body answer-status" role="status" aria-atomic="true">
       <span className={`activity-mark activity-${shown.phase}`} aria-hidden="true">
-        <ActivityMark still={still} />
+        <m.span key={shown.phase}
+          initial={still ? false : { opacity: 0, y: 3 }}
+          animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
+          <Icon size={17} strokeWidth={1.8} />
+        </m.span>
       </span>
       <m.span key={shown.text} className="activity-label"
         initial={still ? false : { opacity: 0.6 }}
@@ -89,6 +89,7 @@ export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { even
         transition={{ opacity: { duration: 0.2 }, backgroundPositionX: { duration: 2, repeat: Infinity, repeatDelay: 0.35, ease: 'linear' } }}>
         {shown.text}
       </m.span>
+      {waiting && <span className="activity-wait">Masih diproses. Anda bisa menghentikan jawaban kapan saja.</span>}
     </div>
   );
 });
