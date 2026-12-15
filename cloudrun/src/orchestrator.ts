@@ -116,7 +116,7 @@ export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | 
   const tokens = new Set([...catalog, ...literal].map(normalizePn));
   const known = (pn: string) => tokens.has(pn);
   const missing = lang === 'en' ? '[unverified part number]' : '[PN belum terverifikasi]';
-  let pnColumn = -1;
+  let pnColumns: number[] = [];
   const guard = (line: string) => {
     const checked = measure ? measure(line) : { text: line, withheld: 0 };
     const result = { text: groundingMask() ? checked.text : line, withheld: checked.withheld };
@@ -132,13 +132,13 @@ export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | 
       };
       if (line.includes('|')) {
         const cells = result.text.split('|');
-        const header = cells.findIndex(cell => /^(?:PN|P\/N|part number|nomor part|part no\.?)$/i.test(cell.replace(/[*_\x60]/g, '').trim()));
-        if (header >= 0) pnColumn = header;
-        else if (pnColumn >= 0 && cells[pnColumn]) {
-          cells[pnColumn] = cells[pnColumn].replace(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi, check);
-          result.text = cells.join('|');
+        const columns = cells.flatMap((cell, i) => /^(?:PN|P\/N|part number|nomor part|part no\.?)(?:\s+(?:asli|lama|baru|pengganti|alternatif|old|new|replacement))?$/i.test(cell.replace(/[*_\x60]/g, '').trim()) ? [i] : []);
+        if (columns.length) pnColumns = columns;
+        else for (const i of pnColumns) {
+          if (cells[i]) cells[i] = cells[i].replace(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi, check);
         }
-      } else pnColumn = -1;
+        result.text = cells.join('|');
+      } else pnColumns = [];
       result.text = result.text.replace(/(\b(?:PN|P\/N|part number|nomor part)\s*(?:(?:adalah|is)\s*)?[:=#*_\x60\s]*)([A-Z0-9][A-Z0-9-]{4,24})\b/gi,
         (all, label, pn) => /(?:tidak ditemukan|belum ditemukan|not found|tidak tersedia)/i.test(line) && input.toUpperCase().includes(pn.toUpperCase()) ? all : label + check(pn));
     }
@@ -149,17 +149,12 @@ export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | 
 
 function measurementOutput(guard: ReturnType<typeof answerGuard>, send: (text: string) => void) {
   if (!guard) return { chunk: send, flush: () => {}, final: (text: string) => ({ text, withheld: 0 }) };
-  if (!groundingMask() && !guard.parts) {
-    return {
-      chunk: send,
-      flush: () => {},
-      final: (text: string) => {
-        guard('');
-        const checked = text.split('\n').map(guard);
-        return { text: checked.map(line => line.text).join('\n'), withheld: checked.reduce((total, line) => total + line.withheld, 0) };
-      },
-    };
-  }
+  const final = (text: string) => {
+    guard('');
+    const checked = text.split('\n').map(guard);
+    return { text: checked.map(line => line.text).join('\n'), withheld: checked.reduce((total, line) => total + line.withheld, 0) };
+  };
+  if (!groundingMask() && !guard.parts) return { chunk: send, flush: () => {}, final };
   let pending = '';
   const chunk = (text: string) => {
     const lines = (pending + text).split('\n');
@@ -169,11 +164,7 @@ function measurementOutput(guard: ReturnType<typeof answerGuard>, send: (text: s
   return {
     chunk,
     flush() { if (pending) send(guard(pending).text); pending = ''; },
-    final(text: string) {
-      guard('');
-      const checked = text.split('\n').map(guard);
-      return { text: checked.map(line => line.text).join('\n'), withheld: checked.reduce((total, line) => total + line.withheld, 0) };
-    },
+    final,
   };
 }
 
@@ -443,7 +434,9 @@ export async function generateResponseStream(
       ? MEDIUM_CAVEAT
       : '';
   if (rerankDegraded) console.warn('[rerank] gagal — jawaban ditandai degraded ke teknisi');
-  const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]` : trimmed;
+  const priorSubject = drawingOnly ? [...resolved.userContext].reverse().find(s => !drawingOnlyRequest(s)) : undefined;
+  const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]`
+    : priorSubject ? `${sanitize(priorSubject).slice(0, 350)}\nLanjutan teknisi: ${trimmed}` : trimmed;
   const kasus = !hypothetical && dataLabel === RAG_LABEL.manual && (diagnostic || laporan) ? blokKasus(history, trimmed) : '';
   const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit'
     || (drawingOnly && r.intent.show === 'explicit' && resolved.userContext.length > 0));
@@ -504,8 +497,10 @@ export async function generateResponseStream(
   const bahasa = langDirective(lang);
   const drawingNote = (drawingOnly || repeatDrawing || (resolved.manualTopic?.matchFigureHeading && /^\s*(?:kirim(?:kan)?\s+)?gambar\b/i.test(trimmed) && !/\b(?:dan|serta|berapa|jelaskan|sekalian)\b/i.test(trimmed))) && figCfg?.enabled
     ? '\n[Teknisi hanya meminta gambar. Cukup identifikasi subjek dalam satu atau dua kalimat. Jangan menyalin daftar komponen atau prosedur.]' : '';
+  const photoFollowUp = priorSubject && /\b(?:foto|photo)\w*/i.test(trimmed)
+    ? '\n[Permintaan foto lanjutan. Gunakan subjek terakhir jika jelas. Bedakan foto asli dari diagram atau gambar urai. Jika hanya diagram yang tersedia, jelaskan batasnya. Minta klarifikasi hanya bila subjek masih ambigu.]' : '';
   const missingNote = missingIndex ? '\n[Indeks ilustrasi manual unit ini belum tersedia. Sebutkan keterbatasan ini secara singkat. Jawab dari teks dan cantumkan kode gambar, dokumen serta halaman hanya jika tertulis. Jangan mengganti dengan unit lain.]' : '';
-  const userTextFig = `${userText}${notaTerjemah}${figNote}${drawingNote}${missingNote}${customer ? CUSTOMER_DIRECTIVE : ''}`;
+  const userTextFig = `${userText}${notaTerjemah}${figNote}${drawingNote}${photoFollowUp}${missingNote}${customer ? CUSTOMER_DIRECTIVE : ''}`;
   contents.push({ role: 'user', parts: [{ text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
   const evidence = routeResult.type === 'rag_found' ? routeResult.evidence ?? evidenceBlocks(ragContent) : [];

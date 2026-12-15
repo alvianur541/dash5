@@ -65,7 +65,7 @@ const STALL_MAX = 3;
 
 const BATAS_TOTAL_MS = 60_000;
 
-async function fetchAntiMacet(url, opts, signal, label, stallMs = STALL_MS_NONSTREAM) {
+async function fetchAntiMacet(url, opts, signal, label, stallMs = STALL_MS_NONSTREAM, maxParallel = STALL_MAX) {
   if (signal && signal.aborted) throw new Error('Dibatalkan sebelum request');
   const ctrls = [];
   const timers = [];
@@ -85,7 +85,7 @@ async function fetchAntiMacet(url, opts, signal, label, stallMs = STALL_MS_NONST
       };
       const lepasDitolak = () => tutup(resolve, ditolak.res, ditolak.ctrl);
       const kirim = () => {
-        if (selesai || dikirim >= STALL_MAX) return;
+        if (selesai || dikirim >= STALL_MAX || jalan + (ditolak ? 1 : 0) >= maxParallel) return;
         const ke = ++dikirim;
         jalan++;
         const ctrl = new AbortController();
@@ -138,7 +138,7 @@ async function vertexFetch(model, body, { stream, signal, label }) {
     ? (/flash-lite/i.test(model) ? STALL_MS_INTENT : STALL_MS_NONSTREAM)
     : (mikirPanjang ? STALL_MS_STREAM_MIKIR : STALL_MS_STREAM_CEPAT);
   if (stream && process.env.VERTEX_PRIORITY === 'on' && GLOBAL_MODEL_RE.test(model)) headers['X-Vertex-AI-LLM-Shared-Request-Type'] = 'priority';
-  let upstream = await fetchAntiMacet(url, { method: 'POST', headers, body: payload }, signal, label, stallMs);
+  let upstream = await fetchAntiMacet(url, { method: 'POST', headers, body: payload }, signal, label, stallMs, stream ? 2 : STALL_MAX);
   const msFetch = Date.now() - tFetch;
   if (msAuth > 1000 || msFetch > 3000) {
     console.warn('[upstream] LAMBAT %s auth=%dms fetch=%dms status=%d', label, msAuth, msFetch, upstream.status);

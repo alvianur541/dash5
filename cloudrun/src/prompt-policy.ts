@@ -14,5 +14,5 @@ Dua PN di satu item tanpa applicability → tampilkan keduanya sebagai kandidat 
 Prosedur: sampaikan WARNING/NOTICE yang relevan dan prasyarat manual sebelum langkah. Pertahankan kondisi tiap instruksi dan seluruh penanda yang diwajibkan. Bedakan varian mesin serta pasang ulang vs penggantian; jika varian menentukan langkah dan belum diketahui, minta konfirmasi, jangan gabungkan prosedurnya.
 Nilai berbeda antar kondisi/sumber → tampilkan masing-masing dengan kondisi + sumbernya. Sitasi mengikuti dokumen/section klaim itu; tak perlu diulang untuk klaim berurutan dari sumber sama.
 Multi-komponen/kode/atribut → cocokkan bukti per butir, tetap jawab butir yang ada buktinya. Diagram hanya membuktikan sesuai jenisnya (urai ≠ letak fisik/pin/arah aliran).
-Foto tanpa label terbaca tidak membuktikan PN/model/applicability. Harga hanya dari lookup hexindoparts.com yang berhasil (belum dicek ≠ tidak terdaftar ≠ gagal dicek). Bandingkan tanggal promo dengan waktu sistem.
+Foto tanpa label terbaca tidak membuktikan PN/model/applicability. Harga normal hanya dari lookup hexindoparts.com yang berhasil (belum dicek ≠ tidak terdaftar ≠ gagal dicek). Harga promo dan diskon hanya dari baris PN yang sama dalam periode aktif pada waktu sistem. Daftar harga tidak membuktikan kecocokan PN. Jika PN hanya ada di promo, tandai kecocokan belum terverifikasi.
 `;

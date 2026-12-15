@@ -97,7 +97,6 @@ for i, p in enumerate(doc):
     has_draw = len(p.get_drawings()) > 5 or any(pymupdf.Rect(b['bbox']).intersects(clip) for b in p.get_text('dict')['blocks'] if b['type'] == 1)
     if not has_draw:
         continue
-    # tighten to drawn content
     rects = [pymupdf.Rect(d['rect']) for d in p.get_drawings() if pymupdf.Rect(d['rect']).intersects(clip) and d['rect'].width < 560]
     rects += [pymupdf.Rect(b['bbox']) for b in p.get_text('dict')['blocks'] if pymupdf.Rect(b['bbox']).intersects(clip) and b['bbox'][1] > 100]
     if rects:

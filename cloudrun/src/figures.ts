@@ -150,6 +150,19 @@ function matchLabel(component: string, legend?: string | null): string | undefin
   return legend.split(/;\s+/).find(item => norm(item.replace(/^\s*[\da-z]+[.:-]\s*/i, '')) === subject);
 }
 
+function sensorLocation(words: string[], purpose: FigurePurpose): boolean {
+  return purpose === 'letak' && words.includes('sensor') && words.some(w => !GENERIK.has(w));
+}
+
+function sameLabel(words: string[], label: string): boolean {
+  const text = norm(label);
+  return words.every(w => ada(w, text));
+}
+
+function sensorLabels(words: string[], legend?: string | null): string[] {
+  return legend?.split(/;\s*|\n/).filter(label => sameLabel(words, label)) ?? [];
+}
+
 interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
@@ -182,7 +195,10 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     const present = manualTestPoints(c.title + '\n' + (c.legend ?? ''));
     if (!points.every(p => present.includes(p))) return null;
   }
-  const labelMatch = c.kind === 'component' && (points.length || (it.matchHeading && it.detail) || it.purpose === 'letak')
+  const sensor = c.kind === 'component' && !c.pn_hit && !it.component.includes('+') && sensorLocation(words, it.purpose);
+  const sensorLabel = sensor && sensorLabels(words, c.legend)[0];
+  if (sensor && !sensorLabel && !sameLabel(words, judulRingkas(c.title)) && !c.keywords.some(k => sameLabel(words, k))) return null;
+  const labelMatch = sensorLabel || c.kind === 'component' && (points.length || (it.matchHeading && it.detail) || it.purpose === 'letak')
     && matchLabel(it.component, c.legend);
   const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : labelMatch ? ` ${labelMatch}` : '';
   const kw = c.kategori === 'ENGINE MANUAL' || POMPA_LAIN_RE.test(c.title) ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
@@ -295,7 +311,9 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
   }
   const pnKey = it.partNumbers.map(p => ` ${p.toLowerCase()} `);
   const inti = words.filter(x => !GENERIK.has(x));
-  const items = dipilih.flatMap(({ c }) => c.kind === 'exploded' && c.legend
+  const items = dipilih.flatMap(({ c }) => c.kind === 'component' && !it.component.includes('+') && sensorLocation(words, it.purpose)
+    ? sensorLabels(words, c.legend).slice(0, 4)
+    : c.kind === 'exploded' && c.legend
     ? c.legend.split(/;\s+/).filter(e => pnKey.some(k => norm(e).includes(k)) || (inti.length > 0 && inti.every(x => ada(x, norm(e))))).slice(0, 4)
     : []);
   return {
@@ -694,6 +712,12 @@ export function saringDenganJawaban(res: FigureResult, jawaban: string): FigureR
   const nyambung = (f: ManualFigureRef) => {
     const points = figurePoints(res.intent);
     if (points.length && !points.every(point => manualTestPoints(jawaban).includes(point))) return false;
+    const words = kata(res.intent.component);
+    if (f.kind === 'component' && !res.intent.component.includes('+') && sensorLocation(words, res.intent.purpose)
+      && sensorLabels(words, f.legend).length) {
+      return jawaban.split(/[.!?;\n]/).some(line => sameLabel(words, line))
+        && (!res.intent.assembly || manualAssemblies(jawaban).includes(res.intent.assembly));
+    }
     if (f.kind === 'component' && (points.length || res.intent.detail || res.intent.purpose === 'letak') && matchLabel(res.intent.component, f.legend) && teks.includes(norm(res.intent.component))) {
       return !res.intent.assembly || manualAssemblies(jawaban).includes(res.intent.assembly);
     }

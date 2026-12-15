@@ -30,6 +30,23 @@ module.exports = async function () {
   const { t, done } = suite('Gambar manual: intent → sumber → gambar');
 
   {
+    const layout = (title, legend) => ({ title, legend, kind: 'component', kategori: 'OPERATIONAL PRINCIPLE',
+      keywords: ['letak komponen', ...legend.split('; ')], storage_path: title, part_numbers: [], lex_rank: 1, cos_sim: null });
+    const wrong = layout('Travel Device', '1- Pressure Sensor (Front Attachment); 2- Travel Motor');
+    const right = layout('Signal Control Valve', '1- Pressure Sensor (Swing); 2- Pressure Sensor (Travel)');
+    for (const subject of ['travel sensor', 'sensor travel', 'travel pressure sensor', 'pressure sensor (travel)']) {
+      const it = I('explicit', 'letak', subject);
+      const res = selectFigures(it, [wrong, right], 'ZX200-5G');
+      t(judul(res).join() === right.title && !res.more.length, 'one label identifies ' + subject);
+      t(res.items?.join() === '2- Pressure Sensor (Travel)', 'only the correct label enters the prompt for ' + subject);
+      t(!selectFigures(it, [wrong], 'ZX200-5G').figures.length, 'no mixed label fallback for ' + subject);
+    }
+    const auto = selectFigures(I('helpful', 'letak', 'travel sensor'), [right], 'ZX200-5G');
+    t(saringDenganJawaban(auto, 'Pressure sensor (travel) di blok valve.').figures.length === 1, 'sensor label order can differ');
+    t(!saringDenganJawaban(auto, 'Pressure sensor (swing). Travel motor.').figures.length, 'different sentences cannot combine to identify a sensor');
+  }
+
+  {
     const { d } = mockDeps([[]], { generate: async () => jawabLLM('{"show":"explicit","purpose":"cara_kerja","component":"arm regenerative valve ZX200-5G","system":"hidrolik","partNumbers":["ya-0000-1400"],"optional":false}') });
     const it = await runWithDeps(d, () => analyzeFigureIntent('Kitimkn sy gambat inner parts YA00001400 arm regenerative dan fungsiny', []));
     t(it?.show === 'explicit' && it.purpose === 'cara_kerja' && it.component === 'arm regenerative valve' && it.partNumbers[0] === 'YA00001400', 'intent LLM dibaca & dirapikan (nama model dibuang, PN dinormalkan)', JSON.stringify(it));
@@ -253,6 +270,9 @@ module.exports = async function () {
     'permintaan gambar salah ketik sesudah pembongkaran langsung mendapat gambar urai swing');
   const unavailable = await jalankan('Gambar sensor suhu air', '', {enabled:false, unavailable:true}, undefined, [], 'Ilustrasi manual belum tersedia.', 'KCM 60ZV');
   t(unavailable.sent.includes('Indeks ilustrasi') && !unavailable.sent.includes('MODE SUARA'), 'missing unit index is distinct from live voice');
+  const fotoLanjut = await jalankan('Berikan fotonya', FUSE, undefined, undefined,
+    [{ role: 'user', content: 'Di mana fuse box?' }, { role: 'assistant', content: 'Di belakang kursi.' }]);
+  t(fotoLanjut.sent.includes('Permintaan foto lanjutan') && fotoLanjut.sent.includes('fuse box'), 'follow-up foto mempertahankan konteks dan membedakan diagram');
   const beforeGreeting = rpcCalls.length;
   const greeting = await jalankan('halo', FUSE);
   t(!greeting.d.meta.stages.some(s => s.stage === 'figure_intent' || s.op === 'warm') && rpcCalls.length === beforeGreeting,

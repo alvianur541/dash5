@@ -9,7 +9,7 @@ DOC = 'Circuit Diagram ZX110MF-5G/130-5G/138MF-5G (TTDAGF0-EN-01)'
 SLUG = 'circuit-diagram-ttdagf0-en-01'
 Image.MAX_IMAGE_PIXELS = None
 
-SHEETS = {  # page: (title, grid cols, rows, zoom, base keywords)
+SHEETS = {
     1: ('Electrical Circuit Diagram', 4, 4, 3.0, ['wiring diagram', 'skema listrik', 'kelistrikan', 'electrical circuit', 'fuse', 'relay', 'controller']),
     2: ('Connectors (Connector Chart)', 2, 3, 1.7, ['konektor', 'connector', 'pin', 'soket']),
     3: ('Cab Harness', 4, 4, 3.0, ['harness kabin', 'cab harness', 'kabel', 'wiring', 'wire list']),

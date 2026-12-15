@@ -79,7 +79,7 @@ async function remember(cacheName: string, path: string, blob: Blob): Promise<vo
       const keys = await c.keys();
       for (const k of keys.slice(0, Math.max(0, keys.length - RECENT_MAX))) await c.delete(k);
     }
-  } catch { /* kuota penuh / mode privat: abaikan, gambar tetap tampil dari memori */ }
+  } catch { return; }
 }
 
 export function figureObjectUrl(path: string): Promise<string> {
@@ -124,7 +124,7 @@ export async function pinFiguresOffline(figures: ManualFigureRef[] | undefined):
       if (await c.match(keyOf(f.storagePath))) continue;
       const blob = (await fromCaches(f.storagePath)) ?? (await download(f.storagePath));
       await remember(POCKET_CACHE, f.storagePath, blob);
-    } catch { /* offline saat bookmark: akan dicoba lagi saat sinkron berikutnya */ }
+    } catch { return; }
   }
 }
 
@@ -139,7 +139,7 @@ export async function clearFigureCaches(): Promise<void> {
   objectUrls.clear();
   try {
     if (typeof caches !== 'undefined') await Promise.all([caches.delete(RECENT_CACHE), caches.delete(POCKET_CACHE)]);
-  } catch { /* abaikan */ }
+  } catch { return; }
 }
 
 function cleanPhotoLabel(title: string): string {

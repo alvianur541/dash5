@@ -128,18 +128,19 @@ export async function callProxyStream(
         catatSebab('hedge');
       }
     };
-    const masihAdaLain = (lane: Lane) => !winner && lanes.some(l => l !== lane && !l.done);
+    const masihAdaLain = (lane: Lane) => !winner && lanes.some(l => l !== lane && !l.done && !l.ctrl.signal.aborted);
     const startLane = (m: string) => {
       const lane: Lane = { model: m, ctrl: new AbortController(), done: false };
       lanes.push(lane);
       if (ctrl.signal.aborted) lane.ctrl.abort();
       ctrl.signal.addEventListener('abort', () => lane.ctrl.abort());
-      running.push(deps().stream(clampThinking(body, m), m, c => {
+      const stopped = new Promise<void>(resolve => lane.ctrl.signal.addEventListener('abort', () => resolve(), { once: true }));
+      const task = deps().stream(clampThinking(body, m), m, c => {
         if (lane.ctrl.signal.aborted || (winner && winner !== lane)) return;
         if (c.error && masihAdaLain(lane)) { lane.ctrl.abort(); return; }
 
         if (c.error) {
-          if (c.code === 429) { quotaFull = true; ctrl.abort(); return; }
+          if (c.code === 429 && !firstTokenSeen) { quotaFull = true; ctrl.abort(); return; }
           upstreamError = String(c.error);
           ctrl.abort();
           return;
@@ -167,11 +168,13 @@ export async function callProxyStream(
           if (lane.ctrl.signal.aborted || masihAdaLain(lane)) return;
           if (!ctrl.signal.aborted) upstreamError = (err as Error)?.message ?? 'Stream gagal';
         },
-      ));
+      );
+      running.push(Promise.race([task, stopped]));
     };
-    const cadangan = chain.find(m => m !== modelUsed);
+    const cadangan = chain.find(m => m !== modelUsed && !sakitSampai.has(m));
     const lvl = clampThinking(body, modelUsed).generationConfig?.thinkingConfig?.thinkingLevel;
-    const hedgeMs = Number(process.env.HEDGE_MS) || (lvl === 'low' || lvl === 'minimal' ? 10_000 : 20_000);
+    const fast = lvl === 'low' || lvl === 'minimal';
+    const hedgeMs = Number(process.env.HEDGE_MS) || (!fast ? 20_000 : enableGoogleSearch ? 10_000 : 7_500);
     const hedgeTimer = cadangan ? setTimeout(() => {
       if (!winner && !ctrl.signal.aborted && !lanes[0]?.done && !pastDeadline()) {
         console.warn('[hedge] %s belum menjawab %d dtk — kirim %s paralel', modelUsed, hedgeMs / 1000, cadangan);

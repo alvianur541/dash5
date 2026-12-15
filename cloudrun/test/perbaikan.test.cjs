@@ -76,6 +76,9 @@ module.exports = async function () {
   t(guard('| `4610199` | MOTOR;OIL | Rp 1 |').text.includes('belum terverifikasi'), 'PN karangan tetap ditandai');
 
   t(guard('| 4610138XX | MOTOR;OIL | Rp 1 |').text.includes('belum terverifikasi'), 'akar PN sama tidak mengesahkan varian yang tidak ada');
+  guard('| PN asli | P/N pengganti | Harga |');
+  const replacement = guard('| 4610138 | 4610199 | 1234567 |');
+  t(replacement.withheld === 1 && replacement.text === '| 4610138 | [PN belum terverifikasi] | 1234567 |', 'periksa juga kolom pengganti tanpa mengubah harga');
   const proposed = answerGuard(null, 'ZX200-5G', 'Apakah PN 4610138XX benar?', 'id', 'PN 4610138PI', false);
   t(proposed('PN 4610138XX').withheld === 1 && proposed('PN 4610138XX tidak ditemukan').withheld === 0, 'PN dari teknisi bukan bukti, boleh diulang saat tidak ditemukan');
   t(scrubLeaks('[BAGIAN PERBAIKAN DI MANUAL ZX138MF-5G: instruksi]\n[PROSEDUR UKUR DI MANUAL ZX138MF-5G: instruksi]\nHasil') === 'Hasil', 'petunjuk internal perbaikan dan prosedur ukur tidak masuk jawaban');
