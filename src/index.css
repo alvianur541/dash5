@@ -511,6 +511,14 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   .sb-new-chat { font-size: 16px; }
   .history-entry { font-size: 15px; }
 }
+@media (max-width: 767px) {
+  .history-entry { padding-block: 7px; font-size: 14px; line-height: 19px; }
+  .history-entry > svg { display: none; }
+  .history-entry > span { gap: 1px; }
+  .history-title { display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .history-meta { line-height: 16px; }
+  .history-group { padding-block: 8px 2px; }
+}
 .sb-unit { font-size: inherit; font-weight: 600; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .unit-icon { display: block; object-fit: contain; flex: none; pointer-events: none; }
 .unit-selector-trigger { padding-block: 8px; min-height: 60px; }
