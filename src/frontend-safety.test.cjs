@@ -99,7 +99,7 @@ test('mobile sidebar drawer is sized by the app container, not the iOS initial c
 test('sidebar keeps the unit picker above the scrollable history without search', () => {
   const sidebar = read('components/Sidebar.tsx');
   const action = sidebar.indexOf('className="sb-row sb-new-chat"');
-  const picker = sidebar.indexOf('className="sb-unit-selector"');
+  const picker = sidebar.indexOf('sb-unit-selector');
   const list = sidebar.indexOf('className="sb-history-list');
   assert.ok(action > 0 && action < picker && picker < list);
   assert.doesNotMatch(sidebar, /history-search|Cari riwayat|historyQuery/);
@@ -116,6 +116,23 @@ test('sidebar delete appears on hover, keyboard focus or long-press, without an 
   assert.match(css, /\.sb-list-row:is\(\.is-revealed, :has\(:focus-visible\)\) \.history-delete \{ opacity: 1/);
   assert.match(css, /@media \(hover: hover\) and \(pointer: fine\) \{[^}]*\}[^@]*\.sb-list-row:hover \.history-delete \{ opacity: 1/);
   assert.doesNotMatch(css, /\.history-entry \{[^}]*--sb-indent/);
+});
+
+test('sidebar geometry comes from five knobs: one spine, touching rows, mirrored right edge', () => {
+  const css = read('index.css');
+  const block = css.slice(css.indexOf('.sidebar-font {'), css.indexOf('.sidebar-font svg'));
+  const knobs = [...block.matchAll(/--sb-(pad|icon|gap|row|radius): (\d+)px;/g)].map(m => m[1]);
+  assert.deepEqual(knobs.slice(0, 5), ['pad', 'icon', 'gap', 'row', 'radius']);
+  assert.match(block, /--sb-inset: calc\(\(var\(--sb-row\) - var\(--sb-icon\)\) \/ 2\)/);
+  assert.match(block, /--sb-band: calc\(var\(--sb-row\) \+ 2 \* var\(--sb-pad\)\)/);
+  assert.match(block, /--sb-section: calc\(var\(--sb-row\) \/ 2\)/);
+  assert.match(css, /\(pointer: coarse\) \{\s*\.sidebar-font \{ --sb-row: 44px; \}/);
+  assert.match(css, /\.sb-group \{[^}]*gap: 0;/);
+  assert.match(css, /\.sb-row, \.sb-head, \.history-entry, \.sb-bookmark-row \{[^}]*min-height: var\(--sb-row\); padding: 0 var\(--sb-inset\); border-radius: var\(--sb-radius\);/);
+  assert.match(css, /\.history-delete \{[^}]*right: 0;[^}]*width: var\(--sb-row\); height: var\(--sb-row\)/);
+  assert.match(css, /\.sb-avatar \{[^}]*width: var\(--sb-icon\); height: var\(--sb-icon\)/);
+  assert.doesNotMatch(css, /\.sb-list-row:hover :is\(\.history-entry, \.sb-bookmark-row\) \{ padding-right/);
+  assert.doesNotMatch(css, /sb-new-chat:hover \.sb-new-icon|unit-selector-trigger:hover \.unit-icon/);
 });
 
 test('sidebar reload shows only in the installed PWA and sections have no divider', () => {

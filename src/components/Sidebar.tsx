@@ -146,15 +146,15 @@ export function Sidebar({
     const toggle = saved ? setShowBookmarks : setShowHistory;
     return (
       <button
-          type="button"
-          onClick={() => { setRevealed(null); toggle(v => !v); }}
-          aria-expanded={expanded}
-          className="sb-head is-button"
-        >
-          <Icon size={18} aria-hidden="true" />
-          <span>{label}</span>
-          {saved && isOffline && <span className="offline-pill"><WifiOff size={12} /> offline</span>}
-          <ChevronRight size={16} aria-hidden="true" className={cn("sb-chevron transition-transform duration-200", expanded && "rotate-90")} />
+        type="button"
+        onClick={() => { setRevealed(null); toggle(v => !v); }}
+        aria-expanded={expanded}
+        className="sb-head is-button"
+      >
+        <Icon size={18} aria-hidden="true" />
+        <span>{label}</span>
+        {saved && isOffline && <span className="offline-pill"><WifiOff size={12} /> offline</span>}
+        <ChevronRight size={18} aria-hidden="true" className={cn("sb-chevron", expanded && "rotate-90")} />
       </button>
     );
   }
@@ -202,7 +202,7 @@ export function Sidebar({
       >
         <div style={{ width: SIDEBAR_W }} className="flex flex-col h-full">
 
-          <div className="sidebar-header flex items-center justify-between pl-5 pr-2 pb-2 shrink-0">
+          <div className="sidebar-header shrink-0">
             <img
               src={theme === 'dark' ? '/hexindo-wordmark-3d-dark-v2.webp' : '/hexindo-wordmark-3d-light-v2.webp'}
               alt="Hexindo"
@@ -210,7 +210,7 @@ export function Sidebar({
               height={88}
               className="sidebar-wordmark"
             />
-            <div className="flex items-center gap-1">
+            <div className="sb-header-actions">
               {installed && (
                 <button type="button" onClick={onRefresh} aria-label="Muat ulang aplikasi" title="Muat ulang aplikasi" disabled={refreshing}>
                   <RotateCw size={18} className={refreshing ? 'animate-spin' : ''} />
@@ -221,60 +221,60 @@ export function Sidebar({
                   onClick={onThemeToggle}
                   aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}
                 >
-                  {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+                  {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
                 </button>
               )}
               <button
                 onClick={onToggle}
                 aria-label="Tutup sidebar"
               >
-                {isMobile ? <X size={20} /> : <PanelLeft size={18} />}
+                {isMobile ? <X size={18} /> : <PanelLeft size={18} />}
               </button>
             </div>
           </div>
 
-          <div className="sb-content flex flex-col flex-1 min-h-0">
-            <div className="sb-actions shrink-0">
+          <div className="sb-content flex-1 min-h-0">
+            <div className="sb-group shrink-0">
               <button type="button" onClick={() => { setRevealed(null); onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat" aria-label="Chat baru">
                 <SquarePen className="sb-new-icon" size={18} aria-hidden="true" />
                 <span>Chat baru</span>
               </button>
-              <div className="sb-unit-selector">
-                <p className="sb-head"><Layers size={18} aria-hidden="true" /><span>Model unit</span></p>
-                <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
-                  aria-haspopup="dialog" aria-expanded={modelsOpen}>
-                  {family && <UnitIcon family={family.kind} width={40} />}
-                  <span className="unit-selector-name">
-                    <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
-                    <span>{family?.type}</span>
-                    <span className="sr-only">, ganti unit</span>
-                  </span>
-                  <ChevronsUpDown size={16} aria-hidden="true" />
-                </button>
-              </div>
+            </div>
+            <div className="sb-group sb-unit-selector shrink-0">
+              <p className="sb-head"><Layers size={18} aria-hidden="true" /><span>Model unit</span></p>
+              <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
+                aria-haspopup="dialog" aria-expanded={modelsOpen}>
+                {family && <UnitIcon family={family.kind} width={40} />}
+                <span className="unit-selector-name">
+                  <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
+                  <span>{family?.type}</span>
+                  <span className="sr-only">, ganti unit</span>
+                </span>
+                <ChevronsUpDown size={18} aria-hidden="true" />
+              </button>
             </div>
 
             {pocketItems.length > 0 && (
-              <div className="sb-saved shrink-0 px-2">
+              <div className="sb-group sb-saved shrink-0">
                 {listHeading('Bookmark')}
                 <AnimatePresence initial={false}>
                   {showBookmarks && (
                     <m.div
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.18 }}
+                      exit={{ height: 0, opacity: 0, transition: { duration: 0.15, ease: [0.32, 0.72, 0, 1] } }}
+                      transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
                       className="overflow-hidden"
                     >
-                      <div className="sb-bookmarks space-y-0.5 pb-1 overflow-y-auto overscroll-contain scrollbar-hide">
+                      <div className="sb-bookmarks overflow-y-auto overscroll-contain scrollbar-hide">
                         {pocketItems.map(item => (
                           <div key={item.id} className={cn("sb-list-row", revealed === 'b:' + item.id && "is-revealed")}>
                             <button
                               {...longPress('b:' + item.id)}
                               onClick={() => { if (pressed()) return; setRevealed(null); onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
-                              className="sb-bookmark-row w-full text-left rounded-[9px] transition-colors group/pbtn"
+                              className="sb-bookmark-row"
                             >
-                              <span className="block truncate text-[13.5px] text-[var(--text-secondary)] group-hover/pbtn:text-[var(--text-primary)] transition-colors">
+                              <span className="history-title">
                                 {pocketPreview(item.answer) || '(kosong)'}
                               </span>
                             </button>
@@ -284,7 +284,7 @@ export function Sidebar({
                                 aria-label={'Hapus dari Bookmark ' + pocketPreview(item.answer)}
                                 title="Hapus"
                               >
-                                <Trash2 size={16} />
+                                <Trash2 size={18} />
                               </button>
                             )}
                           </div>
@@ -296,60 +296,57 @@ export function Sidebar({
               </div>
             )}
 
-            <div className="sb-history-head shrink-0 px-2">
+            <div className="sb-group sb-history flex-1 min-h-0">
               {listHeading('Riwayat')}
-            </div>
-
-            <div className="flex-1 min-h-0 px-2 pb-2">
-              <AnimatePresence initial={false}>
-                {showHistory && (
-                  <m.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                    className="flex h-full flex-col"
-                  >
-                    {sessions.length === 0 ? (
-                      <div className="px-2 py-3 text-center">
-                        <p className="text-[13px] text-[var(--text-muted)]">Belum ada percakapan</p>
-                      </div>
-                    ) : (
-                      <div className="sb-history-list space-y-0.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide" role="region" aria-label="Daftar riwayat">
-                        {sessions.map(session => {
-                          const isActive = session.id === currentSessionId;
-                          return (
-                            <div key={session.id} className={cn("sb-list-row", revealed === 's:' + session.id && "is-revealed")}>
-                              <button
-                                {...longPress('s:' + session.id)}
-                                aria-current={isActive ? "page" : undefined}
-                                onClick={() => { if (pressed()) return; setRevealed(null); onSelectSession(session.id); if (isMobile) onToggle(); }}
-                                className="history-entry"
-                              >
-                                <span className="history-copy">
-                                  <span className="history-title" title={session.title}>{session.title}</span>
-                                  <span className="history-meta">{session.model}</span>
-                                </span>
-                              </button>
-                              <button type="button" className="history-delete"
-                                onClick={() => { setRevealed(null); onDeleteSession(session.id); }}
-                                aria-label={"Hapus percakapan " + session.title}
-                                title="Hapus"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </m.div>
-                )}
-              </AnimatePresence>
+              <div className="flex-1 min-h-0">
+                <AnimatePresence initial={false}>
+                  {showHistory && (
+                    <m.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                      transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+                      className="flex h-full flex-col"
+                    >
+                      {sessions.length === 0 ? (
+                        <p className="sb-empty">Belum ada percakapan</p>
+                      ) : (
+                        <div className="sb-history-list flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide" role="region" aria-label="Daftar riwayat">
+                          {sessions.map(session => {
+                            const isActive = session.id === currentSessionId;
+                            return (
+                              <div key={session.id} className={cn("sb-list-row", revealed === 's:' + session.id && "is-revealed")}>
+                                <button
+                                  {...longPress('s:' + session.id)}
+                                  aria-current={isActive ? "page" : undefined}
+                                  onClick={() => { if (pressed()) return; setRevealed(null); onSelectSession(session.id); if (isMobile) onToggle(); }}
+                                  className="history-entry"
+                                >
+                                  <span className="history-copy">
+                                    <span className="history-title" title={session.title}>{session.title}</span>
+                                    <span className="history-meta">{session.model}</span>
+                                  </span>
+                                </button>
+                                <button type="button" className="history-delete"
+                                  onClick={() => { setRevealed(null); onDeleteSession(session.id); }}
+                                  aria-label={"Hapus percakapan " + session.title}
+                                  title="Hapus"
+                                >
+                                  <Trash2 size={18} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </m.div>
+                  )}
+                </AnimatePresence>
+              </div>
             </div>
           </div>
 
-          <div className="shrink-0 px-2 pt-2 pb-3 border-t border-[var(--border-main)] sidebar-footer-safe">
+          <div className="sidebar-footer shrink-0 border-t border-[var(--border-main)] sidebar-footer-safe">
             <div className="relative" ref={userMenuRef}>
               <button
                 onClick={() => setShowUserMenu(v => !v)}
@@ -364,7 +361,7 @@ export function Sidebar({
                   {user?.displayName || 'Operator'}
                   <span className="block truncate text-[var(--text-muted)]">{user?.role || 'Field Technician'}</span>
                 </span>
-                <ChevronsUpDown size={16} className="sb-chevron" />
+                <ChevronsUpDown size={18} className="sb-chevron" />
               </button>
 
               <AnimatePresence>
