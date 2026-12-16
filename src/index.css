@@ -133,7 +133,7 @@ img {
   animation: status-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
-:root { --chat-fs: 16px; --chat-lh: 1.72; --chat-h1: 22px; --chat-h2: 19px; --chat-h3: 17px; }
+:root { --chat-fs: 16px; --chat-lh: 1.72; --chat-h1: 22px; --chat-h2: 19px; --chat-h3: 17px; --tbl-fs: calc(var(--chat-fs) - 1px); --chat-sm: calc(var(--chat-fs) - 1px); }
 @media (max-width: 767px) {
   :root { --chat-fs: 14px; --chat-lh: 1.62; --chat-h1: 18px; --chat-h2: 16.5px; --chat-h3: 15px; }
 }
@@ -162,7 +162,7 @@ img {
 .markdown-body :is(h1, h2, h3) + .md-source { margin-top: -0.15em; }
 .markdown-body .md-cite {
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--chat-sm);
   font-weight: 500;
   letter-spacing: 0;
   word-spacing: normal;
@@ -184,7 +184,7 @@ img {
 }
 .markdown-body .md-price-src {
   display: inline-flex; align-items: center; gap: 0.4em;
-  font-family: inherit; font-size: 13px; font-weight: 500; text-decoration: none;
+  font-family: inherit; font-size: var(--chat-sm); font-weight: 500; text-decoration: none;
   color: var(--accent-active);
   background: color-mix(in srgb, var(--accent-main) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent-main) 24%, transparent);
@@ -195,8 +195,8 @@ img {
 .markdown-body .md-price-src:hover { background: color-mix(in srgb, var(--accent-main) 16%, transparent); }
 .markdown-body .md-val {
   font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 1em;
+  font-weight: 450;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--text-primary);
@@ -234,8 +234,8 @@ img {
 
 .markdown-body code {
   font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 1em;
+  font-weight: 450;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.07);
@@ -267,7 +267,6 @@ img {
   padding: 0.18em 0 0.18em 1em;
   border-left: 2.5px solid color-mix(in srgb, var(--accent-main) 72%, transparent);
   color: var(--text-body);
-  font-size: 14px;
 }
 .markdown-body blockquote p:last-child { margin-bottom: 0; }
 
@@ -331,7 +330,7 @@ img {
   word-spacing: normal;
   width: max-content; min-width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--tbl-fs);
   line-height: 1.55;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.005em;
@@ -345,7 +344,7 @@ img {
   padding: 10px 14px;
   text-align: left;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--tbl-fs);
   color: var(--text-secondary);
   border-bottom: 1px solid var(--tbl-border);
   white-space: nowrap;
@@ -383,6 +382,10 @@ img {
   color: var(--text-body);
   vertical-align: middle;
   line-height: 1.55;
+}
+@media (max-width: 767px) {
+  .markdown-body :is(thead th, tbody td) { padding: 9px 12px; }
+  .markdown-body tbody td { line-height: 1.5; }
 }
 
 .markdown-body tbody td:first-child {
@@ -684,7 +687,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 
 .markdown-body.answer-status {
   display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 4px 9px;
-  color: var(--text-muted); font: 500 15px/1.5 var(--font-sans); word-spacing: normal;
+  color: var(--text-muted); font: 450 var(--chat-fs)/1.5 var(--font-sans); word-spacing: normal;
 }
 @supports (background-clip: text) {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -698,7 +701,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   flex: none; width: 18px; height: 1.5em; color: var(--accent-ink);
   display: flex; align-items: center;
 }
-.activity-wait { grid-column: 2; font-size: 13px; color: var(--text-secondary); }
+.activity-wait { grid-column: 2; font-size: calc(var(--chat-fs) - 2px); color: var(--text-secondary); }
 .activity-label { width: fit-content; }
 .activity-mark svg { display: block; width: 100%; height: auto; overflow: visible; }
 @keyframes activity-caret { 50% { opacity: 0.18; } }
@@ -1136,13 +1139,13 @@ table.sticky-col-3 th:nth-child(3), table.sticky-col-3 td:nth-child(3) {
   box-shadow: inset -1px 0 0 var(--border-main), 6px 0 10px -6px rgba(0,0,0,0.12);
 }
 table.sticky-pn thead th { background: var(--tbl-head-bg); }
-.markdown-body td.md-price-note { color: var(--text-muted); font-weight: 400; font-size: 14px; }
-.markdown-body td.md-num { white-space: nowrap; font-family: var(--font-mono); font-size: 14px; font-weight: 500; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.markdown-body td.md-price { font-family: var(--font-mono); font-size: 14px; font-weight: 500; color: var(--text-primary); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.markdown-body td.md-price-note { color: var(--text-muted); font-weight: 400; font-size: var(--tbl-fs); }
+.markdown-body td.md-num { white-space: nowrap; font-family: var(--font-mono); font-size: var(--tbl-fs); font-weight: 400; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.markdown-body td.md-price { font-family: var(--font-mono); font-size: var(--tbl-fs); font-weight: 400; color: var(--text-primary); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .markdown-body tbody td, .markdown-body td.md-text { white-space: nowrap; }
 .markdown-body td.md-long { white-space: normal; min-width: 15em; max-width: 20em; }
-.markdown-body table code { font-family: var(--font-mono); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-primary); background: transparent; padding: 0; border-radius: 4px; }
-.markdown-body table code.code-copy { font-size: 14px; background: transparent; padding: 0; }
+.markdown-body table code { font-family: var(--font-mono); font-size: var(--tbl-fs); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-primary); background: transparent; padding: 0; border-radius: 4px; }
+.markdown-body table code.code-copy { font-size: var(--tbl-fs); background: transparent; padding: 0; }
 @media (hover: hover) {
   .markdown-body table code.code-copy:hover { background: color-mix(in srgb, var(--accent-main) 12%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-main) 12%, transparent); }
 }

@@ -7,15 +7,23 @@ const css = read('index.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].trim() === selector).map(m => m[2]).join(';');
 const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1].trim();
 
-test('conversation prose is 16px desktop, 14px phone, with compact 14px technical data', () => {
+test('conversation prose is 16px desktop, 14px phone; tables one step smaller, inline values and the status line follow the prose', () => {
   assert.match(css, /:root \{ --chat-fs: 16px; --chat-lh: 1\.72;/);
   assert.match(css, /@media \(max-width: 767px\) \{\s*:root \{ --chat-fs: 14px; --chat-lh: 1\.62;/);
   for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
     assert.equal(property(selector, 'font-size'), 'var(--chat-fs)');
   }
-  for (const selector of ['.markdown-body table', '.markdown-body thead th', '.markdown-body code', '.markdown-body .md-val']) {
-    assert.equal(property(selector, 'font-size'), '14px');
+  assert.match(css, /--tbl-fs: calc\(var\(--chat-fs\) - 1px\)/);
+  for (const selector of ['.markdown-body table', '.markdown-body thead th', '.markdown-body table code', '.markdown-body td.md-num', '.markdown-body td.md-price']) {
+    assert.equal(property(selector, 'font-size'), 'var(--tbl-fs)');
   }
+  for (const selector of ['.markdown-body code', '.markdown-body .md-val']) {
+    assert.equal(property(selector, 'font-size'), '1em');
+  }
+  for (const selector of ['.markdown-body table code', '.markdown-body td.md-num', '.markdown-body td.md-price']) {
+    assert.equal(property(selector, 'font-weight'), '400');
+  }
+  assert.match(property('.markdown-body.answer-status', 'font'), /var\(--chat-fs\)/);
   assert.equal(property('.markdown-body', 'line-height'), 'var(--chat-lh)');
   assert.equal(property('.user-bubble', 'line-height'), '1.55');
   assert.equal(property('.pocket-question', 'line-height'), '1.6');
@@ -110,14 +118,14 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
 });
 
 test('table rows remain dense, nowrap and deliberately horizontally scrollable', () => {
-  assert.equal(property('.markdown-body table', 'font-size'), '14px');
+  assert.equal(property('.markdown-body table', 'font-size'), 'var(--tbl-fs)');
   assert.match(rule('.markdown-body table'), /width: max-content; min-width: 100%/);
   assert.equal(property('.markdown-table-wrap', 'overflow-x'), 'auto');
   assert.match(css, /\.markdown-body tbody td, \.markdown-body td\.md-text \{ white-space: nowrap; \}/);
   assert.match(css, /\.markdown-body td\.md-long \{ white-space: normal; min-width: 15em; max-width: 20em; \}/);
-  assert.equal(property('.markdown-body table code.code-copy', 'font-size'), '14px');
+  assert.equal(property('.markdown-body table code.code-copy', 'font-size'), 'var(--tbl-fs)');
   assert.equal(property('.markdown-body code', 'font-family'), 'var(--font-mono)');
-  assert.equal(property('.markdown-body code', 'font-size'), '14px');
+  assert.equal(property('.markdown-body code', 'font-size'), '1em');
   assert.equal(property('.markdown-body table code', 'font-family'), 'var(--font-mono)');
   assert.equal(property('.markdown-body td.md-num', 'font-family'), 'var(--font-mono)');
   assert.equal(property('.markdown-body td.md-price', 'font-family'), 'var(--font-mono)');

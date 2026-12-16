@@ -69,7 +69,7 @@ test('sans conversation has a distinct heading hierarchy and dense mono PN table
   assert.match(css, /\.markdown-body h2 \{ font-size: var\(--chat-h2\); \}/);
   assert.match(css, /\.markdown-body code \{\s*font-family: var\(--font-mono\)/);
   assert.match(css, /\.markdown-body table \{[^}]*width: max-content;\s*min-width: 100%/);
-  assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: 14px;/);
+  assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: var\(--tbl-fs\);/);
 });
 
 test('theme switch fades every color together, quickly, and stays instant for reduced motion', () => {
