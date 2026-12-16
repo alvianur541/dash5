@@ -2,10 +2,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, SquarePen, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, WifiOff } from 'lucide-react';
+import { PanelLeft, SquarePen, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History, Layers, WifiOff } from 'lucide-react';
 import { setRevealOrigin } from '../lib/revealOrigin';
 import { unitFamily, UnitIcon } from './UnitIcons';
-import { relativeTime } from '../lib/relativeTime';
 import { isStandalone } from '../lib/standalone';
 import { PocketItem } from '../services/storage';
 import { SupportModal } from './SupportModal';
@@ -14,8 +13,6 @@ import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { m, AnimatePresence } from 'motion/react';
 import { useAuth } from './AuthProvider';
 
-const shortDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
-const clockTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
 
 function pocketPreview(answer: string): string {
   return answer
@@ -111,6 +108,7 @@ export function Sidebar({
 
   function listHeading(label: 'Riwayat' | 'Bookmark') {
     const saved = label === 'Bookmark';
+    const Icon = saved ? Bookmark : History;
     const expanded = saved ? showBookmarks : showHistory;
     const toggle = saved ? setShowBookmarks : setShowHistory;
     const active = editing === label;
@@ -124,6 +122,7 @@ export function Sidebar({
           aria-expanded={expanded}
           className="sb-head is-button"
         >
+          <Icon size={18} aria-hidden="true" />
           <span>{label}</span>
           {saved && isOffline && <span className="offline-pill"><WifiOff size={12} /> offline</span>}
           <ChevronRight size={16} aria-hidden="true" className={cn("sb-chevron transition-transform duration-200", expanded && "rotate-90")} />
@@ -143,11 +142,6 @@ export function Sidebar({
   }
 
   const SIDEBAR_W = isMobile ? 300 : 276;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const period = (time: number) => time >= today.getTime() ? 'Hari ini'
-    : time >= today.getTime() - 86400000 ? 'Kemarin'
-    : time >= today.getTime() - 6 * 86400000 ? '7 hari terakhir' : 'Sebelumnya';
   const family = unitFamily(selectedModel);
 
   return (
@@ -224,14 +218,14 @@ export function Sidebar({
           <div className="sb-content flex flex-col flex-1 min-h-0">
             <div className="sb-actions shrink-0">
               <button type="button" onClick={() => { setEditing(null); onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat" aria-label="Chat baru">
-                <SquarePen className="sb-new-icon" size={20} aria-hidden="true" />
+                <SquarePen className="sb-new-icon" size={18} aria-hidden="true" />
                 <span>Chat baru</span>
               </button>
               <div className="sb-unit-selector">
-                <p className="sb-head">Model unit</p>
+                <p className="sb-head"><Layers size={18} aria-hidden="true" /><span>Model unit</span></p>
                 <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
                   aria-haspopup="dialog" aria-expanded={modelsOpen}>
-                  {family && <UnitIcon family={family.kind} width={48} />}
+                  {family && <UnitIcon family={family.kind} width={40} />}
                   <span className="unit-selector-name">
                     <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
                     <span>{family?.type}</span>
@@ -302,16 +296,10 @@ export function Sidebar({
                       </div>
                     ) : (
                       <div className="sb-history-list space-y-0.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide" role="region" aria-label="Daftar riwayat">
-                        {sessions.map((session, index) => {
-                          const group = period(session.updatedAt);
-                          const first = index === 0 || group !== period(sessions[index - 1].updatedAt);
-                          const time = group === 'Hari ini' ? relativeTime(session.updatedAt)
-                            : group === 'Kemarin' ? clockTime.format(session.updatedAt) : shortDate.format(session.updatedAt);
+                        {sessions.map(session => {
                           const isActive = session.id === currentSessionId;
                           return (
-                            <div key={session.id}>
-                              {first && <h3 className="history-group">{group}</h3>}
-                              <div className="sb-list-row">
+                            <div key={session.id} className="sb-list-row">
                                 <button
                                   aria-current={isActive ? "page" : undefined}
                                   onClick={() => { setEditing(null); onSelectSession(session.id); if (isMobile) onToggle(); }}
@@ -319,11 +307,7 @@ export function Sidebar({
                                 >
                                   <span className="history-copy">
                                     <span className="history-title" title={session.title}>{session.title}</span>
-                                    <span className="history-meta">
-                                      <span className="history-model">{session.model}</span>
-                                      <span>·</span>
-                                      <span>{time}</span>
-                                    </span>
+                                    <span className="history-meta">{session.model}</span>
                                   </span>
                                 </button>
                                 {editing === 'Riwayat' && (
@@ -334,7 +318,6 @@ export function Sidebar({
                                     <Trash2 size={16} />
                                   </button>
                                 )}
-                              </div>
                             </div>
                           );
                         })}

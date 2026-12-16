@@ -122,7 +122,9 @@ test('sidebar reload shows only in the installed PWA and sections have no divide
   assert.match(sidebar, /\{installed && \(\s*<button type="button" onClick=\{onRefresh\}/);
   assert.match(read('lib/standalone.ts'), /display-mode: standalone/);
   assert.doesNotMatch(css, /\.sb-unit-selector::before/);
-  assert.doesNotMatch(sidebar, /<(?:Layers|History|Icon)\b/);
+  assert.match(sidebar, /<Layers size=\{18\}/);
+  assert.match(sidebar, /<Icon size=\{18\}/);
+  assert.doesNotMatch(sidebar, /history-group|Hari ini|relativeTime/);
 });
 
 test('only voice-originated user messages receive the microphone indicator', () => {
