@@ -1,5 +1,6 @@
 
 import { useState, useEffect, useRef } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
 import { PanelLeft, SquarePen, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History, Layers, WifiOff } from 'lucide-react';
@@ -75,7 +76,8 @@ export function Sidebar({
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   const [showHistory, setShowHistory] = useState(true);
   const [showBookmarks, setShowBookmarks] = useState(false);
-  const [editing, setEditing] = useState<'Riwayat' | 'Bookmark' | null>(null);
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const press = useRef<{ x: number; y: number; timer: number; fired: boolean } | null>(null);
   const [showSupport, setShowSupport] = useState(false);
   const [installed] = useState(isStandalone);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -99,26 +101,53 @@ export function Sidebar({
   }, []);
 
   useEffect(() => {
-    if (isCollapsed) setEditing(null);
+    if (isCollapsed) setRevealed(null);
   }, [isCollapsed]);
 
-  useEffect(() => {
-    if ((editing === 'Riwayat' && sessions.length === 0) || (editing === 'Bookmark' && pocketItems.length === 0)) setEditing(null);
-  }, [editing, sessions.length, pocketItems.length]);
+  function endPress() {
+    if (press.current && !press.current.fired) {
+      clearTimeout(press.current.timer);
+      press.current = null;
+    }
+  }
+
+  function longPress(key: string) {
+    return {
+      onPointerDown: (e: ReactPointerEvent) => {
+        if (e.pointerType === 'mouse') return;
+        endPress();
+        const timer = window.setTimeout(() => {
+          if (press.current) press.current.fired = true;
+          setRevealed(key);
+          navigator.vibrate?.(10);
+        }, 450);
+        press.current = { x: e.clientX, y: e.clientY, timer, fired: false };
+      },
+      onPointerMove: (e: ReactPointerEvent) => {
+        const p = press.current;
+        if (p && !p.fired && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) endPress();
+      },
+      onPointerUp: endPress,
+      onPointerCancel: endPress,
+      onContextMenu: (e: { preventDefault: () => void }) => { if (press.current) e.preventDefault(); },
+    };
+  }
+
+  function pressed() {
+    if (!press.current?.fired) return false;
+    press.current = null;
+    return true;
+  }
 
   function listHeading(label: 'Riwayat' | 'Bookmark') {
     const saved = label === 'Bookmark';
     const Icon = saved ? Bookmark : History;
     const expanded = saved ? showBookmarks : showHistory;
     const toggle = saved ? setShowBookmarks : setShowHistory;
-    const active = editing === label;
-    const canEdit = saved ? !!onDeletePocketItem : sessions.length > 0;
-    const action = active ? 'Selesai' : 'Edit';
     return (
-      <div className="sb-list-heading">
-        <button
+      <button
           type="button"
-          onClick={() => { setEditing(null); toggle(v => !v); }}
+          onClick={() => { setRevealed(null); toggle(v => !v); }}
           aria-expanded={expanded}
           className="sb-head is-button"
         >
@@ -126,18 +155,7 @@ export function Sidebar({
           <span>{label}</span>
           {saved && isOffline && <span className="offline-pill"><WifiOff size={12} /> offline</span>}
           <ChevronRight size={16} aria-hidden="true" className={cn("sb-chevron transition-transform duration-200", expanded && "rotate-90")} />
-        </button>
-        {expanded && canEdit && (
-          <button
-            type="button"
-            className="sb-edit"
-            aria-label={action + ' ' + label}
-            onClick={() => setEditing(active ? null : label)}
-          >
-            {action}
-          </button>
-        )}
-      </div>
+      </button>
     );
   }
 
@@ -165,9 +183,9 @@ export function Sidebar({
         inert={isCollapsed}
         aria-label="Menu samping"
         onKeyDown={e => {
-          if (e.key === 'Escape' && editing) {
+          if (e.key === 'Escape' && revealed) {
             e.stopPropagation();
-            setEditing(null);
+            setRevealed(null);
           }
         }}
         initial={false}
@@ -217,7 +235,7 @@ export function Sidebar({
 
           <div className="sb-content flex flex-col flex-1 min-h-0">
             <div className="sb-actions shrink-0">
-              <button type="button" onClick={() => { setEditing(null); onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat" aria-label="Chat baru">
+              <button type="button" onClick={() => { setRevealed(null); onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat" aria-label="Chat baru">
                 <SquarePen className="sb-new-icon" size={18} aria-hidden="true" />
                 <span>Chat baru</span>
               </button>
@@ -250,19 +268,21 @@ export function Sidebar({
                     >
                       <div className="sb-bookmarks space-y-0.5 pb-1 overflow-y-auto overscroll-contain scrollbar-hide">
                         {pocketItems.map(item => (
-                          <div key={item.id} className="sb-list-row">
+                          <div key={item.id} className={cn("sb-list-row", revealed === 'b:' + item.id && "is-revealed")}>
                             <button
-                              onClick={() => { setEditing(null); onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
+                              {...longPress('b:' + item.id)}
+                              onClick={() => { if (pressed()) return; setRevealed(null); onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
                               className="sb-bookmark-row w-full text-left rounded-[9px] transition-colors group/pbtn"
                             >
                               <span className="block truncate text-[13.5px] text-[var(--text-secondary)] group-hover/pbtn:text-[var(--text-primary)] transition-colors">
                                 {pocketPreview(item.answer) || '(kosong)'}
                               </span>
                             </button>
-                            {editing === 'Bookmark' && (
+                            {onDeletePocketItem && (
                               <button type="button" className="history-delete"
-                                onClick={() => onDeletePocketItem?.(item.id)}
+                                onClick={() => { setRevealed(null); onDeletePocketItem(item.id); }}
                                 aria-label={'Hapus dari Bookmark ' + pocketPreview(item.answer)}
+                                title="Hapus"
                               >
                                 <Trash2 size={16} />
                               </button>
@@ -299,25 +319,25 @@ export function Sidebar({
                         {sessions.map(session => {
                           const isActive = session.id === currentSessionId;
                           return (
-                            <div key={session.id} className="sb-list-row">
-                                <button
-                                  aria-current={isActive ? "page" : undefined}
-                                  onClick={() => { setEditing(null); onSelectSession(session.id); if (isMobile) onToggle(); }}
-                                  className="history-entry"
-                                >
-                                  <span className="history-copy">
-                                    <span className="history-title" title={session.title}>{session.title}</span>
-                                    <span className="history-meta">{session.model}</span>
-                                  </span>
-                                </button>
-                                {editing === 'Riwayat' && (
-                                  <button type="button" className="history-delete"
-                                    onClick={() => onDeleteSession(session.id)}
-                                    aria-label={"Hapus percakapan " + session.title}
-                                  >
-                                    <Trash2 size={16} />
-                                  </button>
-                                )}
+                            <div key={session.id} className={cn("sb-list-row", revealed === 's:' + session.id && "is-revealed")}>
+                              <button
+                                {...longPress('s:' + session.id)}
+                                aria-current={isActive ? "page" : undefined}
+                                onClick={() => { if (pressed()) return; setRevealed(null); onSelectSession(session.id); if (isMobile) onToggle(); }}
+                                className="history-entry"
+                              >
+                                <span className="history-copy">
+                                  <span className="history-title" title={session.title}>{session.title}</span>
+                                  <span className="history-meta">{session.model}</span>
+                                </span>
+                              </button>
+                              <button type="button" className="history-delete"
+                                onClick={() => { setRevealed(null); onDeleteSession(session.id); }}
+                                aria-label={"Hapus percakapan " + session.title}
+                                title="Hapus"
+                              >
+                                <Trash2 size={16} />
+                              </button>
                             </div>
                           );
                         })}
