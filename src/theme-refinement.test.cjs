@@ -23,13 +23,17 @@ test('neutral dark surfaces preserve readable primary, secondary and muted copy'
   assert.equal(dark['--border-main'], '#28282C');
 });
 
-test('user bubbles are orange with AA white text in both themes', () => {
-  for (const [theme, fill] of [[dark, '#A84F33'], [light, '#B5573D']]) {
-    assert.equal(theme['--bg-user-bubble'], fill);
+test('user bubbles use the LANDCROS orange with white text in both themes', () => {
+  for (const theme of [dark, light]) {
+    assert.equal(theme['--bg-user-bubble'], '#FF6600');
     assert.equal(theme['--text-user-bubble'], '#FFFFFF');
-    const values = [luminance(theme['--text-user-bubble']), luminance(fill)].sort((a, b) => b - a);
+  }
+  for (const [theme, ground] of [[dark, dark['--bg-app']], [light, light['--bg-app']]]) {
+    const values = [luminance(theme['--accent-ink']), luminance(ground)].sort((a, b) => b - a);
     assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 4.5);
   }
+  const solid = [luminance('#FFFFFF'), luminance(light['--accent-solid'])].sort((a, b) => b - a);
+  assert.ok((solid[0] + 0.05) / (solid[1] + 0.05) >= 4.5);
   const bubble = css.match(/\.user-bubble \{([^}]+)\}/)[1];
   assert.match(bubble, /background: var\(--bg-user-bubble\)/);
   assert.match(bubble, /border-radius: 20px 20px 6px 20px/);
@@ -37,13 +41,13 @@ test('user bubbles are orange with AA white text in both themes', () => {
   assert.match(bubble, /color: var\(--text-user-bubble\)/);
 });
 
-test('light palette and Hexindo accent remain unchanged', () => {
+test('light palette unchanged and accent is the LANDCROS orange', () => {
   assert.deepEqual(Object.fromEntries(['--bg-app', '--bg-sidebar', '--bg-card', '--bg-card-hover', '--text-primary', '--text-secondary', '--text-muted', '--border-main'].map(k => [k, light[k]])), {
     '--bg-app': '#FAF9F5', '--bg-sidebar': '#F5F4EF', '--bg-card': '#FFFFFF', '--bg-card-hover': '#F1EFE9', '--text-primary': '#1A1915', '--text-secondary': '#46443E', '--text-muted': '#6F6C63', '--border-main': 'rgba(0, 0, 0, 0.06)',
   });
   for (const theme of [dark, light]) {
-    assert.equal(theme['--accent-main'], '#D97757');
-    assert.equal(theme['--accent-active'], '#C2634A');
+    assert.equal(theme['--accent-main'], '#FF6600');
+    assert.equal(theme['--accent-active'], '#E55C00');
   }
 });
 

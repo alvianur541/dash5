@@ -11,7 +11,7 @@ const BODY_INK = '#33312C';
 const MUTED = '#6F6C63';
 const LINE = '#E3DFD6';
 const HEAD_BG = '#F3F0E9';
-const ACCENT = '#D97757';
+const ACCENT = '#FF6600';
 const PAPER = '#FFFFFF';
 
 const SANS = '"Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif';
