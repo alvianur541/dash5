@@ -130,7 +130,7 @@ test('sidebar geometry comes from five knobs: one spine, touching rows, mirrored
   assert.match(css, /\.sb-group \{[^}]*gap: 0;/);
   assert.match(css, /\.sb-row, \.sb-head, \.history-entry, \.sb-bookmark-row \{[^}]*min-height: var\(--sb-row\); padding: 0 var\(--sb-inset\); border-radius: var\(--sb-radius\);/);
   assert.match(css, /\.history-delete \{[^}]*right: 0;[^}]*width: var\(--sb-row\); height: var\(--sb-row\)/);
-  assert.match(css, /\.sb-avatar \{[^}]*width: var\(--sb-icon\); height: var\(--sb-icon\)/);
+  assert.match(css, /\.sb-avatar \{[^}]*width: var\(--sb-avatar\); height: var\(--sb-avatar\);[^}]*margin-inline: calc\(\(var\(--sb-media\) - var\(--sb-avatar\)\) \/ 2\)/);
   assert.doesNotMatch(css, /\.sb-list-row:hover :is\(\.history-entry, \.sb-bookmark-row\) \{ padding-right/);
   assert.doesNotMatch(css, /sb-new-chat:hover \.sb-new-icon|unit-selector-trigger:hover \.unit-icon/);
 });
