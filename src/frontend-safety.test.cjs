@@ -125,7 +125,7 @@ test('sidebar geometry comes from five knobs: one spine, touching rows, mirrored
   assert.deepEqual(knobs.slice(0, 5), ['pad', 'icon', 'gap', 'row', 'radius']);
   assert.match(block, /--sb-inset: calc\(\(var\(--sb-row\) - var\(--sb-icon\)\) \/ 2\)/);
   assert.match(block, /--sb-band: calc\(var\(--sb-row\) \+ 2 \* var\(--sb-pad\)\)/);
-  assert.match(block, /--sb-section: calc\(var\(--sb-row\) \/ 2\)/);
+  assert.match(block, /--sb-section: calc\(var\(--sb-row\) \/ 4\)/);
   assert.match(css, /\(pointer: coarse\) \{\s*\.sidebar-font \{ --sb-row: 44px; \}/);
   assert.match(css, /\.sb-group \{[^}]*gap: 0;/);
   assert.match(css, /\.sb-row, \.sb-head, \.history-entry, \.sb-bookmark-row \{[^}]*min-height: var\(--sb-row\); padding: 0 var\(--sb-inset\); border-radius: var\(--sb-radius\);/);

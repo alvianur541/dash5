@@ -323,8 +323,7 @@ export function Sidebar({
                                   className="history-entry"
                                 >
                                   <span className="history-copy">
-                                    <span className="history-title" title={session.title}>{session.title}</span>
-                                    <span className="history-meta">{session.model}</span>
+                                    <span className="history-title" title={session.title + ' · ' + session.model}>{session.title}</span>
                                   </span>
                                 </button>
                                 <button type="button" className="history-delete"

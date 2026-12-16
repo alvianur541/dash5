@@ -442,12 +442,12 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   --sb-pad: 8px;
   --sb-icon: 18px;
   --sb-gap: 10px;
-  --sb-row: 40px;
+  --sb-row: 36px;
   --sb-radius: 8px;
   --sb-inset: calc((var(--sb-row) - var(--sb-icon)) / 2);
   --sb-spine: calc(var(--sb-pad) + var(--sb-row) / 2);
   --sb-band: calc(var(--sb-row) + 2 * var(--sb-pad));
-  --sb-section: calc(var(--sb-row) / 2);
+  --sb-section: calc(var(--sb-row) / 4);
   --sb-tall: calc(var(--sb-row) + var(--sb-pad));
   --sb-fade: calc(var(--sb-row) - var(--sb-inset));
   --sb-hover: color-mix(in srgb, var(--text-primary) 5%, transparent);
@@ -477,7 +477,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 
 .sb-content {
   display: flex; flex-direction: column; gap: var(--sb-section);
-  padding: calc(var(--sb-section) - var(--sb-pad)) var(--sb-pad) var(--sb-pad);
+  padding: max(0px, calc(var(--sb-section) - var(--sb-pad))) var(--sb-pad) var(--sb-pad);
 }
 .sb-group { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 
@@ -497,17 +497,15 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .sb-list-row { position: relative; }
 .history-entry, .sb-bookmark-row { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .history-entry {
-  min-height: var(--sb-tall); padding-block: calc(var(--sb-pad) / 2); color: var(--text-body);
-  font-size: 14px; font-weight: 450; line-height: 20px;
+  color: var(--text-body); font-size: 14px; font-weight: 450; line-height: 20px;
 }
 .sb-bookmark-row { color: var(--text-secondary); font-size: 14px; font-weight: 450; }
-.history-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.history-copy { min-width: 0; flex: 1; display: flex; }
 .history-title { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .history-entry[aria-current="page"] {
   background-color: color-mix(in srgb, var(--accent-main) 10%, transparent);
   color: var(--text-primary); font-weight: 600;
 }
-.history-meta { font-size: 12px; line-height: 16px; color: var(--text-muted); font-weight: 450; }
 .sb-empty { padding: var(--sb-pad) var(--sb-inset); font-size: 13px; color: var(--text-muted); }
 .history-delete {
   position: absolute; top: 50%; right: 0; transform: translateY(-50%);
