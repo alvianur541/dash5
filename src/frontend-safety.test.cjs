@@ -107,6 +107,15 @@ test('sidebar keeps the unit picker above the scrollable history without search'
   assert.match(sidebar.slice(list), /^className="sb-history-list[^>]*min-h-0 overflow-y-auto overscroll-contain[^>]*aria-label="Daftar riwayat"/);
 });
 
+test('sidebar delete buttons appear only in edit mode, which stays open across deletes', () => {
+  const sidebar = read('components/Sidebar.tsx');
+  assert.match(sidebar, /editing === 'Riwayat' && \(\s*<button type="button" className="history-delete"/);
+  assert.match(sidebar, /editing === 'Bookmark' && \(\s*<button type="button" className="history-delete"/);
+  assert.match(sidebar, /onClick=\{\(\) => onDeleteSession\(session\.id\)\}/);
+  assert.match(sidebar, /onClick=\{\(\) => onDeletePocketItem\?\.\(item\.id\)\}/);
+  assert.match(sidebar, /sessions\.length === 0\)[^\n]*setEditing\(null\)/);
+});
+
 test('only voice-originated user messages receive the microphone indicator', () => {
   const input = read('components/MessageInput.tsx');
   const chat = read('components/ChatWindow.tsx');
