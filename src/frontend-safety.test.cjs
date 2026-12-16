@@ -98,10 +98,11 @@ test('mobile sidebar drawer is sized by the app container, not the iOS initial c
 
 test('sidebar keeps the unit picker and search outside the history scroller', () => {
   const sidebar = read('components/Sidebar.tsx');
+  const action = sidebar.indexOf('className="sb-row sb-new-chat"');
   const picker = sidebar.indexOf('className="sb-unit-selector"');
   const search = sidebar.indexOf('className="history-search');
   const list = sidebar.indexOf('ref={historyList}');
-  assert.ok(picker > 0 && picker < search && search < list);
+  assert.ok(action > 0 && action < search && search < picker && picker < list);
   assert.doesNotMatch(sidebar.slice(0, picker), /overflow-y-auto/);
   assert.match(sidebar.slice(list), /^ref={historyList}[^>]*min-h-0 overflow-y-auto overscroll-contain[^>]*aria-label="Daftar riwayat"/);
 });

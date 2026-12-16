@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, Plus, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Layers3, Sun, Moon, Bookmark, History as HistoryIcon, Search, WifiOff } from 'lucide-react';
+import { PanelLeft, SquarePen, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, MessageSquare, Search, WifiOff } from 'lucide-react';
 import { setRevealOrigin } from '../lib/revealOrigin';
 import { unitFamily, UnitIcon } from './UnitIcons';
 import { relativeTime } from '../lib/relativeTime';
@@ -12,6 +12,8 @@ import { ChangePasswordDialog } from './ChangePasswordDialog';
 
 import { m, AnimatePresence } from 'motion/react';
 import { useAuth } from './AuthProvider';
+
+const clockTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
 
 function pocketPreview(answer: string): string {
   return answer
@@ -70,8 +72,9 @@ export function Sidebar({
 }: SidebarProps) {
   const [historyQuery, setHistoryQuery] = useState('');
   const historyList = useRef<HTMLDivElement>(null);
-  const filteredSessions = historyQuery.trim()
-    ? sessions.filter(s => (s.title + ' ' + s.model).toLowerCase().includes(historyQuery.trim().toLowerCase()))
+  const query = historyQuery.trim().toLowerCase();
+  const filteredSessions = query
+    ? sessions.filter(s => (s.title + ' ' + s.model).toLowerCase().includes(query))
     : sessions;
   const { user, logout } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -99,6 +102,12 @@ export function Sidebar({
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
   }, []);
+
+  function updateSearch(value: string) {
+    setHistoryQuery(value);
+    setShowHistory(true);
+    historyList.current?.scrollTo(0, 0);
+  }
 
   const SIDEBAR_W = isMobile ? 300 : 276;
   const today = new Date();
@@ -142,7 +151,7 @@ export function Sidebar({
       >
         <div style={{ width: SIDEBAR_W }} className="flex flex-col h-full">
 
-          <div className="sidebar-header flex items-center justify-between pl-[18px] pr-3 pb-3 shrink-0">
+          <div className="sidebar-header flex items-center justify-between pl-5 pr-2 pb-2 shrink-0">
             <img
               src={theme === 'dark' ? '/hexindo-wordmark-3d-dark-v2.webp' : '/hexindo-wordmark-3d-light-v2.webp'}
               alt="Hexindo"
@@ -152,38 +161,59 @@ export function Sidebar({
             />
             <div className="flex items-center gap-1">
               <button type="button" onClick={onRefresh} aria-label="Muat ulang aplikasi" title="Muat ulang aplikasi" disabled={refreshing}>
-                <RotateCw size={16} className={refreshing ? 'animate-spin' : ''} />
+                <RotateCw size={18} className={refreshing ? 'animate-spin' : ''} />
               </button>
               {onThemeToggle && (
                 <button
                   onClick={onThemeToggle}
-                  className="p-1.5 hover:bg-white/8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                   aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}
                 >
-                  {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+                  {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
                 </button>
               )}
               <button
                 onClick={onToggle}
-                className="p-1.5 hover:bg-white/8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                 aria-label="Tutup sidebar"
               >
-                {isMobile ? <X size={19} /> : <PanelLeft size={17} />}
+                {isMobile ? <X size={20} /> : <PanelLeft size={18} />}
               </button>
             </div>
           </div>
 
           <div className="sb-content flex flex-col flex-1 min-h-0">
             <div className="sb-actions shrink-0">
-              <div className="px-2 pt-1 shrink-0">
-                <button onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat" aria-label="Chat baru">
-                  <span className="sb-new-icon"><Plus size={15} strokeWidth={2.25} /></span>
-                  <span>Chat baru</span>
-                </button>
-              </div>
-
+              <button type="button" onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat" aria-label="Chat baru">
+                <SquarePen className="sb-new-icon" size={20} aria-hidden="true" />
+                <span>Chat baru</span>
+              </button>
+              {(sessions.length > 0 || historyQuery) && (
+                <div className="history-search">
+                  <Search size={20} aria-hidden="true" />
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    inputMode="search"
+                    enterKeyHint="search"
+                    value={historyQuery}
+                    onFocus={() => setShowHistory(true)}
+                    onChange={e => updateSearch(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Escape' && historyQuery) {
+                        e.stopPropagation();
+                        updateSearch('');
+                      }
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
+                    }}
+                    placeholder="Cari riwayat"
+                    aria-label="Cari riwayat"
+                  />
+                  {historyQuery && (
+                    <button type="button" onClick={() => updateSearch('')} aria-label="Hapus pencarian"><X size={16} /></button>
+                  )}
+                </div>
+              )}
               <div className="sb-unit-selector">
-                <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
+                <p className="sb-head">Model unit</p>
                 <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
                   aria-haspopup="dialog" aria-expanded={modelsOpen}>
                   {family && <UnitIcon family={family.kind} width={48} />}
@@ -192,24 +222,23 @@ export function Sidebar({
                     <span>{family?.type}</span>
                     <span className="sr-only">, ganti unit</span>
                   </span>
-                  <ChevronsUpDown size={15} aria-hidden="true" />
+                  <ChevronsUpDown size={16} aria-hidden="true" />
                 </button>
               </div>
             </div>
 
             {pocketItems.length > 0 && (
               <div className="sb-saved shrink-0 px-2">
-                <div className="sb-divider border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
                 <button
                   type="button"
                   onClick={() => setShowBookmarks(v => !v)}
                   aria-expanded={showBookmarks}
                   className="sb-head is-button"
                 >
-                  <Bookmark size={17} />
+                  <Bookmark size={20} aria-hidden="true" />
                   <span>Bookmark</span>
                   {isOffline && <span className="offline-pill"><WifiOff size={9} /> tersimpan offline</span>}
-                  <ChevronRight size={14} className={cn("sb-chevron ml-auto transition-transform duration-200", showBookmarks && "rotate-90")} />
+                  <ChevronRight size={16} aria-hidden="true" className={cn("sb-chevron ml-auto transition-transform duration-200", showBookmarks && "rotate-90")} />
                 </button>
                 <AnimatePresence initial={false}>
                   {showBookmarks && (
@@ -225,7 +254,7 @@ export function Sidebar({
                           <div key={item.id} className="relative group/pocket">
                             <button
                               onClick={() => { onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
-                              className="w-full text-left pl-[37px] py-2 rounded-[9px] transition-colors duration-100 pr-10 hover:bg-white/5 active:bg-white/8 group/pbtn"
+                              className="sb-bookmark-row w-full text-left rounded-[9px] transition-colors group/pbtn"
                             >
                               <span className="block truncate text-[13.5px] text-[var(--text-secondary)] group-hover/pbtn:text-[var(--text-primary)] transition-colors">
                                 {pocketPreview(item.answer) || '(kosong)'}
@@ -233,14 +262,11 @@ export function Sidebar({
                             </button>
                             <button
                               onClick={(e) => { e.stopPropagation(); onDeletePocketItem?.(item.id); }}
-                              className={cn(
-                                "absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-all flex items-center justify-center",
-                                isMobile ? "w-9 h-9 opacity-100" : "w-7 h-7 opacity-0 group-hover/pocket:opacity-100 focus-visible:opacity-100"
-                              )}
+                              className="history-delete absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-all flex items-center justify-center"
                               title="Hapus dari Bookmark"
                               aria-label="Hapus dari Bookmark"
                             >
-                              <Trash2 size={isMobile ? 14 : 12} />
+                              <Trash2 size={16} />
                             </button>
                           </div>
                         ))}
@@ -252,16 +278,14 @@ export function Sidebar({
             )}
 
             <div className="sb-history-head shrink-0 px-2">
-              <div className="sb-divider border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
               <button
                 type="button"
                 onClick={() => setShowHistory(v => !v)}
                 aria-expanded={showHistory}
                 className="sb-head is-button"
               >
-                <HistoryIcon size={17} />
                 <span>Riwayat</span>
-                <ChevronRight size={14} className={cn("sb-chevron ml-auto transition-transform duration-200", showHistory && "rotate-90")} />
+                <ChevronRight size={16} aria-hidden="true" className={cn("sb-chevron ml-auto transition-transform duration-200", showHistory && "rotate-90")} />
               </button>
             </div>
 
@@ -275,23 +299,6 @@ export function Sidebar({
                     transition={{ duration: 0.15 }}
                     className="flex h-full flex-col"
                   >
-                    {(sessions.length > 1 || historyQuery) && (
-                      <div className="history-search shrink-0">
-                        <Search size={15} className="shrink-0 text-[var(--text-muted)]" />
-                        <input
-                          value={historyQuery}
-                          onChange={e => {
-                            setHistoryQuery(e.target.value);
-                            historyList.current?.scrollTo(0, 0);
-                          }}
-                          placeholder="Cari riwayat…"
-                          aria-label="Cari riwayat"
-                        />
-                        {historyQuery && (
-                          <button onClick={() => setHistoryQuery('')} aria-label="Hapus pencarian" className="text-[var(--text-muted)]"><X size={12} /></button>
-                        )}
-                      </div>
-                    )}
                     {sessions.length === 0 ? (
                       <div className="px-2 py-3 text-center">
                         <p className="text-[13px] text-[var(--text-muted)]">Belum ada percakapan</p>
@@ -301,7 +308,7 @@ export function Sidebar({
                         <p className="text-[13px] text-[var(--text-muted)]">Tidak ada yang cocok</p>
                       </div>
                     ) : (
-                      <div ref={historyList} className="space-y-0.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide" role="region" aria-label="Daftar riwayat">
+                      <div ref={historyList} className="sb-history-list space-y-0.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide" role="region" aria-label="Daftar riwayat">
                         {filteredSessions.map((session, index) => {
                           const group = period(session.updatedAt);
                           const first = index === 0 || group !== period(filteredSessions[index - 1].updatedAt);
@@ -313,22 +320,15 @@ export function Sidebar({
                                 <button
                                   aria-current={isActive ? "page" : undefined}
                                   onClick={() => { onSelectSession(session.id); if (isMobile) onToggle(); }}
-                                  className={cn(
-                                    "w-full flex items-start gap-[10px] text-left pl-[10px] py-2 rounded-[9px] text-[14px] transition-colors duration-100 pr-11 active:bg-white/8",
-                                    isActive
-                                      ? "bg-[var(--accent-active)]/10 text-[var(--text-primary)] font-medium"
-                                      : "text-[var(--text-secondary)] hover:bg-white/5 hover:text-[var(--text-primary)]"
-                                  )}
+                                  className="history-entry"
                                 >
-                                  <span className="w-[17px] h-[20px] shrink-0 flex items-center justify-center">
-                                    <span className={cn("sb-dot", isActive && "is-on")} />
-                                  </span>
+                                  <MessageSquare size={20} aria-hidden="true" />
                                   <span className="flex flex-col min-w-0 gap-[3px]">
-                                    <span className="block truncate">{session.title}</span>
+                                    <span className="history-title" title={session.title}>{session.title}</span>
                                     <span className="history-meta">
                                       <span className="history-model">{session.model}</span>
                                       <span>·</span>
-                                      <span>{relativeTime(session.updatedAt)}</span>
+                                      <span>{group === 'Kemarin' ? clockTime.format(session.updatedAt) : relativeTime(session.updatedAt)}</span>
                                     </span>
                                   </span>
                                 </button>
@@ -339,7 +339,7 @@ export function Sidebar({
                                   title="Hapus sesi"
                                   aria-label={"Hapus percakapan " + session.title}
                                 >
-                                  <Trash2 size={14} />
+                                  <Trash2 size={16} />
                                 </button>
                               </div>
                             </div>
@@ -364,11 +364,11 @@ export function Sidebar({
                 <div className="sb-avatar">
                   {(user?.displayName || 'U')[0]}
                 </div>
-                <span className="flex-1 min-w-0 truncate text-left">
+                <span className="sb-account flex-1 min-w-0 truncate text-left">
                   {user?.displayName || 'Operator'}
-                  <span className="text-[var(--text-muted)]"> · {user?.role || 'Field Technician'}</span>
+                  <span className="block truncate text-[var(--text-muted)]">{user?.role || 'Field Technician'}</span>
                 </span>
-                <ChevronsUpDown size={14} className="sb-chevron" />
+                <ChevronsUpDown size={16} className="sb-chevron" />
               </button>
 
               <AnimatePresence>
