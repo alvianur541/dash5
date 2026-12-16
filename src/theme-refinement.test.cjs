@@ -23,20 +23,18 @@ test('neutral dark surfaces preserve readable primary, secondary and muted copy'
   assert.equal(dark['--border-main'], '#28282C');
 });
 
-test('user bubbles have dedicated neutral surfaces and AA body text in both themes', () => {
-  for (const [theme, fill, border] of [[dark, '#2A2A2E', '#3B3B40'], [light, '#E5E1D8', '#D3CEC3']]) {
+test('user bubbles are orange with AA white text in both themes', () => {
+  for (const [theme, fill] of [[dark, '#A84F33'], [light, '#B5573D']]) {
     assert.equal(theme['--bg-user-bubble'], fill);
-    assert.equal(theme['--border-user-bubble'], border);
-    const values = [luminance(theme['--text-primary']), luminance(fill)].sort((a, b) => b - a);
+    assert.equal(theme['--text-user-bubble'], '#FFFFFF');
+    const values = [luminance(theme['--text-user-bubble']), luminance(fill)].sort((a, b) => b - a);
     assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 4.5);
-    assert.notEqual(fill, theme['--bg-card-hover']);
   }
   const bubble = css.match(/\.user-bubble \{([^}]+)\}/)[1];
   assert.match(bubble, /background: var\(--bg-user-bubble\)/);
-  assert.match(bubble, /box-shadow: inset 0 0 0 1px var\(--border-user-bubble\)/);
-  assert.match(bubble, /padding: 10px 18px/);
-  assert.match(bubble, /font-size: 16px; font-weight: 400; line-height: 1\.65/);
-  assert.match(bubble, /color: var\(--text-primary\)/);
+  assert.match(bubble, /border-radius: 20px 20px 6px 20px/);
+  assert.match(bubble, /font-size: var\(--chat-fs\)/);
+  assert.match(bubble, /color: var\(--text-user-bubble\)/);
 });
 
 test('light palette and Hexindo accent remain unchanged', () => {
@@ -66,9 +64,9 @@ test('landing font roles use versioned self-hosted woff2 files', () => {
   assert.match(read('lib/tableImage.ts'), /const MONO = '"Geist Mono"/);
 });
 
-test('16px sans conversation has a distinct heading hierarchy and dense mono PN tables', () => {
-  assert.match(css, /\.markdown-body \{\s*font-family: var\(--font-sans\);\s*font-size: 16px/);
-  assert.match(css, /\.markdown-body h2 \{ font-size: 19px; \}/);
+test('sans conversation has a distinct heading hierarchy and dense mono PN tables', () => {
+  assert.match(css, /\.markdown-body \{\s*font-family: var\(--font-sans\);\s*font-size: var\(--chat-fs\)/);
+  assert.match(css, /\.markdown-body h2 \{ font-size: var\(--chat-h2\); \}/);
   assert.match(css, /\.markdown-body code \{\s*font-family: var\(--font-mono\)/);
   assert.match(css, /\.markdown-body table \{[^}]*width: max-content;\s*min-width: 100%/);
   assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: 14px;/);

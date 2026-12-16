@@ -7,16 +7,18 @@ const css = read('index.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].trim() === selector).map(m => m[2]).join(';');
 const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1].trim();
 
-test('conversation prose is 16px with compact 14px technical data', () => {
+test('conversation prose is 16px desktop, 14px phone, with compact 14px technical data', () => {
+  assert.match(css, /:root \{ --chat-fs: 16px; --chat-lh: 1\.72;/);
+  assert.match(css, /@media \(max-width: 767px\) \{\s*:root \{ --chat-fs: 14px; --chat-lh: 1\.62;/);
   for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
-    assert.equal(property(selector, 'font-size'), '16px');
+    assert.equal(property(selector, 'font-size'), 'var(--chat-fs)');
   }
   for (const selector of ['.markdown-body table', '.markdown-body thead th', '.markdown-body code', '.markdown-body .md-val']) {
     assert.equal(property(selector, 'font-size'), '14px');
   }
-  assert.equal(property('.markdown-body', 'line-height'), '1.72');
-  assert.equal(property('.user-bubble', 'line-height'), '1.65');
-  assert.equal(property('.pocket-question', 'line-height'), '1.65');
+  assert.equal(property('.markdown-body', 'line-height'), 'var(--chat-lh)');
+  assert.equal(property('.user-bubble', 'line-height'), '1.55');
+  assert.equal(property('.pocket-question', 'line-height'), '1.6');
   assert.doesNotMatch(css, /@media[^{}]*\{\s*\.markdown-body\s*\{/);
   assert.equal(property('body', 'font-size'), '14px');
 });
@@ -47,9 +49,10 @@ test('English price labels get the same table styling and image-footer notes as 
 });
 
 test('heading size, weight and spacing establish a relative hierarchy', () => {
-  const sizes = ['h1', 'h2', 'h3'].map(tag => parseFloat(property(`.markdown-body ${tag}`, 'font-size')));
-  assert.deepEqual(sizes, [22, 19, 17]);
-  assert.ok(sizes.every(size => size > 16));
+  for (const tag of ['h1', 'h2', 'h3']) assert.equal(property(`.markdown-body ${tag}`, 'font-size'), `var(--chat-${tag})`);
+  const phone = css.match(/:root \{ --chat-fs: 14px;[^}]+\}/)[0];
+  const sizes = ['fs', 'h3', 'h2', 'h1'].map(k => parseFloat(phone.match(new RegExp(`--chat-${k}: ([\\d.]+)px`))[1]));
+  assert.deepEqual(sizes, [...sizes].sort((a, b) => a - b));
   assert.match(css, /font-weight: 600;[\s\S]*margin-top: 1\.35em;\s*margin-bottom: 0\.5em/);
 });
 

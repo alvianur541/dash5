@@ -18,7 +18,7 @@
   --tbl-bg:         #121215;  --tbl-head-bg:    #18181C;  --tbl-border: #26262B;  --tbl-row-hover: #17171B;
   --accent-main:    #D97757;  --accent-active:  #C2634A;  --accent-solid:   #B5573D;  --accent-ink:     #D97757;
   --text-primary:   #F3F1EC;  --text-body: #DDDAD3;  --text-secondary: #C8C6C0;  --text-muted:     #A5A2AB;  --border-main:    #28282C;  --border-strong:  #3A3A40;
-  --bg-user-bubble: #2A2A2E;  --border-user-bubble: #3B3B40;
+  --bg-user-bubble: #A84F33;  --border-user-bubble: #B85C3E;  --text-user-bubble: #FFFFFF;
   --scroll-thumb:   rgba(255, 255, 255, 0.10);
   --scroll-thumb-hover: rgba(255, 255, 255, 0.18);
 
@@ -49,7 +49,7 @@
   --banner-warn:    #92400e;
   --banner-ok:      #047857;
   --banner-error:   #b91c1c;
-  --bg-user-bubble: #E5E1D8;  --border-user-bubble: #D3CEC3;
+  --bg-user-bubble: #B5573D;  --border-user-bubble: #A94F35;  --text-user-bubble: #FFFFFF;
   --scroll-thumb:   rgba(0, 0, 0, 0.10);
   --scroll-thumb-hover: rgba(0, 0, 0, 0.18);
 }
@@ -133,11 +133,16 @@ img {
   animation: status-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
+:root { --chat-fs: 16px; --chat-lh: 1.72; --chat-h1: 22px; --chat-h2: 19px; --chat-h3: 17px; }
+@media (max-width: 767px) {
+  :root { --chat-fs: 14px; --chat-lh: 1.62; --chat-h1: 18px; --chat-h2: 16.5px; --chat-h3: 15px; }
+}
+
 .markdown-body {
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: var(--chat-fs);
   font-weight: 400;
-  line-height: 1.72;
+  line-height: var(--chat-lh);
   color: var(--text-body);
   letter-spacing: -0.005em;
   word-spacing: normal;
@@ -297,9 +302,9 @@ img {
   margin-top: 1.35em;
   margin-bottom: 0.5em;
 }
-.markdown-body h1 { font-size: 22px; }
-.markdown-body h2 { font-size: 19px; }
-.markdown-body h3 { font-size: 17px; }
+.markdown-body h1 { font-size: var(--chat-h1); }
+.markdown-body h2 { font-size: var(--chat-h2); }
+.markdown-body h3 { font-size: var(--chat-h3); }
 
 .markdown-body > h1:first-child,
 .markdown-body > h2:first-child,
@@ -629,22 +634,23 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   gap: 7px;
   background: var(--bg-user-bubble);
   border: none;
-  box-shadow: inset 0 0 0 1px var(--border-user-bubble);
-  border-radius: 22px;
-  padding: 10px 18px;
+  box-shadow: inset 0 0 0 1px var(--border-user-bubble), 0 1px 2px rgb(0 0 0 / 0.08);
+  border-radius: 20px 20px 6px 20px;
+  padding: 9px 16px;
   font-family: var(--font-sans);
-  font-size: 16px; font-weight: 400; line-height: 1.65;
+  font-size: var(--chat-fs); font-weight: 450; line-height: 1.55;
   letter-spacing: -0.005em;
   word-spacing: normal;
-  color: var(--text-primary);
+  color: var(--text-user-bubble);
   user-select: text;
   overflow-wrap: anywhere;
 }
 .voice-message-icon {
   flex: 0 0 auto;
-  margin-top: 4px;
-  color: var(--text-muted);
+  margin-top: 0.22em;
+  color: color-mix(in srgb, var(--text-user-bubble) 75%, transparent);
 }
+.user-bubble::selection, .user-bubble ::selection { background: rgb(255 255 255 / 0.32); color: inherit; }
 .msg-ai { display: flex; flex-direction: column; align-items: flex-start; width: 100%; max-width: 100%; min-width: 0; }
 .ai-msg-wrap { width: 100%; max-width: 100%; min-width: 0; }
 .ai-actions {
@@ -799,8 +805,8 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
     background: var(--bg-card-hover); border: none; border-radius: 12px;
   }
 
-  .chat-messages-list { padding-top: 16px; gap: 20px; }
-  .user-bubble { padding: 9px 15px; border-radius: 20px; }
+  .chat-messages-list { padding-top: 16px; gap: 16px; }
+  .user-bubble { padding: 8px 14px; border-radius: 18px 18px 6px 18px; }
   .msg-user-group { max-width: 84%; }
   .scroll-fab { --fab: 42px; }
 }
@@ -895,7 +901,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .pocket-modal-inner { max-width: 720px; margin: 0 auto; padding: 16px 18px 28px; }
 .pocket-question {
   font-family: var(--font-sans);
-  font-size: 16px; line-height: 1.65;
+  font-size: var(--chat-fs); line-height: 1.6;
   word-spacing: normal;
   color: var(--text-primary);
   background: var(--bg-card-hover);
