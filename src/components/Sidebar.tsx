@@ -2,10 +2,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, SquarePen, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History, Layers, WifiOff } from 'lucide-react';
+import { PanelLeft, SquarePen, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, WifiOff } from 'lucide-react';
 import { setRevealOrigin } from '../lib/revealOrigin';
 import { unitFamily, UnitIcon } from './UnitIcons';
 import { relativeTime } from '../lib/relativeTime';
+import { isStandalone } from '../lib/standalone';
 import { PocketItem } from '../services/storage';
 import { SupportModal } from './SupportModal';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
@@ -79,6 +80,7 @@ export function Sidebar({
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [editing, setEditing] = useState<'Riwayat' | 'Bookmark' | null>(null);
   const [showSupport, setShowSupport] = useState(false);
+  const [installed] = useState(isStandalone);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -109,7 +111,6 @@ export function Sidebar({
 
   function listHeading(label: 'Riwayat' | 'Bookmark') {
     const saved = label === 'Bookmark';
-    const Icon = saved ? Bookmark : History;
     const expanded = saved ? showBookmarks : showHistory;
     const toggle = saved ? setShowBookmarks : setShowHistory;
     const active = editing === label;
@@ -123,7 +124,6 @@ export function Sidebar({
           aria-expanded={expanded}
           className="sb-head is-button"
         >
-          <Icon size={20} aria-hidden="true" />
           <span>{label}</span>
           {saved && isOffline && <span className="offline-pill"><WifiOff size={12} /> offline</span>}
           <ChevronRight size={16} aria-hidden="true" className={cn("sb-chevron transition-transform duration-200", expanded && "rotate-90")} />
@@ -199,9 +199,11 @@ export function Sidebar({
               className="sidebar-wordmark"
             />
             <div className="flex items-center gap-1">
-              <button type="button" onClick={onRefresh} aria-label="Muat ulang aplikasi" title="Muat ulang aplikasi" disabled={refreshing}>
-                <RotateCw size={18} className={refreshing ? 'animate-spin' : ''} />
-              </button>
+              {installed && (
+                <button type="button" onClick={onRefresh} aria-label="Muat ulang aplikasi" title="Muat ulang aplikasi" disabled={refreshing}>
+                  <RotateCw size={18} className={refreshing ? 'animate-spin' : ''} />
+                </button>
+              )}
               {onThemeToggle && (
                 <button
                   onClick={onThemeToggle}
@@ -226,7 +228,7 @@ export function Sidebar({
                 <span>Chat baru</span>
               </button>
               <div className="sb-unit-selector">
-                <p className="sb-head"><Layers size={20} aria-hidden="true" />Model unit</p>
+                <p className="sb-head">Model unit</p>
                 <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
                   aria-haspopup="dialog" aria-expanded={modelsOpen}>
                   {family && <UnitIcon family={family.kind} width={48} />}

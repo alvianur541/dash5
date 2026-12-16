@@ -1,5 +1,6 @@
 
 import { useState } from 'react';
+import { isStandalone } from '../lib/standalone';
 import { m, AnimatePresence } from 'motion/react';
 import { X, Mail, MessageCircleQuestion, Download, Wrench, ExternalLink, Database, Loader2, CheckCircle2 } from 'lucide-react';
 import { fetchDocumentCatalog, CatalogEntry } from '../services/supabase';
@@ -55,14 +56,7 @@ function detectPlatform(): Platform {
   return 'desktop';
 }
 
-function isInstalled(): boolean {
-  try {
-    return window.matchMedia('(display-mode: standalone)').matches
-      || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  } catch {
-    return false;
-  }
-}
+const isInstalled = isStandalone;
 
 const FAQS = [
   {

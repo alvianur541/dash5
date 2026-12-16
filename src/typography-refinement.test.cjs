@@ -94,7 +94,7 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   assert.match(sidebar, /className="sb-row unit-selector-trigger"/);
   assert.equal(property('.sb-unit', 'font-size'), 'inherit');
   assert.equal(property('.sb-row', 'font-size'), '15px');
-  assert.equal(property('.sb-head', 'font-size'), '15px');
+  assert.equal(property('.sb-head', 'font-size'), '13px');
   assert.doesNotMatch(css, /text-transform: uppercase; letter-spacing: 0.07em/);
   assert.equal(property('.sidebar-font', 'font-family'), 'var(--font-ui)');
   assert.match(css, /font-family: 'Plus Jakarta Sans'[^}]*plus-jakarta-sans-v1.woff2/);

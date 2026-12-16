@@ -116,6 +116,15 @@ test('sidebar delete buttons appear only in edit mode, which stays open across d
   assert.match(sidebar, /sessions\.length === 0\)[^\n]*setEditing\(null\)/);
 });
 
+test('sidebar reload shows only in the installed PWA and sections have no divider', () => {
+  const sidebar = read('components/Sidebar.tsx');
+  const css = read('index.css');
+  assert.match(sidebar, /\{installed && \(\s*<button type="button" onClick=\{onRefresh\}/);
+  assert.match(read('lib/standalone.ts'), /display-mode: standalone/);
+  assert.doesNotMatch(css, /\.sb-unit-selector::before/);
+  assert.doesNotMatch(sidebar, /<(?:Layers|History|Icon)\b/);
+});
+
 test('only voice-originated user messages receive the microphone indicator', () => {
   const input = read('components/MessageInput.tsx');
   const chat = read('components/ChatWindow.tsx');

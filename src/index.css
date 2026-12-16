@@ -458,26 +458,24 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .sb-row { font-size: 15px; }
 .sb-row > svg, .sb-chevron { color: var(--text-muted); }
 .sb-new-chat > .sb-new-icon { color: var(--accent-ink); }
-.sb-head { font-size: 15px; }
-.sb-new-chat, .sb-head { font-weight: 600; letter-spacing: -.01em; }
-.sb-head > svg { color: var(--text-secondary); }
-.sb-list-heading { display: flex; align-items: center; }
-.sb-list-heading .sb-head { flex: 1; min-width: 0; }
+.sb-new-chat { font-weight: 600; letter-spacing: -.01em; }
+.sb-head {
+  min-height: 32px; font-size: 13px; font-weight: 550; letter-spacing: 0; color: var(--text-secondary);
+}
+.sb-head.is-button { min-height: 40px; }
+.sb-head .sb-chevron { margin-left: auto; color: var(--text-muted); }
+.sb-list-heading { position: relative; }
 .sb-edit {
-  min-width: 48px; min-height: 44px; padding-inline: var(--sb-pad); border-radius: 10px;
+  position: absolute; top: 50%; right: calc(var(--sb-pad) + 22px); transform: translateY(-50%);
+  min-height: 32px; padding-inline: 8px; border-radius: 8px;
   font-size: 13px; font-weight: 550; color: var(--accent-ink);
 }
-.sb-unit-selector { margin-top: 6px; padding-top: 10px; position: relative; }
-.sb-unit-selector::before {
-  content: ""; position: absolute; top: 0; inset-inline: var(--sb-pad); border-top: 1px solid var(--border-main);
-}
-.sb-unit-selector .sb-head { min-height: 28px; }
-.sb-history-head, .sb-saved { margin-top: 10px; }
-.sb-saved + .sb-history-head { margin-top: 2px; }
-.sb-head .sb-chevron { margin-left: -6px; color: var(--text-muted); }
+.sb-unit-selector { margin-top: 12px; }
+.sb-history-head, .sb-saved { margin-top: 12px; }
+.sb-saved + .sb-history-head { margin-top: 4px; }
 .history-group {
   padding: 12px var(--sb-pad) 4px; color: var(--text-muted);
-  font: 600 12px/1.5 var(--font-ui);
+  font: 500 12px/1.5 var(--font-ui);
 }
 .sb-history-list > :first-child .history-group { padding-top: 2px; }
 .sb-list-row { display: flex; align-items: center; }
@@ -520,6 +518,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 }
 @media (max-width: 767px), (pointer: coarse) {
   .sidebar-header button { width: 44px; height: 44px; }
+  .sb-head.is-button, .sb-edit { min-height: 44px; }
 }
 @media (max-width: 767px) {
   .history-entry { padding-block: 7px; line-height: 18px; }
@@ -551,8 +550,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 @container sidebar (max-height: 600px) {
   .sidebar-header { padding-block: max(4px, env(safe-area-inset-top)) 4px; }
   .sidebar-footer-safe { padding-block: 4px; }
-  .sb-unit-selector::before { display: none; }
-  .sb-unit-selector { margin-top: 4px; padding: 0; }
+  .sb-unit-selector { margin-top: 4px; }
   .unit-selector-trigger { min-height: 44px; padding: 2px 6px; gap: 8px; }
   .sb-history-head, .sb-saved { margin-top: 0; }
   .sb-user { min-height: 44px; }
