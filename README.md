@@ -1,4 +1,4 @@
-# Hexindo Technical Assistant
+# Dash⁵ Heavy Equipment Diagnostic Assistant
 
 A chat assistant for heavy-equipment field technicians. Technicians pick a unit, then ask about
 fault codes, troubleshooting, specifications, procedures or parts. Answers come from the official
