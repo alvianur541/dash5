@@ -61,11 +61,12 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
   };
 
   const inputClass = cn(
-    "login-field w-full px-4 py-3 rounded-xl text-[16px] outline-none",
-    "bg-[var(--bg-card)] border text-[var(--text-primary)] placeholder-[var(--text-muted)]",
+    "login-field login-input w-full rounded-xl text-[16px] outline-none",
+    "bg-[var(--bg-card)] border text-[var(--text-primary)]",
     "focus:ring-4 focus:ring-[var(--accent-main)]/15 focus:border-[var(--accent-main)]/60",
     "border-[var(--field-border)] shadow-[0_1px_3px_0_var(--field-shadow),0_1px_2px_-1px_var(--field-shadow)]"
   );
+  const invalid = authError ? true : undefined;
 
   return (
     <div className="relative h-full w-full overflow-y-auto overflow-x-hidden flex flex-col items-center px-6 bg-[var(--bg-app)] login-stage">
@@ -105,47 +106,49 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
           </m.h1>
         </div>
 
-        <form ref={formRef} onSubmit={handleLogin} className="w-full space-y-4">
-          <m.div variants={rise}>
-            <label htmlFor="login-id" className="login-label">ID pengguna</label>
+        <form ref={formRef} onSubmit={handleLogin} className="w-full space-y-3">
+          <m.div variants={rise} className="login-float">
             <input
               id="login-id"
               type="text"
               value={username}
               onChange={e => setUsername(e.target.value)}
               required
+              placeholder=" "
               autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
+              aria-invalid={invalid}
               className={inputClass}
             />
+            <label htmlFor="login-id" className="login-float-label">ID</label>
           </m.div>
-          <m.div variants={rise}>
-            <label htmlFor="login-password" className="login-label">Kata sandi</label>
-            <div className="relative">
-              <input
-                id="login-password"
-                type={showPw ? 'text' : 'password'}
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                required
-                autoComplete="current-password"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                className={cn(inputClass, 'pr-12')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPw(v => !v)}
-                className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                aria-label={showPw ? 'Sembunyikan password' : 'Lihat password'}
-                aria-pressed={showPw}
-              >
-                {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
-            </div>
+          <m.div variants={rise} className="login-float">
+            <input
+              id="login-password"
+              type={showPw ? 'text' : 'password'}
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              required
+              placeholder=" "
+              autoComplete="current-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-invalid={invalid}
+              className={cn(inputClass, 'pr-12')}
+            />
+            <label htmlFor="login-password" className="login-float-label">Password</label>
+            <button
+              type="button"
+              onClick={() => setShowPw(v => !v)}
+              className="login-eye absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              aria-label={showPw ? 'Sembunyikan password' : 'Lihat password'}
+              aria-pressed={showPw}
+            >
+              {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
           </m.div>
 
           <AnimatePresence>

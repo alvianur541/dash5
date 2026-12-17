@@ -1312,7 +1312,23 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
 .status-banner button { color: inherit; text-decoration: underline; font-size: 12px; min-height: 32px; }
 
 .login-stage { padding-block: max(72px, env(safe-area-inset-top)) max(36px, env(safe-area-inset-bottom)); }
-.login-label { display: block; font: 600 14px/1.5 var(--font-ui); margin-bottom: 7px; }
+.login-float { position: relative; }
+.login-input { height: 58px; padding: 24px 16px 8px; line-height: 24px; }
+.login-float-label {
+  position: absolute; left: 17px; top: 0; height: 58px; display: flex; align-items: center;
+  font: 500 16px/1 var(--font-ui); color: var(--text-muted);
+  pointer-events: none; transform-origin: left center;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms;
+}
+.login-input:is(:focus, :not(:placeholder-shown), :autofill, :-webkit-autofill) + .login-float-label {
+  transform: translateY(-11px) scale(0.75); font-weight: 600; color: var(--text-secondary);
+}
+.login-input:focus + .login-float-label { color: var(--accent-ink); }
+.login-input[aria-invalid="true"]:not(:focus) { border-color: color-mix(in srgb, var(--status-danger) 55%, transparent); }
+.login-input[aria-invalid="true"] + .login-float-label { color: var(--status-danger); }
+.login-input::placeholder { color: transparent; }
+.login-input::-ms-reveal, .login-input::-ms-clear { display: none; }
+@media (prefers-reduced-motion: reduce) { .login-float-label { transition: none; } }
 .login-stage .login-theme-btn { width: 44px; height: 44px; display: grid; place-items: center; }
 .login-theme-btn { position: absolute; top: max(20px, env(safe-area-inset-top)); right: 20px; }
 

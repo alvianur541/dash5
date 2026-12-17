@@ -55,8 +55,9 @@ test('login identifier shows ID and keeps username autofill', () => {
   const html = renderApp('app.dash5.id');
   const input = html.match(/<input\b[^>]*autocomplete="username"[^>]*>/i)?.[0] ?? '';
   assert.match(input, /\bid="login-id"/);
-  assert.match(html, /<label for="login-id"[^>]*>ID pengguna<\/label>/);
-  assert.match(html, /<label for="login-password"[^>]*>Kata sandi<\/label>/);
+  assert.match(html, /<input id="login-id"[^>]*placeholder=" "[^>]*>\s*<label for="login-id" class="login-float-label">ID<\/label>/);
+  assert.match(html, /<input id="login-password"[^>]*placeholder=" "[^>]*>\s*<label for="login-password" class="login-float-label">Password<\/label>/);
+  assert.doesNotMatch(html, /ID pengguna|Kata sandi/);
   assert.match(html, /<input id="login-password"[^>]*autocomplete="current-password"/i);
 });
 
