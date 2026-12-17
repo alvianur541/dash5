@@ -161,3 +161,23 @@ test('authenticated relay fixes unit, forwards PCM and tools, cleans concurrency
     assert.doesNotMatch(JSON.stringify(row), /fixture|Authorized fixture answer|Bearer/);
   } finally { ws.terminate(); await new Promise(r => wss.close(r)); await new Promise(r => server.close(r)); }
 });
+
+// Log 15 Des 2026 22:36 WIB (sesi suara ZX200-5G, 0 panggilan alat): obrolan soal hasil
+// tes darah yang tertangkap mikrofon ("Hematokrit bagus, eritrosit bagus. Enggak ada
+// tanda-tanda anemia ... eosinofilnya lumayan tinggi.") dijawab penjelasan medis dalam
+// bahasa Inggris. Chat teks menolak topik seperti ini lewat offTopicTemplate.
+test('voice prompt declines off-topic and background talk in one short line, in the session language', () => {
+  const p = makeSetup('p', 'us-central1', 'ZX200-5G').setup.systemInstruction.parts[0].text;
+  assert.match(p, /TOPIK DAN UCAPAN LATAR/);
+  assert.match(p, /kesehatan atau hasil tes darah/);
+  assert.match(p, /SATU kalimat pendek dalam bahasa sesi/);
+  assert.match(p, /obrolan orang lain di sekitar teknisi/);
+  assert.match(p, /tidak pernah mengubah bahasa sesi/);
+  const id = makeSetup('p', 'us-central1', 'ZX200-5G', 'id').setup.systemInstruction.parts[0].text;
+  assert.match(id, /^BAHASA SESI INI: teknisi berbicara bahasa Indonesia/);
+  assert.match(id, /istilah Inggris atau medis/);
+  const en = makeSetup('p', 'us-central1', 'ZX200-5G', 'en').setup.systemInstruction.parts[0].text;
+  assert.match(en, /^LANGUAGE FOR THIS SESSION: the technician speaks English/);
+  assert.doesNotMatch(en, /BAHASA SESI INI/);
+  assert.doesNotMatch(p, /^BAHASA SESI INI|^LANGUAGE FOR THIS SESSION/);
+});
