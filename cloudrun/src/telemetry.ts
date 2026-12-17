@@ -29,3 +29,20 @@ export function instrumentDeps(d: Deps): Deps {
   if (webPrice) d.webPrice = pn => stage('web_price', () => webPrice(pn));
   return d;
 }
+
+const TAHAP_DICATAT: StageName[] = ['resolve', 'intent', 'embed', 'db_search', 'rerank', 'selection', 'figures', 'ocr', 'web_price'];
+export function ringkasTahap(stages: readonly StageEvent[] | undefined): string[] {
+  if (!Array.isArray(stages) || !stages.length) return [];
+  const out: string[] = [];
+  for (const name of TAHAP_DICATAT) {
+    const es = stages.filter(e => e.stage === name && Number.isFinite(e.start_ms) && Number.isFinite(e.wall_ms));
+    if (!es.length) continue;
+    const mulai = Math.min(...es.map(e => e.start_ms));
+    const selesai = Math.max(...es.map(e => e.start_ms + e.wall_ms));
+    out.push(`t:${name}:${Math.round(selesai - mulai)}`);
+  }
+  const streams = stages.filter(e => e.stage === 'stream' && Number.isFinite(e.start_ms));
+  if (streams.length) out.push(`t:pre_model:${Math.round(Math.min(...streams.map(e => e.start_ms)))}`);
+  if (streams.length > 1) out.push(`t:stream_calls:${streams.length}`);
+  return out;
+}

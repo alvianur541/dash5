@@ -233,9 +233,10 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     }, { process_first_request: processFirstRequest }));
     const totalMs = Date.now() - tMulai;
     const m = deps.meta;
+    const tahap = orch.ringkasTahap(m.stages);
     console.info('[timings] %s', JSON.stringify({ rid: requestId, auth_ms: req.authMs, ttft_ms: ttft,
       total_ms: totalMs, hedge_started: m.hedgesStarted ?? 0, hedge_won: m.fallbackSebab === 'hedge',
-      grounding_unknown: m.groundingUnknown, figure_count: m.figures?.length ?? 0 }));
+      grounding_unknown: m.groundingUnknown, figure_count: m.figures?.length ?? 0, tahap }));
     const jawabanAkhir = modelUji && answer ? `${answer.trimEnd()}\n\nModel uji: ${m.modelUsed || '-'} · huruf pertama ${(ttft / 1000).toFixed(1)} dtk · selesai ${(totalMs / 1000).toFixed(1)} dtk` : answer;
     const biaya = deps.usage.cost || 0;
     console.info(
@@ -249,7 +250,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       (m.degraded ? ' degraded=1' : '') + (m.figureTrigger ? ` figs=${m.figureTrigger}` : ''),
       m.fallbackTo ? ` fallback=${m.fallbackTo}${m.fallbackSebab ? `(${m.fallbackSebab})` : ''}` : '');
     catatPemakaian(req, {
-      requestId, userName, unit, usage: deps.usage, meta: m,
+      requestId, userName, unit, usage: deps.usage, meta: m, tahap,
       ttft, totalMs, biaya, sessionId: typeof b.sessionId === 'string' ? b.sessionId.slice(0, 100) : null, source: b.source === 'live' ? 'live' : undefined,
     });
     catatStat(_stat.req, {

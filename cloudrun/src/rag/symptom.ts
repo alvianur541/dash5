@@ -65,7 +65,15 @@ export function symptomSnippet(content: string, queries: string[]): string {
   return `${titleOf(content).slice(0, 200)}\n${body.slice(at, at + SNIPPET_CHARS)}`;
 }
 
-const VERIFY_SYS = `Match a technician's complaint to troubleshooting sections of one manual. Output ONLY a JSON array of candidate numbers, best first, max ${MAX_PICK} (or []). Pick only same symptom or broader symptom clearly covering it (e.g. "some cylinders are not operated or speeds are slow" covers one boom/arm/bucket not moving; "swing is slow or unmoving" covers swing not turning); prefer a section about the same actuator not moving over sections about drift, combined-operation timing, or jack-up; reject different systems, fault lists, layouts, or unrelated tests. Judge meaning across Indonesian/English.`;
+const VERIFY_SYS = `Match a technician's complaint to troubleshooting sections of one manual. Output ONLY a JSON array of candidate numbers, best first, max ${MAX_PICK} (or []). Pick only same symptom or broader symptom clearly covering it (e.g. "some cylinders are not operated or speeds are slow" covers one boom/arm/bucket not moving; "swing is slow or unmoving" covers swing not turning; "all actuator speeds are slow and power is weak" covers engine rpm dropping under hydraulic load, because its first check is engine speed); prefer a section about the same actuator not moving over sections about drift, combined-operation timing, or jack-up; an engine that runs but whose rpm drops is never a starting problem (starter does not rotate / engine does not start / hard to start); reject different systems, fault lists, layouts, or unrelated tests. Judge meaning across Indonesian/English.`;
+
+const RPM_DROP_RE = /\b(?:rpm|putaran|engine|mesin|speed)\b[^.?!]{0,40}\b(?:n?gedrop|drop(?:s|ped|ping)?|anjlok|turun|ngempos|lugs?|lugging)\b|\b(?:n?gedrop|drop(?:s|ped)?|anjlok|turun)\b[^.?!]{0,20}\b(?:rpm|putaran)\b/i;
+const START_COMPLAINT_RE = /\b(?:start\w*|stater|distarter|starter|hidup(?:in)?|nyala\w*|mogok|cranking|susah\s+hidup)\b/i;
+const START_SECTION_RE = /starter does not rotate|engine does not start|difficult to start|hard to start|does not start/i;
+
+export function isRpmDropComplaint(text: string): boolean {
+  return RPM_DROP_RE.test(text) && !START_COMPLAINT_RE.test(text);
+}
 
 async function verify(complaint: string, cands: Entry[]): Promise<Entry[]> {
   const list = cands.map((c, i) => `[${i + 1}] ${c.snippet.replace(/^Section:\s*/, '')}`).join('\n');
@@ -94,7 +102,8 @@ function directSymptom(index: string[], complaint: string): string | undefined {
 export async function findSymptomSections(model: string, rankQueries: string[], complaint: string, triggerText: string): Promise<string[]> {
   if (!sb() || !isSymptomQuery(triggerText)) return [];
   try {
-    const indexed = await indexFor(model);
+    const rpmDrop = isRpmDropComplaint(`${complaint} ${triggerText}`);
+    const indexed = (await indexFor(model)).filter(c => !rpmDrop || !START_SECTION_RE.test(titleOf(c)));
     if (!indexed.length) return [];
     const direct = directSymptom(indexed, complaint);
     if (direct) return [direct];
