@@ -2,7 +2,7 @@
 import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
-import { m, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic, ArrowUpRight } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
@@ -288,6 +288,7 @@ const MessageItem = memo(function MessageItem({
   onResend?: (text: string) => void;
   onOpenFigure?: (figure: ManualFigureRef, gallery?: ManualFigureRef[]) => void;
 }) {
+  const reduceMotion = useReducedMotion();
   const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
   const contentRef = useRef(message.content);
   useEffect(() => { contentRef.current = message.content; });
@@ -335,7 +336,8 @@ const MessageItem = memo(function MessageItem({
   }
 
   return (
-    <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+    <m.div initial={reduceMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}>
       <div className="msg-ai">
         <div className="ai-msg-wrap">
           {segments ? (

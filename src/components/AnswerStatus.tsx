@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { m, useReducedMotion } from 'motion/react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { BookOpen, ScanLine, TextSearch, PencilLine } from 'lucide-react';
 import type { AgentEvent } from '../types';
 
@@ -50,6 +50,10 @@ function activity(events: AgentEvent[], photo: boolean): Activity {
 }
 
 const phaseIcon = { read: TextSearch, scan: ScanLine, lookup: BookOpen, write: PencilLine };
+const transition = { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const };
+const enter = { opacity: 0, y: 3 };
+const visible = { opacity: 1, y: 0 };
+const exit = { opacity: 0, y: -3 };
 
 export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { events: AgentEvent[]; photo: boolean }) {
   const still = !!useReducedMotion();
@@ -76,19 +80,25 @@ export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { even
 
   return (
     <div className="markdown-body answer-status" role="status" aria-atomic="true">
-      <span className={`activity-mark activity-${shown.phase}`} aria-hidden="true">
-        <m.span key={shown.phase}
-          initial={still ? false : { opacity: 0, y: 3 }}
-          animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
-          <Icon size={17} strokeWidth={1.8} />
-        </m.span>
+      <span className={"activity-mark activity-" + shown.phase} aria-hidden="true">
+        <AnimatePresence initial={false}>
+          <m.span key={shown.phase}
+            initial={still ? false : enter} animate={visible} exit={still ? undefined : exit}
+            transition={still ? { duration: 0 } : transition}>
+            <Icon size={16} strokeWidth={1.8} />
+          </m.span>
+        </AnimatePresence>
       </span>
-      <m.span key={shown.text} className="activity-label"
-        initial={still ? false : { opacity: 0.6 }}
-        animate={still ? undefined : { opacity: 1, backgroundPositionX: ['100%', '0%'] }}
-        transition={{ opacity: { duration: 0.2 }, backgroundPositionX: { duration: 2, repeat: Infinity, repeatDelay: 0.35, ease: 'linear' } }}>
-        {shown.text}
-      </m.span>
+      <span className="sr-only">{shown.text}</span>
+      <span className="activity-caption" aria-hidden="true">
+        <AnimatePresence initial={false}>
+          <m.span key={shown.text} className="activity-label"
+            initial={still ? false : enter} animate={visible} exit={still ? undefined : exit}
+            transition={still ? { duration: 0 } : transition}>
+            {shown.text}
+          </m.span>
+        </AnimatePresence>
+      </span>
       {waiting && <span className="activity-wait">Masih diproses. Anda bisa menghentikan jawaban kapan saja.</span>}
     </div>
   );

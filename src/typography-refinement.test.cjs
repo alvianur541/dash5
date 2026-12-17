@@ -7,13 +7,14 @@ const css = read('index.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].trim() === selector).map(m => m[2]).join(';');
 const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1].trim();
 
-test('conversation prose is 16px desktop, 14px phone; tables one step smaller, inline values and the status line follow the prose', () => {
-  assert.match(css, /:root \{ --chat-fs: 16px; --chat-lh: 1\.72;/);
+test('conversation and tables are 15px on desktop and adapt on phones', () => {
+  assert.match(css, /:root \{ --chat-fs: 15px; --chat-lh: 1\.72;/);
   assert.match(css, /@media \(max-width: 767px\) \{\s*:root \{ --chat-fs: 14px; --chat-lh: 1\.62;/);
   for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
     assert.equal(property(selector, 'font-size'), 'var(--chat-fs)');
   }
-  assert.match(css, /--tbl-fs: calc\(var\(--chat-fs\) - 1px\)/);
+  assert.match(css, /:root \{ --chat-fs: 15px;[^}]*--tbl-fs: var\(--chat-fs\)/);
+  assert.match(css, /:root \{ --chat-fs: 14px;[^}]*--tbl-fs: calc\(var\(--chat-fs\) - 1px\)/);
   for (const selector of ['.markdown-body table', '.markdown-body thead th', '.markdown-body table code', '.markdown-body td.md-num', '.markdown-body td.md-price']) {
     assert.equal(property(selector, 'font-size'), 'var(--tbl-fs)');
   }
@@ -93,9 +94,10 @@ test('chat, welcome and voice share page margins and a 760px column', () => {
   }
 });
 
-test('composer is 16px on phone and desktop with 24px leading', () => {
+test('composer uses 15px desktop text and 16px on phones', () => {
   const input = read('components/MessageInput.tsx');
   assert.match(input, /font-ui text-\[16px\][^\n]+leading-\[24px\]/);
+  assert.match(css, /@media \(min-width: 768px\) \{\s*\.composer-surface textarea,\s*\.composer-surface textarea::placeholder \{ font-size: var\(--chat-fs\); \}/);
 });
 
 test('surrounding navigation and modal roles stay subordinate to conversation prose', () => {
@@ -104,7 +106,7 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   assert.doesNotMatch(sidebar, /text-\[11\.5px\]|font-semibold uppercase tracking/);
   assert.match(sidebar, /className="sb-row unit-selector-trigger"/);
   assert.equal(property('.sb-unit', 'font-size'), 'inherit');
-  assert.equal(property('.sidebar-font', '--sb-fs'), 'max(14px, var(--chat-sm))');
+  assert.equal(property('.sidebar-font', '--sb-fs'), 'var(--chat-fs)');
   assert.equal(property('.sidebar-font', '--sb-detail-fs'), 'calc(var(--sb-fs) - 2px)');
   assert.equal(property('.sb-row, .sb-head, .history-entry, .sb-bookmark-row', 'font-size'), 'var(--sb-fs)');
   for (const selector of ['.unit-selector-name > span', '.sb-account > span']) {

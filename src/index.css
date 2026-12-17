@@ -133,9 +133,9 @@ img {
   animation: status-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
-:root { --chat-fs: 16px; --chat-lh: 1.72; --chat-h1: 22px; --chat-h2: 19px; --chat-h3: 17px; --tbl-fs: calc(var(--chat-fs) - 1px); --chat-sm: calc(var(--chat-fs) - 1px); }
+:root { --chat-fs: 15px; --chat-lh: 1.72; --chat-h1: 22px; --chat-h2: 19px; --chat-h3: 17px; --tbl-fs: var(--chat-fs); --chat-sm: calc(var(--chat-fs) - 1px); }
 @media (max-width: 767px) {
-  :root { --chat-fs: 14px; --chat-lh: 1.62; --chat-h1: 18px; --chat-h2: 16.5px; --chat-h3: 15px; }
+  :root { --chat-fs: 14px; --chat-lh: 1.62; --chat-h1: 18px; --chat-h2: 16.5px; --chat-h3: 15px; --tbl-fs: calc(var(--chat-fs) - 1px); }
 }
 
 .markdown-body {
@@ -442,7 +442,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 
 :is(button, input, textarea, select) { word-spacing: inherit; }
 .sidebar-font {
-  --sb-fs: max(14px, var(--chat-sm));
+  --sb-fs: var(--chat-fs);
   --sb-detail-fs: calc(var(--sb-fs) - 2px);
   --sb-pad: 8px;
   --sb-icon: 18px;
@@ -691,24 +691,30 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 }
 
 .markdown-body.answer-status {
-  display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 4px 9px;
-  color: var(--text-muted); font: 450 var(--chat-fs)/1.5 var(--font-sans); word-spacing: normal;
-}
-@supports (background-clip: text) {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .activity-label {
-      background-image: linear-gradient(100deg, var(--text-muted) 38%, var(--text-primary) 50%, var(--text-muted) 62%);
-      background-size: 250% 100%; background-clip: text; color: transparent;
-    }
-  }
+  display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; gap: 3px 9px;
+  color: var(--text-secondary); font: 450 var(--chat-fs)/1.5 var(--font-sans); word-spacing: normal;
 }
 .activity-mark {
-  flex: none; width: 18px; height: 1.5em; color: var(--accent-ink);
-  display: flex; align-items: center;
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+  color: var(--accent-ink); background: color-mix(in srgb, var(--accent-main) 10%, transparent);
 }
-.activity-wait { grid-column: 2; font-size: calc(var(--chat-fs) - 2px); color: var(--text-secondary); }
-.activity-label { width: fit-content; }
-.activity-mark svg { display: block; width: 100%; height: auto; overflow: visible; }
+.activity-mark > span { grid-area: 1 / 1; }
+.activity-mark svg { display: block; }
+.activity-caption { display: grid; align-items: center; min-height: 28px; }
+.activity-label { grid-area: 1 / 1; min-width: 0; }
+.activity-wait { grid-column: 2; font-size: calc(var(--chat-fs) - 2px); color: var(--text-muted); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .activity-read svg { animation: activity-read 1.9s ease-in-out infinite; }
+  .activity-lookup svg { animation: activity-lookup 2s ease-in-out infinite; }
+  .activity-scan svg { animation: activity-scan 1.6s ease-in-out infinite; }
+  .activity-write svg { animation: activity-write 1.55s ease-in-out infinite; }
+}
+@keyframes activity-read { 28% { transform: translate(1.5px, -1px); } 56% { transform: translate(-1px, 1px); } }
+@keyframes activity-lookup { 38% { transform: rotate(-9deg); } }
+@keyframes activity-scan { 45% { transform: translateY(2px); } }
+@keyframes activity-write { 32% { transform: translate(-1px, 1px) rotate(-9deg); } 56% { transform: translate(1.5px, 1px); } }
+
 @keyframes activity-caret { 50% { opacity: 0.18; } }
 
 .answer-stream { --cursor-animation: activity-caret 1.3s ease-in-out infinite; }
@@ -752,6 +758,10 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   transition: border-color 150ms, box-shadow 150ms;
 }
 .composer-surface textarea::placeholder { font-size: clamp(14px, 4vw, 16px); }
+@media (min-width: 768px) {
+  .composer-surface textarea,
+  .composer-surface textarea::placeholder { font-size: var(--chat-fs); }
+}
 .composer-surface:focus-within {
   border-color: color-mix(in srgb, var(--composer-accent) 50%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--composer-accent) 10%, transparent), 0 4px 16px -6px color-mix(in srgb, var(--composer-accent) 20%, transparent);

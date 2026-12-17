@@ -38,5 +38,7 @@ test('status memakai tipografi isi jawaban dan hanya teks aktivitas yang diumumk
   const html = status([manual]);
   assert.match(html, /class="markdown-body answer-status" role="status" aria-atomic="true"/);
   assert.match(html, /class="activity-mark activity-lookup" aria-hidden="true"/);
+  assert.match(html, /class="sr-only">Membaca Technical Manual<\/span>/);
+  assert.match(html, /class="activity-caption" aria-hidden="true"/);
   assert.doesNotMatch(html, /ZX200-5G|activity-detail/);
 });
