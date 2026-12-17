@@ -80,11 +80,24 @@ async function verify(complaint: string, cands: Entry[]): Promise<Entry[]> {
   return [...new Set(JSON.parse(arr) as number[])].map(n => cands[n - 1]).filter(Boolean).slice(0, MAX_PICK);
 }
 
+function directSymptom(index: string[], complaint: string): string | undefined {
+  const text = complaint.toLowerCase().replace(/^(?:unit|mesin)\s+/, '').replace(/[?.!]+$/, '').trim();
+  const simple = /^(swing|boom)(?:nya|ny)? (?:lambat|lemot|slow|mati|(?:tidak|tdk|ga|gak|nggak|ngga) (?:bisa|mau)(?: (?:gerak|bergerak|berputar|putar))?)$/.exec(text)
+    ?? /^(?:tidak|tdk|ga|gak|nggak|ngga) (?:bisa|mau) (swing|boom)$/.exec(text);
+  if (!simple) return;
+  const heading = simple[1] === 'swing' ? /^Section: TROUBLESHOOTING [\w-]+ - Swing is slow or unmoving\.?$/i
+    : /^Section: TROUBLESHOOTING [\w-]+ - Some cylinders are not operated or speeds(?: are slow\.?)?$/i;
+  const matches = index.filter(c => heading.test(titleOf(c)) && /Procedure\s+Inspection/i.test(c));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 export async function findSymptomSections(model: string, rankQueries: string[], complaint: string, triggerText: string): Promise<string[]> {
   if (!sb() || !isSymptomQuery(triggerText)) return [];
   try {
     const indexed = await indexFor(model);
     if (!indexed.length) return [];
+    const direct = directSymptom(indexed, complaint);
+    if (direct) return [direct];
     const seenQ = new Set<string>();
     const queries = rankQueries.map(q => q.trim()).filter(q => {
       if (!q) return false;

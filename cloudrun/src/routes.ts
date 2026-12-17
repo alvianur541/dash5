@@ -1,5 +1,6 @@
 import { UnitModel, Message, AgentEvent, UNIT_MODELS } from './types';
 import type { RAGResult } from './rag/retrieve';
+import { assemblyRequest, findAssembly } from './rag/assembly';
 import { motorAssembly } from './rag/parts';
 import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findManualTopic, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findRepairSections, findTighteningProcedure, findTestProcedures, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
 import type { HasilWeb } from './rag';
@@ -374,6 +375,37 @@ export async function resolvePartsQuery(
     return { type: 'rag_found', content: [absent, assembleEvidence(docs)].filter(Boolean).join('\n\n'),
       evidence: docs, dataLabel: RAG_LABEL.manual, confidence: missing.length ? 'medium' : 'high' };
   }
+  const request = !kodeQuery.length && assemblyRequest(trimmed, history, model);
+  if (request) {
+    const lang = sessionLang(latestTurn, history, deps().langHint);
+    emit({ type: 'tool_call', tool: 'search_parts_catalog' });
+    const result = await findAssembly(request, model).catch(err => {
+      console.warn('[parts] assembly lookup:', (err as Error).message);
+      return null;
+    });
+    emit({ type: 'tool_result', tool: 'search_parts_catalog', found: !!result?.pns.length });
+    if (!result) return { type: 'rag_canned', text: ragErrorTemplate('assembly', lang) };
+    const { evidence, pns, sizes } = result;
+    if (!pns.length) return { type: 'rag_canned', text: lang === 'en'
+      ? `I couldn't verify a matching assembly for ${model}. Can you share the part number or a photo of the identification plate?`
+      : `PN ${request.reman ? 'reman ' : ''}untuk komponen lengkap ini belum bisa saya pastikan di katalog ${model}. Ada PN atau foto pelat identifikasinya?` };
+    if (request.pattern === 'BUCKET' && sizes.length > 1 && pns.length > 6) {
+      const options = sizes.sort((a, b) => Number(a) - Number(b)).join(' / ');
+      return { type: 'rag_canned', text: lang === 'en'
+        ? `The ${model} catalog lists several complete buckets (${options} m³). Which capacity do you need?`
+        : `PN bucket lengkap ${model} berbeda menurut kapasitas dan tipe. Kapasitas yang tertera di katalog ${options} m³. Yang dipakai berapa m³?` };
+    }
+    const web: HasilWeb = new Map();
+    if (request.price) {
+      emit({ type: 'thinking', message: 'Mengecek harga di hexindoparts.com…' });
+      for (const [pn, matches] of await hargaWeb(pns, 6)) {
+        web.set(pn, matches?.filter(m => m.pn.toUpperCase().replace(/-/g, '') === pn.replace(/-/g, '')) ?? null);
+      }
+    }
+    const scope = '[Hanya PN komponen lengkap pada baris berikut. Bedakan varian dan sumber harga. Abaikan PN dari riwayat dan judul section.]';
+    return { type: 'rag_found', dataLabel: RAG_LABEL.parts, confidence: 'high', evidence,
+      content: [scope, assembleEvidence(evidence), blokHargaWeb(web)].filter(Boolean).join('\n\n') };
+  }
   const isLongQuery  = trimmed.split(/\s+/).length >= 4;
   let searchQuery    = hasLiteralPN ? latestTurn : trimmed;
   let usedOptimized  = false;
@@ -645,19 +677,20 @@ export async function resolveNaturalLanguageQuery(
   const simtom = symptoms.filter(inRequestedSource);
   const separator = '\n\n---\n\n';
   const have = new Set(ragResult.content.split(separator).map(c => c.trim()));
+  const testContext = [...simtom, ragResult.content].join('\n');
   const ukur = simtom.length || isSymptomQuery(resolved.text)
-    ? await findTestProcedures(model, [...simtom, ragResult.content].join('\n'), [...simtom, ragResult.content].join('\n'), `${resolved.text} ${query}`) : null;
+    ? await findTestProcedures(model, simtom.length ? simtom.join('\n') : testContext, testContext, `${resolved.text} ${query}`) : null;
   const simtomNote = simtom.length
-    ? `[SIMTOM MANUAL PALING MIRIP: ${simtom.map(c => `"${c.split('\n')[0].replace(/^Section:\s*/, '').replace(/\r/g, '').trim()}"`).join(', ')} — pakai prosedurnya HANYA kalau gejalanya cocok dengan keluhan teknisi. Kalau tidak persis sama, sebut sebagai "simtom terdekat di manual" dan jelaskan bedanya; jangan bilang prosedurnya belum ketemu.]\n\n`
+    ? `[SIMTOM MANUAL PALING MIRIP: ${simtom.map(c => `"${c.split('\n')[0].replace(/^Section:\s*/, '').replace(/\r/g, '').trim()}"`).join(', ')} — Utamakan Preparation dan tabel gejala ini. Bedakan pemeriksaan tunggal dan kombinasi. Jangan perluas kesimpulan pilot pump ke main pump atau komponen lain. Bila hanya mirip, jelaskan bedanya dan minta konfirmasi sebelum menerapkan prosedur.]\n\n`
     : '';
   const included = (content: string) => content.split(separator).every(c => inRequestedSource(c.trim()));
   const repairNote = repair && included(repair.content)
     ? `[BAGIAN PERBAIKAN DI MANUAL ${model}: ${repair.titles.map(t => `"${t}"`).join(', ')} — data di bawah memuat isinya sebagian. Jangan bilang prosedur perbaikan tidak tercantum.]\n\n`
     : '';
   const ukurNote = ukur && included(ukur.content)
-    ? `[PROSEDUR UKUR DI MANUAL ${model}: ${ukur.titles.map(t => `"${t}"`).join(', ')} — pakai isinya untuk **Cara cek** langkah yang merujuknya (persiapan, pemasangan alat/ST, kondisi, cara ukur, lama/berapa kali, standar).]\n\n`
+    ? `[PROSEDUR UKUR DI MANUAL ${model}: ${ukur.titles.map(t => `"${t}"`).join(', ')} — Hanya untuk langkah yang merujuknya dan kondisi yang bisa dipenuhi. Bila prasyarat gagal, tunda tes itu dan ikuti cabang manual yang sesuai.]\n\n`
     : '';
-  const extraParts = [...new Set([repair?.content ?? null, ukur?.content ?? null, kencang, perfRaw, beratRaw, nilai, caRaw, ...simtom]
+  const extraParts = [...new Set([...simtom, repair?.content ?? null, ukur?.content ?? null, kencang, perfRaw, beratRaw, nilai, caRaw]
     .flatMap(c => c ? c.split(separator).map(part => part.trim()) : []))]
     .filter(c => c && !have.has(c) && inRequestedSource(c));
   const extra = extraParts.join(separator);

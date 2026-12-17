@@ -1,6 +1,7 @@
 import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, salamWaktu, type PromptNeed } from './constants';
 
 import { UnitModel, Message, InlineImage } from './types';
+import { assemblyRequest } from './rag/assembly';
 import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, extractCatalogCode, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
 import { deps, isCustomer } from './deps';
 import { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest, repeatingDrawing } from './question';
@@ -204,7 +205,7 @@ function isSmallTalk(s: string): boolean {
 
 export function isShortFollowUp(trimmed: string, history: Message[]): boolean {
   const priorTalk = history.some(m => m.role === 'user' && !isSmallTalk(m.content));
-  return priorTalk && trimmed.split(/\s+/).length <= 8 && !NEW_PROBLEM_RE.test(trimmed)
+  return priorTalk && trimmed.split(/\s+/).length <= 8 && !NEW_PROBLEM_RE.test(trimmed) && !isSymptomQuery(trimmed)
     && !detectFaultCodeInQuery(trimmed).isFaultCode && !WANTS_LIST_RE.test(trimmed)
     && !REDO_RE.test(trimmed) && !WANTS_DETAIL_RE.test(trimmed);
 }
@@ -313,7 +314,8 @@ export async function generateResponseStream(
   const fotoPn = fotoChat
     ? [...new Set((trimmed.match(/\b[A-Z0-9-]+\b/gi) ?? []).flatMap(token => extractCatalogCode(token) ?? []))].slice(0, 4)
     : [];
-  const partsPath = (!resolved.manualTopic?.matchFigureHeading && (isPartsQuery(q) || fotoPartZx138 || fotoPn.length > 0)) || hasServiceInterval;
+  const assembly = assemblyRequest(q, history, model);
+  const partsPath = (!resolved.manualTopic?.matchFigureHeading && (isPartsQuery(q) || !!assembly || fotoPartZx138 || fotoPn.length > 0)) || hasServiceInterval;
   const omitFigures = declinesFigures(trimmed);
   const figCfg = omitFigures ? undefined : deps().figures;
   const drawingOnly = drawingOnlyRequest(trimmed);
@@ -332,7 +334,7 @@ export async function generateResponseStream(
     || (isFaultCode && !resolved.component)
     || nonVisualSingleValue
   );
-  if (!casualExact && !isFaultCode && !extractPartNumber(q) && !hasServiceInterval && !resolved.manualTopic && !resolved.functionComponent) hangatkanDb(model);
+  if (!casualExact && !assembly && !isFaultCode && !extractPartNumber(q) && !hasServiceInterval && !resolved.manualTopic && !resolved.functionComponent) hangatkanDb(model);
   if (figCfg?.enabled && !casualExact && !skipFigureLlm) hangatkanGambar(model);
   const figureSource = namedSource === 'BROSUR MANUAL' ? 'BROCHURE' : namedSource ?? (resolved.manualTopic?.matchFigureHeading ? resolved.manualTopic.kategori : undefined);
   const fotoLewatKatalog = fotoPartZx138 && !fotoPn.length;
@@ -443,6 +445,8 @@ export async function generateResponseStream(
     ? '\n[Teknisi menanyakan kemungkinan gejala. Jelaskan gejala yang didukung sumber dan tandai jika buktinya terbatas. Jangan menyimpulkan ada hasil pengukuran atau menggugurkan penyebab. Berikan prosedur tes hanya jika diminta.]'
     : laporanLanjutan
     ? '\n[Ini laporan hasil cek/ukur dari teknisi untuk kasus yang sedang berjalan. JANGAN menjawab dalam paragraf panjang. Pakai bentuk ini, tanpa heading: satu kalimat pembuka pendek; lalu butir **Arti hasil:** bedakan hasil yang teramati dan batas kesimpulannya. Nyatakan dugaan gugur atau menguat hanya bila kriteria manual terpenuhi. Jika kondisi uji belum jelas, minta satu konfirmasi sebelum langkah lain; lalu **Langkah berikutnya — nama pemeriksaannya** sebagai daftar BERNOMOR, satu aksi per nomor, rinci dan berurutan: persiapan dan keselamatan, posisi unit/switch/engine, apa yang dilepas atau dipasang, titik ukur, cara mengukur, lamanya, dengan nilai standar dari data di langkah yang memakainya; lalu **Hasil & artinya:** satu butir untuk tiap hasil yang dijelaskan sumber (hasil → penyebab dan tindakannya, atau lanjut ke mana); jangan menyimpulkan arti hasil yang tidak tertulis. Cukup SATU pemeriksaan berikutnya. Jangan mengulang langkah atau penjelasan yang sudah diberikan.]'
+    : !customer && answersDiagnosis && ragContent && (isFaultCode || isSymptomQuery(trimmed))
+    ? '\n[Prioritaskan pembeda yang mengubah keputusan. Uraikan cek yang bisa dilakukan sekarang, hasil normal vs menyimpang dan langkah lanjut dari manual. Tunda tes yang prasyaratnya belum terpenuhi.]'
     : isFollowUp && ragContent
     ? '\n[Ini pertanyaan lanjutan pendek. Jawab intinya dalam ≤ 8 kalimat atau 1 tabel kecil; boleh diawali satu kalimat pengantar singkat yang natural. Tanpa salam pembuka, tanpa mengulang penjelasan/karakteristik yang sudah ada di jawaban sebelumnya, tanpa heading kalau isinya cuma satu topik.]'
     : '';

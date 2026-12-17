@@ -10,6 +10,7 @@ export { isCasualExact, docKategoriFor, resolvePartsQuery, resolveMultiAspectQue
 export { findRepairSections, findTighteningProcedure, findTestProcedures, testNames, tighteningComponent, repairTargets, exactPartRows, searchPartsCatalog, findCheckAdjustment, findComponentWeight, findSpecLines, weightComponent, findPerformanceStandard, engineSectionRows, searchTechnicalManualMulti, manualTerms } from '../src/rag';
 export { STREAM_LONG_NOTE } from '../src/stream';
 export { decomposeAspects, isMultiAspectQuery } from '../src/intent';
+export { assemblyRequest } from '../src/rag/assembly';
 export { isShortFollowUp } from '../src/orchestrator';
 export { historyToContents, detectForeignModel } from '../src/routes';
 export { catatKasus, blokKasus, adalahLaporan } from '../src/kasus';

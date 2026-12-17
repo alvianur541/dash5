@@ -333,6 +333,11 @@ function pilihPnHargaSatu(content: string, teks: string[], jawabanSebelumnya = '
   if (assy.length && !setujuIsi && !INTERNAL_RE.test(teks.join(' '))) {
     return assy.sort((a, b) => b[1].n - a[1].n).slice(0, 3).map(([pn]) => pn);
   }
+  if (!setujuIsi && !INTERNAL_RE.test(teks.join(' '))) {
+    const target = [...new Set(kataDari(teks[0] ?? '').filter(w => w.length >= 3 && !BUKAN_KATA.has(w) && !MINTA_HARGA_RE.test(w)))].sort().join(' ');
+    const exact = [...skor.entries()].filter(([, v]) => kataDari(v.nama).sort().join(' ') === target);
+    if (exact.length) return exact.slice(0, maks).map(([pn]) => pn);
+  }
   const perNama = new Map<string, number>();
   const dariData = [...skor.entries()].sort((a, b) => b[1].n - a[1].n)
     .filter(([, v]) => { const k = `${v.nama}|${v.grup}`; const c = (perNama.get(k) ?? 0) + 1; perNama.set(k, c); return c <= 3; })
