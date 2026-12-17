@@ -52,19 +52,19 @@ test('light palette unchanged and accent is the LANDCROS orange', () => {
 });
 
 test('landing font roles use versioned self-hosted woff2 files', () => {
-  assert.match(css, /--font-sans:\s*"Plus Jakarta Sans"/);
+  assert.match(css, /--font-sans:\s*"Google Sans Flex"/);
   assert.match(css, /--font-heading:\s*var\(--font-sans\)/);
   assert.match(css, /--font-mono:\s*"Geist Mono"/);
-  assert.doesNotMatch(css, /DM Sans|Space Grotesk|Source Serif 4/);
+  assert.doesNotMatch(css, /Plus Jakarta Sans|DM Sans|Space Grotesk|Source Serif 4/);
   assert.doesNotMatch(css, /fonts\.googleapis|fonts\.gstatic|font-family: 'Inter'/);
-  for (const font of ['plus-jakarta-sans', 'geist-mono']) {
+  for (const font of ['google-sans-flex', 'geist-mono']) {
     const file = `/fonts/${font}-v1.woff2`;
     assert.ok(css.includes(file));
     assert.equal(readFileSync(path.join(__dirname, '../public', file)).subarray(0, 4).toString(), 'wOF2');
   }
-  assert.match(read('../index.html'), /preload[^>]+plus-jakarta-sans-v1\.woff2/);
+  assert.match(read('../index.html'), /preload[^>]+google-sans-flex-v1\.woff2/);
   assert.match(read('../index.html'), /preload[^>]+geist-mono-v1\.woff2/);
-  assert.match(read('lib/tableImage.ts'), /const SANS = '"Plus Jakarta Sans"/);
+  assert.match(read('lib/tableImage.ts'), /const SANS = '"Google Sans Flex"/);
   assert.match(read('lib/tableImage.ts'), /const MONO = '"Geist Mono"/);
 });
 

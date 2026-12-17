@@ -7,14 +7,15 @@ const css = read('index.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].trim() === selector).map(m => m[2]).join(';');
 const property = (selector, name) => rule(selector).match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1].trim();
 
-test('conversation and tables are 15px on desktop and adapt on phones', () => {
-  assert.match(css, /:root \{ --chat-fs: 15px; --chat-lh: 1\.72;/);
-  assert.match(css, /@media \(max-width: 767px\) \{\s*:root \{ --chat-fs: 14px; --chat-lh: 1\.62;/);
+test('conversation stays at 15px while line height and tables adapt on phones', () => {
+  assert.match(css, /:root \{ --chat-fs: 15px; --chat-lh: 1\.6;/);
+  assert.match(css, /@media \(max-width: 767px\) \{\s*:root \{ --chat-lh: 1\.55;/);
   for (const selector of ['.markdown-body', '.user-bubble', '.pocket-question']) {
     assert.equal(property(selector, 'font-size'), 'var(--chat-fs)');
   }
   assert.match(css, /:root \{ --chat-fs: 15px;[^}]*--tbl-fs: var\(--chat-fs\)/);
-  assert.match(css, /:root \{ --chat-fs: 14px;[^}]*--tbl-fs: calc\(var\(--chat-fs\) - 1px\)/);
+  assert.equal(css.match(/--chat-fs:/g).length, 1);
+  assert.match(css, /:root \{ --chat-lh: 1\.55;[^}]*--tbl-fs: calc\(var\(--chat-fs\) - 1px\)/);
   for (const selector of ['.markdown-body table', '.markdown-body thead th', '.markdown-body table code', '.markdown-body td.md-num', '.markdown-body td.md-price']) {
     assert.equal(property(selector, 'font-size'), 'var(--tbl-fs)');
   }
@@ -32,7 +33,7 @@ test('conversation and tables are 15px on desktop and adapt on phones', () => {
   assert.equal(property('body', 'font-size'), '14px');
 });
 
-test('AI answers share Plus Jakarta Sans with input while codes and numbers use self-hosted Geist Mono', () => {
+test('AI answers share Google Sans Flex with input while codes and numbers use self-hosted Geist Mono', () => {
   assert.equal(property('.markdown-body', 'font-family'), 'var(--font-sans)');
   assert.equal(property('.markdown-body table', 'font-family'), 'var(--font-sans)');
   assert.equal(property('.markdown-body .md-val', 'font-family'), 'var(--font-mono)');
@@ -59,9 +60,11 @@ test('English price labels get the same table styling and image-footer notes as 
 
 test('heading size, weight and spacing establish a relative hierarchy', () => {
   for (const tag of ['h1', 'h2', 'h3']) assert.equal(property(`.markdown-body ${tag}`, 'font-size'), `var(--chat-${tag})`);
-  const phone = css.match(/:root \{ --chat-fs: 14px;[^}]+\}/)[0];
-  const sizes = ['fs', 'h3', 'h2', 'h1'].map(k => parseFloat(phone.match(new RegExp(`--chat-${k}: ([\\d.]+)px`))[1]));
-  assert.deepEqual(sizes, [...sizes].sort((a, b) => a - b));
+  const base = css.match(/:root \{ --chat-fs: 15px;[^}]+\}/)[0];
+  const phone = css.match(/:root \{ --chat-lh: 1\.55;[^}]+\}/)[0];
+  const sizes = rules => ['fs', 'h3', 'h2', 'h1'].map(k => parseFloat(rules.match(new RegExp('--chat-' + k + ': ([0-9.]+)px'))[1]));
+  assert.deepEqual(sizes(base), [15, 17, 19, 22]);
+  assert.deepEqual(sizes(phone + base), [15, 17, 18, 19]);
   assert.match(css, /font-weight: 600;[\s\S]*margin-top: 1\.35em;\s*margin-bottom: 0\.5em/);
 });
 
@@ -106,6 +109,9 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   assert.doesNotMatch(sidebar, /text-\[11\.5px\]|font-semibold uppercase tracking/);
   assert.match(sidebar, /className="sb-row unit-selector-trigger"/);
   assert.equal(property('.sb-unit', 'font-size'), 'inherit');
+  assert.equal(property('.sb-head', 'font-size'), '14px');
+  assert.equal(property('.history-entry', 'font-size'), '14px');
+  assert.match(css, /@media \(max-width: 767px\) \{\s*\.history-entry \{ font-size: var\(--sb-fs\)/);
   assert.equal(property('.sidebar-font', '--sb-fs'), 'var(--chat-fs)');
   assert.equal(property('.sidebar-font', '--sb-detail-fs'), 'calc(var(--sb-fs) - 2px)');
   assert.equal(property('.sb-row, .sb-head, .history-entry, .sb-bookmark-row', 'font-size'), 'var(--sb-fs)');
@@ -114,7 +120,7 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   }
   assert.doesNotMatch(css, /text-transform: uppercase; letter-spacing: 0.07em/);
   assert.equal(property('.sidebar-font', 'font-family'), 'var(--font-ui)');
-  assert.match(css, /font-family: 'Plus Jakarta Sans'[^}]*plus-jakarta-sans-v1.woff2/);
+  assert.match(css, /font-family: 'Google Sans Flex'[^}]*google-sans-flex-v1.woff2/);
   assert.match(sidebar, /sidebar-font/);
   assert.match(read('components/ConfirmDialog.tsx'), /font-heading font-semibold text-\[17px\]/);
   assert.match(read('components/ModelSheet.tsx'), /text-\[17px\] font-heading/);
