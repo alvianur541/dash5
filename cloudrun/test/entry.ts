@@ -16,7 +16,7 @@ export { catatKasus, blokKasus, adalahLaporan } from '../src/kasus';
 export { answerGuard, rapikanFormat, paketTanpaJenis, tanyaHargaUnit, mintaTerjemah } from '../src/orchestrator';
 export { detectLang, sessionLang, offTopicTemplate, faultCodeNotFoundTemplate, partsNotFoundTemplate, foreignModelTemplate, ragErrorTemplate, langDirective, imageCodesNotFoundTemplate, FALLBACK_RESPONSE } from '../src/templates';
 export { searchPhotoCodes, AC_CODE_RE, acRowRe } from '../src/orchestrator';
-export { findSymptomSections, isSymptomQuery, resetSymptomIndex } from '../src/rag';
+export { findSymptomSections, isSymptomQuery, resetSymptomIndex, isRpmDropComplaint } from '../src/rag';
 export { extractCatalogCode } from '../src/rag';
 export { computeConfidence, rerankDocs, mmrSelect } from '../src/rag/rerank';
 export { wantsNumeric, rankAndSelect } from '../src/rag/retrieve';
