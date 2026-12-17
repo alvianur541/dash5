@@ -277,12 +277,20 @@ export async function resolveFaultCodes(inputCodes: string[], model: UnitModel, 
 
 export const SERVICE_INTERVAL_RE = /\b(\d{3,5})\s*(?:jam|hm|h(?:our)?r?|hours?)\b|\b(?:servis|service|maintenance|perawatan|pm|ps|pms|paket|pket|pkt)\s*(\d{3,5})\b/i;
 
+const ASKS_VOLUME_RE = /\b(?:berapa|brp|brpa|brapa|berpa)\s+(?:liter|ltr|l)\b|\b(?:liter|ltr)(?:nya|ny)?\s+(?:berapa|brp|brpa|brapa)\b|\b(?:how\s+many\s+liters?|volume)\b/i;
+
 export function serviceIntervalHours(query: string): string | null {
   const turns = query.split('\nLanjutan teknisi: ');
   for (const turn of turns.reverse()) {
     const interval = turn.match(SERVICE_INTERVAL_RE);
     if (isSymptomQuery(turn) || asksManualTask(turn)) return null;
-    if (!interval) continue;
+    if (!interval) {
+      // Lanjutan "berapa liter" sesudah daftar PS = tanya kapasitas, bukan daftar part.
+      // Log 14 Des ZX138MF-5G: "Klo ganti coolantny brpa liter" dijawab qty pail 20 L dari CPM,
+      // padahal kapasitas engine coolant ada di brosur.
+      if (ASKS_VOLUME_RE.test(turn)) return null;
+      continue;
+    }
     const schedule = /\b(?:cpm|jadwal|schedule|servis|service|maintenance|perawatan|parts?|ganti|diganti|replace\w*|paket|pket|pkt|ps|pm|pms)\b/i.test(turn);
     if (interval[2] || schedule || turn.trim() === interval[0]) return interval[1] ?? interval[2];
     return null;
