@@ -9,6 +9,7 @@ export interface FigureCandidate {
   id: string; kind: string; title: string; fig_code: string | null; doc_name: string; kategori: string;
   page_num: number; storage_path: string; part_numbers: string[]; keywords: string[]; caption: string;
   width: number; height: number; focus: number[][] | null; legend?: string | null;
+  exact_photo_pn?: boolean;
   pn_hit: boolean; lex_rank: number; trgm_sim: number; cos_sim: number | null;
 }
 
@@ -170,6 +171,10 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (it.source && c.kategori !== it.source && !(it.source === 'TECHNICAL MANUAL' && ['OPERATIONAL PRINCIPLE', 'TROUBLESHOOTING'].includes(c.kategori))) return null;
   if (it.detail && !it.detail.test(`${c.title} ${c.fig_code ?? ''} ${c.caption ?? ''}`)) return null;
   if (it.purpose === 'cara_kerja' && !c.pn_hit && /\b(?:adjustment|inspection|test) procedure\b/i.test(c.title)) return null;
+  if (model === ZX138 && c.kategori === 'WORKSHOP MANUAL') {
+    if (it.purpose === 'bongkar' && /^Assembly of\b/i.test(c.title)) return null;
+    if (it.purpose === 'rakit' && /^Disassembly of\b/i.test(c.title)) return null;
+  }
   if (it.purpose === 'cara_kerja' && /\bflow combiner\b/i.test(it.component) && /\bauxiliary flow combiner\b/i.test(c.title)
       && !/\baux(?:iliary)?\b/i.test(it.component) && !it.optional) return null;
   if (it.partNumbers.length && (it.purpose === 'urai' || it.purpose === 'foto_unit') && !c.pn_hit) return null;
@@ -419,6 +424,11 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
     if (lembar === 'timeout' || lembar === 'error') return { ...base, reason: lembar };
     return lembar ? { ...base, figures: [toRef(lembar)] } : { ...base, reason: 'no_match' };
   }
+  if (model === ZX138 && it.show === 'explicit' && it.purpose === 'foto_unit' && !it.source && it.partNumbers.length) {
+    const photos = await fotoPartUntuk(model, it.partNumbers);
+    const figures = pilihFotoPart(photos, it.partNumbers.join(' '));
+    return figures.length ? { ...base, figures } : { ...base, reason: 'no_match' };
+  }
   const terms = rpcTerms(it);
   if (!terms.length && !it.partNumbers.length) return { ...base, reason: 'no_match' };
   const t0 = Date.now();
@@ -483,6 +493,8 @@ const PN_JAWABAN_RE = /\b[A-Z0-9][A-Z0-9-]{4,15}\b/gi;
 const pnBersih = (p: string) => p.replace(/-/g, '').toUpperCase();
 export const FOTO_PART = 'FOTO PART';
 export const MAX_FOTO_PART = 3;
+const ZX138 = 'ZX138MF-5G';
+const TOKO_BLIBLI_HEXINDO = 'Foto part Blibli — PT Hexindo Adiperkasa Tbk Flagship Store';
 function varianPn(p: string): string[] {
   const k = pnBersih(p);
   return [...new Set([p, k, k.replace(/(\d)[A-Z]{1,4}$/, '$1'), k.replace(/^Z(\d{6})$/, '$1')])];
@@ -494,13 +506,37 @@ export async function fotoPartUntuk(model: string, pns: string[]): Promise<Figur
   const daftar = [...new Set(pns.flatMap(varianPn))].slice(0, 400);
   if (!daftar.length) return [];
   const t0 = Date.now();
-  const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).eq('kategori', FOTO_PART)
-    .eq('enabled', true).overlaps('part_numbers', daftar).limit(60)).catch(() => null);
-  if (!res || res === 'timeout' || (res as { error: unknown }).error) {
-    console.warn('[figures] foto part gagal (%s) %dms', res === 'timeout' ? 'timeout' : 'error', Date.now() - t0);
-    return [];
-  }
-  const data = (res as { data: FigureCandidate[] | null }).data ?? [];
+  const sb = deps().supabase;
+  if (!sb) return [];
+  const query = sb.from('manual_figures').select(KOLOM).eq('kategori', FOTO_PART)
+    .eq('kind', 'photo').eq('enabled', true);
+  const photos = query.eq('model', model).overlaps('part_numbers', daftar).limit(60);
+  const literal = [...new Set(pns)].slice(0, 400);
+  const shared = model === ZX138
+    ? Promise.all([
+        sb.from('manual_figures').select('part_numbers').eq('model', model).eq('enabled', true)
+          .eq('kategori', 'PARTS CATALOG').overlaps('part_numbers', literal).limit(300),
+        sb.from('manual_figures').select(KOLOM).eq('kategori', FOTO_PART).eq('kind', 'photo')
+          .eq('doc_name', TOKO_BLIBLI_HEXINDO).eq('enabled', true).neq('model', model)
+          .overlaps('part_numbers', literal).limit(300),
+      ]).then(([catalog, blibli]) => {
+        if (catalog.error || blibli.error) return [];
+        const requested = new Set(literal.map(pnBersih));
+        const catalogRows = (catalog.data ?? []) as Array<Pick<FigureCandidate, 'part_numbers'>>;
+        const confirmed = new Set(catalogRows.flatMap(row => (row.part_numbers ?? []).map(pnBersih))
+          .filter(pn => requested.has(pn)));
+        return ((blibli.data ?? []) as FigureCandidate[]).flatMap(row => {
+          const part_numbers = (row.part_numbers ?? []).filter(pn => confirmed.has(pnBersih(pn)));
+          return part_numbers.length ? [{ ...row, part_numbers, exact_photo_pn: true }] : [];
+        });
+      })
+    : null;
+  const [res, tambahan] = await Promise.all([
+    denganBatas<{ data: FigureCandidate[] | null; error: unknown }>(photos).catch(() => null),
+    shared ? denganBatas(shared).catch(() => null) : null,
+  ]);
+  const native = res && res !== 'timeout' && !res.error ? res.data : null;
+  const data = [...(native ?? []), ...(Array.isArray(tambahan) ? tambahan : [])];
   console.info('[figures] foto part pn=%d ada=%d %dms', daftar.length, data.length, Date.now() - t0);
   return data;
 }
@@ -517,9 +553,9 @@ export function pilihFotoPart(cands: FigureCandidate[], jawaban: string, maks = 
     if (out.length >= maks) break;
     const varian = new Set(varianPn(pn));
     const pnFoto = (c: FigureCandidate) => (c.part_numbers ?? []).map(pnBersih);
-    const persis = cands.find(c => pnFoto(c).includes(pn) && !out.includes(c));
-    const dasar = persis ?? cands.find(c => pnFoto(c).some(x => varian.has(x)) && !out.includes(c));
-    if (dasar) out.push(dasar);
+    const persis = cands.find(c => pnFoto(c).includes(pn));
+    const dasar = persis ?? cands.find(c => !c.exact_photo_pn && pnFoto(c).some(x => varian.has(x)));
+    if (dasar && !out.includes(dasar)) out.push(dasar);
   }
   return out.map(toRef);
 }

@@ -30,6 +30,12 @@ module.exports = async function () {
   t(!judul(bongkar).some(x => /Drainage/.test(x)), 'bongkar: gambar tes Troubleshooting tidak dipakai', judul(bongkar));
   t(/SWING DEVICE/.test(judul(bongkar)[0] ?? ''), 'bongkar tanpa Workshop: gambar urai katalog didahulukan', judul(bongkar));
 
+  const disassembly = fig('Disassembly of Swing Motor (Swing Device)', 'WORKSHOP MANUAL', { page_num: 321 });
+  const assembly = fig('Assembly of Swing Motor (Swing Device)', 'WORKSHOP MANUAL', { page_num: 324 });
+  t(judul(selectFigures(I('bongkar', 'swing motor'), [assembly, disassembly], M)).join() === disassembly.title, 'bongkar mengambil Workshop hal. 321 dan melewati assembly');
+  t(judul(selectFigures(I('rakit', 'swing motor'), [disassembly, assembly], M)).join() === assembly.title, 'rakit mengambil Workshop hal. 324 dan melewati disassembly');
+  const flywheel = fig('Mesin 4BG1: Engine Assembly II — FLYWHEEL', 'ENGINE MANUAL', { page_num: 84 });
+  t(judul(selectFigures({ ...I('rakit', 'flywheel'), source: 'ENGINE MANUAL' }, [assembly, flywheel], M)).join() === flywheel.title, 'gambar Engine Manual 4BG1 ditemukan dalam cakupan sumber');
   const konektor = selectFigures(I('konektor', 'ECM'), [
     fig('ECF Fault Code 16605 (Troubleshooting A)', 'TROUBLESHOOTING', { keywords: ['controller', 'kontroler'] }),
     fig('ECF Fault Code 16603 (Troubleshooting A) · TDC1-05-05-024', 'TROUBLESHOOTING', { keywords: ['controller'] }),

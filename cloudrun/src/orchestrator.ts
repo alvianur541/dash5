@@ -1,7 +1,7 @@
 import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, salamWaktu, type PromptNeed } from './constants';
 
 import { UnitModel, Message, InlineImage } from './types';
-import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
+import { hangatkanDb, searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, isPartsQuery, extractPartNumber, extractCatalogCode, exactPartRows, getTroubleshootingKategori, isSymptomQuery, hargaWeb, blokHargaWeb, adaHarga, MINTA_HARGA_RE, KATA_HARGA_RE, lengkapiHarga } from './rag';
 import { deps, isCustomer } from './deps';
 import { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest, repeatingDrawing } from './question';
 import { auditMeasurements, guardMeasurements, repairWeightRows } from './grounding';
@@ -305,7 +305,15 @@ export async function generateResponseStream(
   const casualExact = isCasualExact(q);
   const { isFaultCode, codes } = detectFaultCodeInQuery(q);
   const hasServiceInterval = !isFaultCode && serviceIntervalHours(q) !== null;
-  const partsPath = (!resolved.manualTopic?.matchFigureHeading && isPartsQuery(q)) || hasServiceInterval;
+  const namedSource = namedManualCategory(q);
+  const fotoChat = model === 'ZX138MF-5G' && !namedSource && !resolved.manualTopic && !isFaultCode
+    && /\b(?:foto\w*|photos?)\b/i.test(trimmed)
+    && !/\b(?:foto|photo)\s+(?:unit|excavator|loader)\b/i.test(trimmed);
+  const fotoPartZx138 = fotoChat && /\b(?:blibli|parts?|pn|filter|saringan|sensor|o[- ]?ring|seal|bearing|bushing|gasket|relay|breather|strainer|kit)\b/i.test(q);
+  const fotoPn = fotoChat
+    ? [...new Set((trimmed.match(/\b[A-Z0-9-]+\b/gi) ?? []).flatMap(token => extractCatalogCode(token) ?? []))].slice(0, 4)
+    : [];
+  const partsPath = (!resolved.manualTopic?.matchFigureHeading && (isPartsQuery(q) || fotoPartZx138 || fotoPn.length > 0)) || hasServiceInterval;
   const omitFigures = declinesFigures(trimmed);
   const figCfg = omitFigures ? undefined : deps().figures;
   const drawingOnly = drawingOnlyRequest(trimmed);
@@ -326,9 +334,11 @@ export async function generateResponseStream(
   );
   if (!casualExact && !isFaultCode && !extractPartNumber(q) && !hasServiceInterval && !resolved.manualTopic && !resolved.functionComponent) hangatkanDb(model);
   if (figCfg?.enabled && !casualExact && !skipFigureLlm) hangatkanGambar(model);
-  const namedSource = namedManualCategory(q);
   const figureSource = namedSource === 'BROSUR MANUAL' ? 'BROCHURE' : namedSource ?? (resolved.manualTopic?.matchFigureHeading ? resolved.manualTopic.kategori : undefined);
-  const figPromise = figCfg?.enabled && !casualExact && !skipFigureLlm ? stage('figures', async () => {
+  const fotoLewatKatalog = fotoPartZx138 && !fotoPn.length;
+  const figPromise = figCfg?.enabled && !casualExact && !skipFigureLlm && !fotoLewatKatalog ? stage('figures', async () => {
+    if (fotoPn.length) return lookupFigures(model, { show: 'explicit', purpose: 'foto_unit', component: '',
+      system: '', partNumbers: fotoPn, optional: false, fullSheet: false });
     const topic = resolved.manualTopic;
     const dibaca: FigureIntent | null = topic
       ? { show: explicitFigure ? 'explicit' : 'helpful', purpose: topic.purpose, component: topic.component,
@@ -382,6 +392,15 @@ export async function generateResponseStream(
 
   if (routeResult.type === 'rag_canned') {
     deps().meta.route = routeResult.type;
+    if (fotoPn.length && figPromise) {
+      const photos = await figPromise.catch(() => null);
+      if (photos?.figures.length) {
+        deps().meta.figures = photos.figures;
+        const note = lang === 'en' ? 'Matching product photos from Hexindo’s official Blibli store are attached.'
+          : 'Foto produk dengan part number yang cocok terlampir dari toko resmi Hexindo di Blibli.';
+        return streamCanned(routeResult.text + '\n\n' + note, onChunk);
+      }
+    }
     return streamCanned(missingIndex ? (lang === 'en' ? 'Manual illustrations are not indexed for this unit yet. ' : 'Ilustrasi manual unit ini belum tersedia di indeks. ') + routeResult.text : routeResult.text, onChunk);
   }
 
@@ -443,7 +462,7 @@ export async function generateResponseStream(
   const wantsCatalog = dataLabel === RAG_LABEL.parts || isPartsQuery(q) || hasServiceInterval || /\b(?:exploded|gambar urai|inner parts)\b/i.test(q);
   const katalog = figCfg?.enabled && ragContent && wantsCatalog && (!figureSource || /PARTS CATALOG/.test(figureSource)) ? potonganKatalog(ragContent) : [];
   const petaPromise = katalog.length ? stage('figures', () => petaGambarKatalog(model, katalog)) : null;
-  const pnRag = figCfg?.enabled && ragContent && wantsCatalog ? kodePart(ragContent) : [];
+  const pnRag = figCfg?.enabled && ragContent && wantsCatalog && !fotoPn.length ? kodePart(ragContent) : [];
   const fotoPromise = pnRag.length ? stage('figures', () => fotoPartUntuk(model, pnRag)).catch(() => []) : null;
   const drawingGrace = Number(process.env.MANUAL_FIGURES_DRAWING_GRACE_MS) || Math.max(FIGURE_GRACE_MS, 900);
   const batasGambar = Date.now() + (drawingOnly ? drawingGrace : FIGURE_GRACE_MS);
@@ -458,7 +477,7 @@ export async function generateResponseStream(
       clearTimeout(timer);
     }
   };
-  const [figAwal, petaCepat] = await Promise.all([tenggat(figPromise), tenggat(petaPromise)]);
+  const [figAwal, petaCepat, fotoCepat] = await Promise.all([tenggat(figPromise), tenggat(petaPromise), fotoLewatKatalog ? tenggat(fotoPromise) : null]);
   const konteksFig = konteksGambar(ragContent, resolved.userContext.length || offer ? history : []);
   let figRes = bolehGambar(figAwal) && figAwal ? sesuaikanKonteks(figAwal, konteksFig, model) : null;
   const cariDariRag = (r: FigureResult | null): Promise<FigureResult> | null => {
@@ -472,6 +491,9 @@ export async function generateResponseStream(
   const figCadanganCepat = await tenggat(cadanganAwal);
   if (figCadanganCepat?.figures.length) figRes = figCadanganCepat;
   const notaKatalog = petaCepat ? catatanKatalog(petaCepat) : petaPromise ? CATATAN_KATALOG_MENYUSUL : '';
+  const notaFoto = fotoLewatKatalog && fotoPromise && (fotoCepat?.length || !fotoCepat)
+    ? CATATAN_GAMBAR_MENYUSUL + '\nSebut part number yang cocok dari katalog unit agar aplikasi dapat memasangkan foto produknya.'
+    : '';
   const notaGambar = cadanganAwal && !figCadanganCepat ? CATATAN_GAMBAR_MENYUSUL
     : figRes ? (figRes.intent.show === 'explicit' ? figurePromptNote(figRes) : '')
     : figPromise && explicitFigure ? CATATAN_GAMBAR_MENYUSUL : '';
@@ -500,7 +522,7 @@ export async function generateResponseStream(
   const photoFollowUp = priorSubject && /\b(?:foto|photo)\w*/i.test(trimmed)
     ? '\n[Permintaan foto lanjutan. Gunakan subjek terakhir jika jelas. Bedakan foto asli dari diagram atau gambar urai. Jika hanya diagram yang tersedia, jelaskan batasnya. Minta klarifikasi hanya bila subjek masih ambigu.]' : '';
   const missingNote = missingIndex ? '\n[Indeks ilustrasi manual unit ini belum tersedia. Sebutkan keterbatasan ini secara singkat. Jawab dari teks dan cantumkan kode gambar, dokumen serta halaman hanya jika tertulis. Jangan mengganti dengan unit lain.]' : '';
-  const userTextFig = `${userText}${notaTerjemah}${figNote}${drawingNote}${photoFollowUp}${missingNote}${customer ? CUSTOMER_DIRECTIVE : ''}`;
+  const userTextFig = `${userText}${notaTerjemah}${notaFoto || figNote}${drawingNote}${photoFollowUp}${missingNote}${customer ? CUSTOMER_DIRECTIVE : ''}`;
   contents.push({ role: 'user', parts: [{ text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
   const evidence = routeResult.type === 'rag_found' ? routeResult.evidence ?? evidenceBlocks(ragContent) : [];
@@ -524,7 +546,7 @@ export async function generateResponseStream(
     figRes ? null : tenggat(figPromise, finalDeadline),
     figCadanganCepat ?? tenggat(cadanganGambar, finalDeadline),
     petaCepat ?? tenggat(petaPromise, finalDeadline),
-    tenggat(fotoPromise, finalDeadline),
+    fotoCepat ?? tenggat(fotoPromise, finalDeadline),
   ]);
   const figTelat = figTelatMentah
     ? sesuaikanKonteks(figTelatMentah, `${konteksFig} ; ${konteksGambar('', [{ role: 'assistant', content: jawaban }])}`, model)
@@ -538,8 +560,9 @@ export async function generateResponseStream(
       figSaring = ulang;
     }
   }
-  const gambarKatalog = pilihGambarKatalog(petaKatalog ?? [], jawaban);
   const fotoPart = foto ? pilihFotoPart(foto, jawaban) : [];
+  const gambarKatalog = fotoPn.length || (fotoLewatKatalog && fotoPart.length)
+    ? [] : pilihGambarKatalog(petaKatalog ?? [], jawaban);
   const figFinal = gabungGambarKatalog(figSaring, [...fotoPart, ...gambarKatalog], figSaring?.intent ?? { show: 'helpful', purpose: 'urai', component: '', system: '', partNumbers: [], optional: false, fullSheet: false });
   if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
   if (figFinal?.suggestions?.length) deps().meta.figureSuggestions = figFinal.suggestions;
