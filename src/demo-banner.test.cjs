@@ -65,3 +65,9 @@ test('banner component and styles are gone', () => {
   assert.equal(require('node:fs').existsSync(path.join(__dirname, 'components/DemoBanner.tsx')), false);
   assert.doesNotMatch(readFileSync(path.join(__dirname, 'index.css'), 'utf8'), /demo-banner/);
 });
+
+test('login labels sit inside the field and disappear once something is typed or autofilled', () => {
+  const css = readFileSync(path.join(__dirname, 'index.css'), 'utf8');
+  assert.match(css, /\.login-input:is\(:not\(:placeholder-shown\), :autofill, :-webkit-autofill\) \+ \.login-float-label \{\s*opacity: 0;/);
+  assert.doesNotMatch(css, /\.login-float-label[^}]*scale\(/);
+});
