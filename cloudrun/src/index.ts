@@ -1,5 +1,5 @@
 export { runWithDeps, newUsage } from './deps';
-export { stage, instrumentDeps } from './telemetry';
+export { stage, instrumentDeps, ringkasTahap } from './telemetry';
 export type { Deps, Usage } from './deps';
 export {
   generateResponse,
