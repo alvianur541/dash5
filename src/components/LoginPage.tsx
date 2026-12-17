@@ -61,7 +61,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
   };
 
   const inputClass = cn(
-    "w-full px-4 py-3 rounded-xl text-[16px] outline-none transition-[border-color,box-shadow,background-color] duration-200",
+    "login-field w-full px-4 py-3 rounded-xl text-[16px] outline-none",
     "bg-[var(--bg-card)] border text-[var(--text-primary)] placeholder-[var(--text-muted)]",
     "focus:ring-4 focus:ring-[var(--accent-main)]/15 focus:border-[var(--accent-main)]/60",
     isDark ? "border-[var(--border-main)]" : "border-black/10 shadow-sm"

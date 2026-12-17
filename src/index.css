@@ -183,6 +183,10 @@ img {
   vertical-align: -0.14em;
   margin-right: 0.32em;
 }
+.markdown-body .md-price-source {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  color: var(--text-muted); font-size: 13px; text-wrap: pretty;
+}
 .markdown-body .md-price-src {
   display: inline-flex; align-items: center; gap: 0.4em;
   font-family: inherit; font-size: var(--chat-sm); font-weight: 500; text-decoration: none;
@@ -228,8 +232,8 @@ img {
   padding-left: 0.48em;
 }
 .markdown-body li::marker { color: var(--text-secondary); }
-.markdown-body ol > li::marker { color: var(--text-primary); font-weight: 400; font-variant-numeric: tabular-nums; }
-.markdown-body ol > li + li { margin-top: 0.85em; }
+.markdown-body ol > li::marker { color: var(--accent-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.markdown-body ol > li + li { margin-top: 0.65em; }
 .markdown-body ol > li > :is(ul, ol) { margin-block: 0.35em 0.15em; }
 .markdown-body li li { margin-bottom: 0.28em; }
 
@@ -667,6 +671,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   user-select: text;
   overflow-wrap: anywhere;
 }
+.user-bubble > span { min-width: 0; white-space: pre-wrap; }
 .voice-message-icon {
   flex: 0 0 auto;
   margin-top: 0.22em;
@@ -675,10 +680,11 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .user-bubble::selection, .user-bubble ::selection { background: rgb(255 255 255 / 0.32); color: inherit; }
 .msg-ai { display: flex; flex-direction: column; align-items: flex-start; width: 100%; max-width: 100%; min-width: 0; }
 .ai-msg-wrap { width: 100%; max-width: 100%; min-width: 0; }
+.ai-msg-wrap > .markdown-body:has(+ .ai-actions) > :last-child { margin-bottom: 0; }
 .ai-actions {
-  display: flex; align-items: center; gap: 4px;
-  padding-top: 8px; overflow: hidden;
-  opacity: 0.6; transition: opacity 150ms;
+  display: flex; align-items: center; gap: 2px;
+  margin-inline-start: -10px; padding-top: 8px;
+  color: var(--text-muted);
 }
 .action-btn {
   display: flex; align-items: center; justify-content: center;
@@ -686,13 +692,14 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   background: transparent; color: inherit;
   cursor: pointer; transition: background 0.12s, color 0.12s, transform 0.12s;
 }
-@media (pointer: coarse) { .action-btn { width: 44px; height: 44px; } }
+@media (pointer: coarse) {
+  .ai-actions { margin-inline-start: -14px; gap: 0; }
+  .action-btn { width: 44px; height: 44px; }
+}
 .action-btn:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 .action-btn:active { transform: scale(0.88); background: rgba(255,255,255,0.10); color: var(--text-primary); }
 .action-btn:disabled { opacity: 0.3; cursor: not-allowed; }
-@media (hover: hover) {
-  .ai-msg-wrap:is(:hover, :focus-within) .ai-actions { opacity: 1; }
-}
+.action-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 
 .markdown-body.answer-status {
   display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; gap: 3px 9px;
@@ -991,7 +998,18 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   background: color-mix(in srgb, var(--accent-main) 8%, var(--bg-card));
 }
 
+.login-field {
+  caret-color: var(--text-primary);
+}
+
+.login-field:is(:autofill, :-webkit-autofill) {
+  -webkit-text-fill-color: var(--text-primary);
+  box-shadow: inset 0 0 0 1000px var(--bg-card), var(--tw-ring-shadow, 0 0 #0000);
+}
+
+.theme-switching,
 .theme-switching *,
+.theme-switching *::placeholder,
 .theme-switching *::before,
 .theme-switching *::after {
   transition: none !important;
@@ -1000,6 +1018,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 :root { --theme-fade: 220ms cubic-bezier(.4, 0, .2, 1); }
 .theme-fading,
 .theme-fading *,
+.theme-fading *::placeholder,
 .theme-fading *::before,
 .theme-fading *::after {
   transition: background-color var(--theme-fade), border-color var(--theme-fade), color var(--theme-fade),
@@ -1178,6 +1197,9 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
 .markdown-body td.md-price { font-family: var(--font-mono); font-size: var(--tbl-fs); font-weight: 400; color: var(--text-primary); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .markdown-body tbody td, .markdown-body td.md-text { white-space: nowrap; }
 .markdown-body td.md-long { white-space: normal; min-width: 15em; max-width: 20em; }
+.markdown-body table.sticky-col-1:has(th.md-price-col) td:is(.md-text, .md-long):nth-child(2) {
+  white-space: normal; min-width: 9em; max-width: 15em; text-wrap: pretty;
+}
 @media (min-width: 768px) {
   .markdown-body table:has(th:nth-child(5)) :is(th, td) { padding-inline: 9px; }
   .markdown-body td:is(.md-text, .md-long):nth-child(n+5):last-child {

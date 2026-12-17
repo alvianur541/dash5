@@ -1,6 +1,11 @@
 (function () {
-  var t = 'dark';
-  try { t = localStorage.getItem('dash-theme') === 'light' ? 'light' : 'dark'; } catch (e) {}
+  var hour = new Date().getHours();
+  var t = hour >= 6 && hour < 17 ? 'light' : 'dark';
+  try {
+    var saved = localStorage.getItem('dash-theme');
+    if (saved === 'light' || saved === 'dark') t = saved;
+  } catch (e) {}
+  document.documentElement.style.colorScheme = t;
   document.documentElement.classList.add(t + '-theme');
   var meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', t === 'light' ? '#FAF9F5' : '#0B0B0D');

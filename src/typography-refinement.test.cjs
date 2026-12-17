@@ -54,6 +54,13 @@ test('English price labels get the same table styling and image-footer notes as 
   for (const s of ['Belum tersedia', 'Gagal dicek, kirim ulang', 'Situs harga gangguan', 'Ketik PN untuk cek', 'Not available', 'Check failed, please resend', 'Price site unavailable', 'Type the PN to check']) assert.ok(status.test(s), s);
   const src = new RegExp(chat.match(/const PRICE_SRC_RE = \/(.+)\/i;/)[1], 'i');
   assert.ok(src.test('Price source: Hexindoparts.com') && src.test('Sumber harga: Hexindoparts.com'));
+  assert.equal(src.exec('Sumber harga: Hexindoparts.com · PROMO Q3 FY2026 · Harga belum termasuk PPN.')[2], 'PROMO Q3 FY2026 · Harga belum termasuk PPN.');
+  const heading = new RegExp(chat.match(/const PRICE_HEAD_RE = \/(.+)\/i;/)[1], 'i');
+  for (const s of ['Harga Normal', 'Harga Promo', 'Normal Price', 'Promo Price', 'Harga Satuan']) {
+    assert.equal(heading.exec(s + ' (IDR)')[1], s);
+  }
+  assert.ok(!heading.test('Harga per jam') && !heading.test('Promo period'));
+  assert.ok(status.test('Belum dicek') && status.test('Not checked'));
   const note = new RegExp(chat.match(/const NOTE_RE = \/(.+)\/gim;/)[1], 'im');
   for (const s of ['Prices exclude VAT.', 'Harga belum termasuk PPN.', 'Promo period: 5 November 2026 – 31 December 2026']) assert.ok(note.test(s), s);
 });

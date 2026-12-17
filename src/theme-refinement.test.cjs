@@ -76,19 +76,46 @@ test('sans conversation has a distinct heading hierarchy and dense mono PN table
   assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: var\(--tbl-fs\);/);
 });
 
-test('theme switch fades every color together, quickly, and stays instant for reduced motion', () => {
+test('first paint is instant, manual toggle fades every color together, autofilled login fields follow the theme', () => {
   const hook = read('hooks/useTheme.ts');
   assert.match(hook, /dark: '#0B0B0D', light: '#FAF9F5'/);
   assert.match(read('../index.html'), /theme-color" content="#0B0B0D"/);
   assert.doesNotMatch(hook, /startViewTransition/);
+  assert.match(hook, /useLayoutEffect\(/);
   assert.match(hook, /prefers-reduced-motion: reduce/);
-  assert.match(hook, /'theme-fading'/);
-  const fade = css.match(/\.theme-fading,\s*\.theme-fading \*,\s*\.theme-fading \*::before,\s*\.theme-fading \*::after \{([^}]+)\}/)[1];
+  assert.match(hook, /fade\.current && !reduce \? 'theme-fading' : 'theme-switching'/);
+  const fade = css.match(/\.theme-fading,\s*\.theme-fading \*,[^{]*\{([^}]+)\}/)[1];
   for (const prop of ['background-color', 'border-color', 'color', 'fill', 'stroke', 'box-shadow']) {
     assert.match(fade, new RegExp(`(^|[\\s,])${prop} var\\(--theme-fade\\)`), prop);
   }
   const ms = Number(css.match(/--theme-fade: (\d+)ms/)[1]);
   assert.ok(ms >= 150 && ms <= 250, `durasi ${ms}ms`);
+  assert.match(hook, /cancelAnimationFrame/);
   assert.match(css, /\.theme-switching \*::after \{\s*transition: none !important;/);
-  assert.match(read('components/LoginPage.tsx'), /relative h-full/);
+  assert.match(css, /\.login-field:is\(:autofill, :-webkit-autofill\)[^}]+var\(--text-primary\)[^}]+var\(--bg-card\)/);
+  assert.match(read('components/LoginPage.tsx'), /login-field [^"\n]+outline-none"/);
+});
+
+test('first paint uses stored theme or local time even when storage is blocked', () => {
+  const { runInNewContext } = require('node:vm');
+  const init = read('../public/theme-init.js');
+  for (const [hour, stored, expected] of [[7, 'dark', 'dark'], [22, 'light', 'light'], [6, null, 'light'], [17, null, 'dark'], [12, 'blocked', 'light']]) {
+    const root = { style: {}, classList: new Set() };
+    const meta = {};
+    const head = [];
+    runInNewContext(init, {
+      Date: class { getHours() { return hour; } },
+      localStorage: { getItem() { if (stored === 'blocked') throw Error(); return stored; } },
+      document: {
+        documentElement: root,
+        querySelector: () => ({ setAttribute(k, v) { meta[k] = v; } }),
+        createElement: () => ({ setAttribute() {} }),
+        head: { appendChild: el => head.push(el) },
+      },
+    });
+    assert.ok(root.classList.has(expected + '-theme'));
+    assert.equal(root.style.colorScheme, expected);
+    assert.equal(meta.content, expected === 'light' ? '#FAF9F5' : '#0B0B0D');
+    assert.ok(head[0].href.includes(expected));
+  }
 });

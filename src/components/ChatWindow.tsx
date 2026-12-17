@@ -3,7 +3,7 @@ import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, 
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence, useReducedMotion } from 'motion/react';
-import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic, ArrowUpRight } from 'lucide-react';
+import { Copy, ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic, ArrowUpRight } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
 import { AnswerStatus } from './AnswerStatus';
@@ -153,17 +153,27 @@ function withCites(children: ReactNode): ReactNode {
   return children;
 }
 
-function CodeSpan({ children }: { children?: ReactNode }) {
+function useCopyText() {
   const toast = useToast();
+  return async (text: string, confirmation: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(confirmation);
+    } catch {
+      toast('Gagal menyalin. Pilih teks untuk menyalin secara manual.', 'error');
+    }
+  };
+}
+
+function CodeSpan({ children }: { children?: ReactNode }) {
+  const copyText = useCopyText();
   const text = typeof children === 'string' ? children : Array.isArray(children) ? children.join('') : String(children ?? '');
   const t = text.trim();
   if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <Cite text={t} />;
   if (isValue(t)) return <span className="md-val">{t}</span>;
   const copyable = PN_CODE_RE.test(t) && /\d/.test(text);
   if (!copyable) return <code className={t.length > LONG_CODE ? 'code-long' : undefined}>{children}</code>;
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text.trim()); toast('Disalin: ' + text.trim()); try { navigator.vibrate?.(6); } catch {} } catch {}
-  };
+  const copy = () => copyText(t, 'Disalin: ' + t);
   return (
     <code className="code-copy" onClick={copy} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copy(); } }}
       role="button" tabIndex={0} title="Ketuk untuk salin">{children}</code>
@@ -193,12 +203,12 @@ type HNode = { type: string; tagName?: string; value?: string; children?: HNode[
 const nodeText = (n?: HNode): string => (n ? (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(nodeText).join('')) : '');
 const NUM_CELL_RE = /^(rp\s?)?[\d.,±~–-]+\s?(%|[a-zµ°·/³²⁻¹]{1,8})?$/i;
 const SOURCE_RE = /^\([^()]*(manual|catalog|katalog|bulletin|news|brosur|promo|diagram|principle)[^()]*\)\.?$/i;
-const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?\s*$/i;
+const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?(?:\s*·\s*(.+))?\s*$/i;
 const TOTAL_ROW_RE = /^(?:sub-?total|total)\b/i;
 
 const RP_CELL_RE = /^rp\.?\s?[\d.,]+$/i;
-const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|situs harga gangguan|ketik pn untuk cek|not available|check failed(, please resend)?|price site unavailable|type the pn to check)\.?$/i;
-const PRICE_HEAD_RE = /^(harga(?:\s+satuan|\s+total)?|sub-?total|total|(?:unit\s+)?price)(?:\s*\(?(?:rp|idr)\)?)?$/i;
+const PRICE_STATUS_RE = /^(belum tersedia|belum dicek|not checked|gagal dicek(, kirim ulang)?|situs harga gangguan|ketik pn untuk cek|not available|check failed(, please resend)?|price site unavailable|type the pn to check)\.?$/i;
+const PRICE_HEAD_RE = /^(harga(?:\s+(?:satuan|total|normal|promo))?|sub-?total|total|(?:(?:unit|normal|promo)\s+)?price)(?:\s*\(?(?:rp|idr)\)?)?$/i;
 const tanpaRp = (c: React.ReactNode): React.ReactNode =>
   typeof c === 'string' ? c.replace(/^\s*rp\.?\s?/i, '')
     : Array.isArray(c) ? c.map((x, i) => (i === 0 ? tanpaRp(x) : x))
@@ -217,7 +227,8 @@ function PriceSource() {
 export const MD_COMPONENTS: Components = {
   p: ({ node, children }) => {
     const t = nodeText(node as HNode).trim();
-    if (PRICE_SRC_RE.test(t.replace(/[*_`]/g, ''))) return <p className="md-source"><PriceSource /></p>;
+    const source = t.match(PRICE_SRC_RE);
+    if (source) return <p className="md-source md-price-source"><PriceSource />{source[2] && <span>{source[2]}</span>}</p>;
     return SOURCE_RE.test(t) ? <p className="md-source"><Cite text={t} /></p> : <p>{withCites(children)}</p>;
   },
   li: ({ node: _node, children, ...rest }) => <li {...rest}>{withCites(children)}</li>,
@@ -289,6 +300,7 @@ const MessageItem = memo(function MessageItem({
   onOpenFigure?: (figure: ManualFigureRef, gallery?: ManualFigureRef[]) => void;
 }) {
   const reduceMotion = useReducedMotion();
+  const copyText = useCopyText();
   const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
   const contentRef = useRef(message.content);
   useEffect(() => { contentRef.current = message.content; });
@@ -369,15 +381,21 @@ const MessageItem = memo(function MessageItem({
             </button>
           )}
 
-          {!isStreaming && <div className="ai-actions">
+          {!isStreaming && <div className="ai-actions" role="group" aria-label="Tindakan jawaban">
+            {message.content && (
+              <button type="button" className="action-btn" title="Salin jawaban" aria-label="Salin jawaban"
+                onClick={() => copyText(stripLatex(message.content), 'Jawaban disalin')}>
+                <Copy size={16} />
+              </button>
+            )}
             <button className="action-btn" title="Respons bagus" aria-label="Respons bagus" aria-pressed={feedback === 'up'}
               onClick={() => onFeedback(message.id, 'up')}>
-              <ThumbsUp size={14}
+              <ThumbsUp size={16}
                 style={feedback === 'up' ? { fill: 'currentColor', color: 'var(--status-success)' } : {}} />
             </button>
             <button className="action-btn" title="Respons kurang tepat" aria-label="Respons kurang tepat" aria-pressed={feedback === 'down'}
               onClick={() => onFeedback(message.id, 'down')}>
-              <ThumbsDown size={14}
+              <ThumbsDown size={16}
                 style={feedback === 'down' ? { fill: 'currentColor', color: 'var(--status-danger)' } : {}} />
             </button>
             {onTogglePocket && (
@@ -385,8 +403,8 @@ const MessageItem = memo(function MessageItem({
                 aria-label={inPocket ? 'Hapus dari Bookmark' : 'Simpan ke Bookmark'} aria-pressed={inPocket}
                 onClick={() => onTogglePocket(message.id)}>
                 {inPocket
-                  ? <BookmarkCheck size={14} style={{ color: 'var(--accent-main)' }} />
-                  : <Bookmark size={14} />}
+                  ? <BookmarkCheck size={16} style={{ color: 'var(--accent-main)' }} />
+                  : <Bookmark size={16} />}
               </button>
             )}
           </div>}
@@ -509,7 +527,7 @@ export function ChatWindow({
 
   return (
     <div
-      className="flex-1 bg-[var(--bg-app)] transition-colors duration-300 overflow-y-auto overflow-x-hidden scrollbar-hide"
+      className="flex-1 bg-[var(--bg-app)] overflow-y-auto overflow-x-hidden scrollbar-hide"
       ref={scrollRef}
       onScroll={handleScroll}
     >

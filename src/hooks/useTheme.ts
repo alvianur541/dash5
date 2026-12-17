@@ -1,54 +1,54 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 type Theme = 'dark' | 'light';
 
 const THEME_COLOR: Record<Theme, string> = { dark: '#0B0B0D', light: '#FAF9F5' };
 const THEME_FADE_MS = 220;
 
-function initialTheme(): Theme {
-  const stored = localStorage.getItem('dash-theme');
-  if (stored === 'light' || stored === 'dark') return stored;
-  const h = new Date().getHours();
-  return h >= 6 && h < 17 ? 'light' : 'dark';
-}
-
-function applyTheme(theme: Theme) {
-  const root = document.documentElement;
-  root.classList.remove('dark-theme', 'light-theme');
-  root.classList.add(`${theme}-theme`);
-  root.style.colorScheme = theme;
-  localStorage.setItem('dash-theme', theme);
-  document.querySelectorAll('meta[name="theme-color"]').forEach(el => el.remove());
-  const meta = document.createElement('meta');
-  meta.name = 'theme-color';
-  meta.content = THEME_COLOR[theme];
-  document.head.appendChild(meta);
-}
-
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(initialTheme);
-  const current = useRef(theme);
-  current.current = theme;
+  const [theme, setTheme] = useState<Theme>(() =>
+    document.documentElement.classList.contains('light-theme') ? 'light' : 'dark'
+  );
+  const fade = useRef(false);
 
-  useEffect(() => { applyTheme(theme); }, [theme]);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (root.classList.contains(`${theme}-theme`) && root.style.colorScheme === theme) return;
 
-  const fadeTimer = useRef<number | undefined>(undefined);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const mode = fade.current && !reduce ? 'theme-fading' : 'theme-switching';
+    fade.current = false;
+    root.classList.remove('theme-fading', 'theme-switching');
+    root.classList.add(mode);
+    root.classList.toggle('dark-theme', theme === 'dark');
+    root.classList.toggle('light-theme', theme === 'light');
+    root.style.colorScheme = theme;
+    document.querySelectorAll('meta[name="theme-color"]').forEach(el => el.remove());
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = THEME_COLOR[theme];
+    document.head.appendChild(meta);
+    try { localStorage.setItem('dash-theme', theme); } catch {}
+
+    let frame = 0;
+    let timer = 0;
+    if (mode === 'theme-fading') {
+      timer = window.setTimeout(() => root.classList.remove('theme-fading'), THEME_FADE_MS + 80);
+    } else {
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => root.classList.remove('theme-switching'));
+      });
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      root.classList.remove('theme-switching', 'theme-fading');
+    };
+  }, [theme]);
 
   const toggle = useCallback(() => {
-    const next: Theme = current.current === 'dark' ? 'light' : 'dark';
-    const root = document.documentElement;
-    const instant = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    window.clearTimeout(fadeTimer.current);
-    root.classList.remove('theme-fading', 'theme-switching');
-    root.classList.add(instant ? 'theme-switching' : 'theme-fading');
-    applyTheme(next);
-    flushSync(() => setTheme(next));
-    if (instant) {
-      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
-      return;
-    }
-    fadeTimer.current = window.setTimeout(() => root.classList.remove('theme-fading'), THEME_FADE_MS + 80);
+    fade.current = true;
+    setTheme(current => current === 'dark' ? 'light' : 'dark');
   }, []);
 
   return { theme, toggle };
