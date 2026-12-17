@@ -104,8 +104,12 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   assert.doesNotMatch(sidebar, /text-\[11\.5px\]|font-semibold uppercase tracking/);
   assert.match(sidebar, /className="sb-row unit-selector-trigger"/);
   assert.equal(property('.sb-unit', 'font-size'), 'inherit');
-  assert.equal(property('.sb-row', 'font-size'), '14px');
-  assert.equal(property('.sb-row', 'font-size'), property('.sb-new-chat, .sb-head', 'font-size'));
+  assert.equal(property('.sidebar-font', '--sb-fs'), 'max(14px, var(--chat-sm))');
+  assert.equal(property('.sidebar-font', '--sb-detail-fs'), 'calc(var(--sb-fs) - 2px)');
+  assert.equal(property('.sb-row, .sb-head, .history-entry, .sb-bookmark-row', 'font-size'), 'var(--sb-fs)');
+  for (const selector of ['.unit-selector-name > span', '.sb-account > span']) {
+    assert.equal(property(selector, 'font-size'), 'var(--sb-detail-fs)');
+  }
   assert.doesNotMatch(css, /text-transform: uppercase; letter-spacing: 0.07em/);
   assert.equal(property('.sidebar-font', 'font-family'), 'var(--font-ui)');
   assert.match(css, /font-family: 'Plus Jakarta Sans'[^}]*plus-jakarta-sans-v1.woff2/);
@@ -123,6 +127,7 @@ test('table rows remain dense, nowrap and deliberately horizontally scrollable',
   assert.equal(property('.markdown-table-wrap', 'overflow-x'), 'auto');
   assert.match(css, /\.markdown-body tbody td, \.markdown-body td\.md-text \{ white-space: nowrap; \}/);
   assert.match(css, /\.markdown-body td\.md-long \{ white-space: normal; min-width: 15em; max-width: 20em; \}/);
+  assert.equal(property('.markdown-body td:is(.md-text, .md-long):nth-child(n+5):last-child', 'white-space'), 'normal');
   assert.equal(property('.markdown-body table code.code-copy', 'font-size'), 'var(--tbl-fs)');
   assert.equal(property('.markdown-body code', 'font-family'), 'var(--font-mono)');
   assert.equal(property('.markdown-body code', 'font-size'), '1em');

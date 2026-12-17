@@ -442,6 +442,8 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 
 :is(button, input, textarea, select) { word-spacing: inherit; }
 .sidebar-font {
+  --sb-fs: max(14px, var(--chat-sm));
+  --sb-detail-fs: calc(var(--sb-fs) - 2px);
   --sb-pad: 8px;
   --sb-icon: 18px;
   --sb-gap: 10px;
@@ -489,12 +491,11 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .sb-row, .sb-head, .history-entry, .sb-bookmark-row {
   width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--sb-gap);
   min-height: var(--sb-row); padding: 0 var(--sb-inset); border-radius: var(--sb-radius);
-  font-family: var(--font-ui); font-weight: 550; line-height: 1.4; text-align: left; color: var(--text-primary);
+  font-family: var(--font-ui); font-size: var(--sb-fs); font-weight: 550; line-height: 1.4; text-align: left; color: var(--text-primary);
 }
-.sb-row { font-size: 14px; }
 .sb-row > svg, .sb-chevron { color: var(--text-muted); }
 .sb-new-chat > .sb-new-icon { color: var(--accent-ink); }
-.sb-new-chat, .sb-head { font-size: 14px; font-weight: 550; letter-spacing: -.005em; }
+.sb-new-chat, .sb-head { letter-spacing: -.005em; }
 .sb-head { color: var(--text-secondary); }
 .sb-head > svg { color: var(--text-muted); }
 .sb-head .sb-chevron { margin-left: auto; transition: rotate 200ms cubic-bezier(0.23, 1, 0.32, 1), transform 200ms cubic-bezier(0.23, 1, 0.32, 1); }
@@ -502,9 +503,9 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .sb-list-row { position: relative; }
 .history-entry, .sb-bookmark-row { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .history-entry {
-  color: var(--text-body); font-size: 14px; font-weight: 450; line-height: 20px;
+  color: var(--text-body); font-weight: 450; line-height: 20px;
 }
-.sb-bookmark-row { color: var(--text-secondary); font-size: 14px; font-weight: 450; }
+.sb-bookmark-row { color: var(--text-secondary); font-weight: 450; }
 .history-copy { min-width: 0; flex: 1; display: flex; }
 .history-title { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .history-entry[aria-current="page"] {
@@ -529,8 +530,8 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 
 .sidebar-footer { padding: var(--sb-pad); }
 .sb-user { min-height: var(--sb-tall); padding-block: calc(var(--sb-pad) / 2); }
-.sb-account { font-weight: 600; font-size: 14px; line-height: 1.35; }
-.sb-account > span { font-size: 12px; font-weight: 450; }
+.sb-account { font-weight: 600; line-height: 1.35; }
+.sb-account > span { font-size: var(--sb-detail-fs); font-weight: 450; }
 .sb-avatar {
   width: var(--sb-avatar); height: var(--sb-avatar); flex: none; border-radius: 50%; display: grid; place-items: center;
   margin-inline: calc((var(--sb-media) - var(--sb-avatar)) / 2);
@@ -553,8 +554,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .unit-icon { display: block; object-fit: contain; flex: none; pointer-events: none; }
 .unit-selector-trigger { min-height: var(--sb-tall); padding-block: calc(var(--sb-pad) / 2); }
 .unit-selector-name { min-width: 0; display: grid; text-align: left; line-height: 1.4; }
-.unit-selector-name > strong { font-size: 14px; }
-.unit-selector-name > span { font-size: 12px; color: var(--text-muted); font-weight: 450; }
+.unit-selector-name > span { font-size: var(--sb-detail-fs); color: var(--text-muted); font-weight: 450; }
 .unit-selector-trigger > svg { margin-left: auto; }
 .unit-selector-trigger[aria-expanded="true"] { background: var(--bg-card-hover); }
 .unit-picker-close:focus-visible {
@@ -1149,6 +1149,12 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
 .markdown-body td.md-price { font-family: var(--font-mono); font-size: var(--tbl-fs); font-weight: 400; color: var(--text-primary); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .markdown-body tbody td, .markdown-body td.md-text { white-space: nowrap; }
 .markdown-body td.md-long { white-space: normal; min-width: 15em; max-width: 20em; }
+@media (min-width: 768px) {
+  .markdown-body table:has(th:nth-child(5)) :is(th, td) { padding-inline: 9px; }
+  .markdown-body td:is(.md-text, .md-long):nth-child(n+5):last-child {
+    white-space: normal; min-width: 10em; max-width: 11em; text-wrap: pretty;
+  }
+}
 .markdown-body table code { font-family: var(--font-mono); font-size: var(--tbl-fs); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-primary); background: transparent; padding: 0; border-radius: 4px; }
 .markdown-body table code.code-copy { font-size: var(--tbl-fs); background: transparent; padding: 0; }
 @media (hover: hover) {
