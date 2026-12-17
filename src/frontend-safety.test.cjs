@@ -172,3 +172,10 @@ test('Lighthouse: ARD manifest valid, login button contrast AA, login logo respo
   assert.match(init, /-512-v2\.webp 512w/);
   for (const t of ['dark', 'light']) assert.ok(readFileSync(path.join(__dirname, `../public/hexindo-logo-3d-${t}-512-v2.webp`)).length < 16384);
 });
+
+test('sidebar keeps the signed-in name while the logout animation closes it', () => {
+  const sidebar = read('components/Sidebar.tsx');
+  assert.match(sidebar, /const \{ user: authUser, logout \} = useAuth\(\);/);
+  assert.match(sidebar, /if \(authUser\) lastUser\.current = authUser;/);
+  assert.match(sidebar, /const user = authUser \?\? lastUser\.current;/);
+});

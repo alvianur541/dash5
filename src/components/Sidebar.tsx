@@ -70,7 +70,10 @@ export function Sidebar({
   onDeletePocketItem,
   isOffline = false,
 }: SidebarProps) {
-  const { user, logout } = useAuth();
+  const { user: authUser, logout } = useAuth();
+  const lastUser = useRef(authUser);
+  if (authUser) lastUser.current = authUser;
+  const user = authUser ?? lastUser.current;
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showChangePw, setShowChangePw] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
