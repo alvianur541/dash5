@@ -64,7 +64,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
     "login-field w-full px-4 py-3 rounded-xl text-[16px] outline-none",
     "bg-[var(--bg-card)] border text-[var(--text-primary)] placeholder-[var(--text-muted)]",
     "focus:ring-4 focus:ring-[var(--accent-main)]/15 focus:border-[var(--accent-main)]/60",
-    isDark ? "border-[var(--border-main)]" : "border-black/10 shadow-sm"
+    "border-[var(--field-border)] shadow-[0_1px_3px_0_var(--field-shadow),0_1px_2px_-1px_var(--field-shadow)]"
   );
 
   return (
@@ -74,10 +74,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: { delay: 0.5, duration: 0.4 } }}
         whileTap={{ scale: 0.9 }}
-        className={cn(
-          "login-theme-btn p-2.5 rounded-xl transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-          isDark ? "bg-white/5 hover:bg-white/10" : "bg-black/5 hover:bg-black/10"
-        )}
+        className="login-theme-btn p-2.5 rounded-xl transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--ghost-bg)] hover:bg-[var(--ghost-bg-hover)]"
         aria-label={isDark ? 'Tema terang' : 'Tema gelap'}
       >
         {isDark ? <Sun size={16} /> : <Moon size={16} />}

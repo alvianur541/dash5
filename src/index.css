@@ -21,6 +21,9 @@
   --bg-user-bubble: #FF6600;  --border-user-bubble: #FF7A1F;  --text-user-bubble: #FFFFFF;
   --scroll-thumb:   rgba(255, 255, 255, 0.10);
   --scroll-thumb-hover: rgba(255, 255, 255, 0.18);
+  --field-border: #28282C;  --field-shadow: rgba(0, 0, 0, 0);
+  --ghost-bg: rgba(255, 255, 255, 0.05);  --ghost-bg-hover: rgba(255, 255, 255, 0.10);
+  --glow-mix: 24%;
 
   --status-success: #4ade80;
   --status-danger:  #f87171;
@@ -52,6 +55,9 @@
   --bg-user-bubble: #FF6600;  --border-user-bubble: #E55C00;  --text-user-bubble: #FFFFFF;
   --scroll-thumb:   rgba(0, 0, 0, 0.10);
   --scroll-thumb-hover: rgba(0, 0, 0, 0.18);
+  --field-border: rgba(0, 0, 0, 0.10);  --field-shadow: rgba(0, 0, 0, 0.10);
+  --ghost-bg: rgba(0, 0, 0, 0.05);  --ghost-bg-hover: rgba(0, 0, 0, 0.10);
+  --glow-mix: 16%;
 }
 
 h1, h2, h3, .font-heading { font-family: var(--font-heading); }
@@ -1016,13 +1022,46 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 }
 
 :root { --theme-fade: 220ms cubic-bezier(.4, 0, .2, 1); }
-.theme-fading,
+@property --accent-active { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-ink { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-main { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-solid { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --banner-error { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --banner-ok { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --banner-warn { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --bg-app { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --bg-card { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --bg-card-hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --bg-sidebar { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --bg-user-bubble { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border-main { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border-strong { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border-user-bubble { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --scroll-thumb { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --scroll-thumb-hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --status-danger { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --status-success { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --tbl-bg { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --tbl-border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --tbl-head-bg { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --tbl-row-hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --text-body { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --text-muted { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --text-primary { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --text-secondary { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --text-user-bubble { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --field-border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --field-shadow { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --ghost-bg { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --ghost-bg-hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --glow-mix { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+
+.theme-fading { transition: --accent-active var(--theme-fade), --accent-ink var(--theme-fade), --accent-main var(--theme-fade), --accent-solid var(--theme-fade), --banner-error var(--theme-fade), --banner-ok var(--theme-fade), --banner-warn var(--theme-fade), --bg-app var(--theme-fade), --bg-card var(--theme-fade), --bg-card-hover var(--theme-fade), --bg-sidebar var(--theme-fade), --bg-user-bubble var(--theme-fade), --border-main var(--theme-fade), --border-strong var(--theme-fade), --border-user-bubble var(--theme-fade), --scroll-thumb var(--theme-fade), --scroll-thumb-hover var(--theme-fade), --status-danger var(--theme-fade), --status-success var(--theme-fade), --tbl-bg var(--theme-fade), --tbl-border var(--theme-fade), --tbl-head-bg var(--theme-fade), --tbl-row-hover var(--theme-fade), --text-body var(--theme-fade), --text-muted var(--theme-fade), --text-primary var(--theme-fade), --text-secondary var(--theme-fade), --text-user-bubble var(--theme-fade), --field-border var(--theme-fade), --field-shadow var(--theme-fade), --ghost-bg var(--theme-fade), --ghost-bg-hover var(--theme-fade), --glow-mix var(--theme-fade) !important; }
 .theme-fading *,
 .theme-fading *::placeholder,
 .theme-fading *::before,
 .theme-fading *::after {
-  transition: background-color var(--theme-fade), border-color var(--theme-fade), color var(--theme-fade),
-    fill var(--theme-fade), stroke var(--theme-fade), box-shadow var(--theme-fade), outline-color var(--theme-fade) !important;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1280,10 +1319,9 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
 .login-glow {
   position: absolute; left: 50%; top: 42%; width: 340px; height: 240px; margin: -120px 0 0 -170px;
   border-radius: 50%; pointer-events: none;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-main) 16%, transparent), transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-main) var(--glow-mix), transparent), transparent);
   filter: blur(18px);
 }
-.dark-theme .login-glow { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-main) 24%, transparent), transparent); }
 
 .login-submit {
   box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 6px 18px -8px color-mix(in srgb, var(--accent-main) 70%, transparent);

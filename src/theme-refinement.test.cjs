@@ -84,10 +84,19 @@ test('first paint is instant, manual toggle fades every color together, autofill
   assert.match(hook, /useLayoutEffect\(/);
   assert.match(hook, /prefers-reduced-motion: reduce/);
   assert.match(hook, /fade\.current && !reduce \? 'theme-fading' : 'theme-switching'/);
-  const fade = css.match(/\.theme-fading,\s*\.theme-fading \*,[^{]*\{([^}]+)\}/)[1];
-  for (const prop of ['background-color', 'border-color', 'color', 'fill', 'stroke', 'box-shadow']) {
-    assert.match(fade, new RegExp(`(^|[\\s,])${prop} var\\(--theme-fade\\)`), prop);
+  const fade = css.match(/\.theme-fading \{ transition: ([^}]+)\}/)[1];
+  const themed = new Set();
+  for (const block of [css.match(/:root \{([^}]+)\}/)[1], css.match(/\.light-theme \{([^}]+)\}/)[1]]) {
+    for (const [, name] of block.matchAll(/(--[a-z0-9-]+):\s*(?:#[0-9A-Fa-f]{3,8}|rgba?\()/g)) themed.add(name);
   }
+  assert.ok(themed.size >= 30, `${themed.size} token warna`);
+  for (const name of themed) {
+    assert.match(css, new RegExp(`@property ${name} \\{ syntax: '<color>'; inherits: true;`), name);
+    assert.match(fade, new RegExp(`(^|[\\s,])${name} var\\(--theme-fade\\)`), name);
+  }
+  assert.match(css, /\.theme-fading \*,\s*\.theme-fading \*::placeholder,\s*\.theme-fading \*::before,\s*\.theme-fading \*::after \{\s*transition: none !important;/);
+  assert.doesNotMatch(read('components/LoginPage.tsx'), /isDark \? "/);
+  assert.doesNotMatch(css, /\.dark-theme \.login-glow/);
   const ms = Number(css.match(/--theme-fade: (\d+)ms/)[1]);
   assert.ok(ms >= 150 && ms <= 250, `durasi ${ms}ms`);
   assert.match(hook, /cancelAnimationFrame/);
