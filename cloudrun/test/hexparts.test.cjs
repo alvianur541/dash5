@@ -23,7 +23,7 @@ function fakeFetch(calls) {
 
 function fakeSupabase(rows, rpcRows = () => []) {
   const q = {
-    select() { return q; }, contains() { return q; }, ilike() { return q; }, filter() { return q; }, limit() { return q; }, or() { return q; },
+    select() { return q; }, contains() { return q; }, in() { return q; }, order() { return q; }, ilike() { return q; }, filter() { return q; }, limit() { return q; }, or() { return q; },
     then(resolve) { return Promise.resolve({ data: rows, error: null }).then(resolve); },
   };
   return { from: () => q, rpc: (_n, args) => Promise.resolve({ data: rpcRows(args), error: null }) };

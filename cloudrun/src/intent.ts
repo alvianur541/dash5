@@ -94,7 +94,7 @@ const INTENT_SYS_PROMPT = `You are the query classifier for Hitachi/KCM service 
 
 searchType:
 - technical: diagnosis, fault, operation, repair/overhaul steps, weight/dimensions, torque, pressure, clearance, wiring, fluids/grades (solar/Dexlite/B50), electrical concepts, spec calculations. Failure after service/at stated hours = technical.
-- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list, or scheduled service parts ("<N> hour service maintenance parts"). Separate parts list (parts) from install steps (technical).
+- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list, or scheduled service parts ("<N> hour service maintenance parts"). Separate parts lists from install steps. A price list for one item means prices of that item across variants. Keep the exact noun: travel motor ≠ travel device, bucket ≠ bucket parts. Only request internals or kits if named.
 - company: facts about Hexindo Adiperkasa (branches, addresses, contacts, opening hours, services, programs), Hitachi Construction Machinery company/products/news, LANDCROS, ConSite, Global e-Service, KCM/Kawasaki brand → shouldSearch=false, optimizedQuery = short web query (e.g. "Hexindo Adiperkasa cabang Sampit alamat").
 - general: greetings, assistant/user/time questions, translation/language switch. off_topic: unrelated topics, rumors, stock price, politics. general/off_topic → shouldSearch=false, optimizedQuery="".
 
@@ -270,14 +270,14 @@ export function isMultiAspectQuery(q: string): boolean {
   return words >= 5 || attrCount >= 2;
 }
 
-const ASPECT_PARTS_RE = /\b(part\s*number|partnumber|part\s*no|pn|price|harga(?:nya|ny)?|promo|catalog|kit|reman)\b/i;
+const ASPECT_PARTS_RE = /\b(part\s*number|partnumber|part\s*no|pn|prices?|pricelist|hrg\w*|harga(?:nya|ny)?|promo|catalog|kit|reman)\b/i;
 const ASPECT_SPEC_RE  = /\b(weight|berat|diameter|length|panjang|width|lebar|height|tinggi|thickness|tebal|pressure|tekanan|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|stroke|bore|procedure|prosedur|removal|installation|disassembly|assembly|adjust\w*|interval|slow|leak|bocor|lambat|overheat|noise|vibrat\w*|not\s+working|troubleshoot\w*|symptom|spec\w*)\b/i;
 
 type AspectKind = 'parts' | 'spec' | 'both';
 
 export function classifyAspect(sub: string): AspectKind {
   const p = ASPECT_PARTS_RE.test(sub);
-  const t = ASPECT_SPEC_RE.test(sub);
+  const t = ASPECT_SPEC_RE.test(p ? sub.replace(/\bassembly\b(?!\s+(?:procedure|steps|instructions))/gi, '') : sub);
   if (p && !t) return 'parts';
   if (t && !p) return 'spec';
   return 'both';
@@ -315,7 +315,7 @@ export function fallbackDecompose(query: string): string[] {
 
 const DECOMPOSE_SYS = `Split a heavy-equipment query into independent English sub-queries (ONE info-need each, no model names). Output ONLY a JSON array of strings (max 4).
 Split across kinds even on the same component: PN/price · procedure (removal/installation/disassembly/adjustment) · numeric spec (weight/pressure/torque/capacity/clearance) · symptom · interval. Connectors: dan, sama, ama, sm, plus, trus, sekalian, beserta, serta, juga, "+".
-Resolve references (itu/ini/nya/tadi) from context. Keep named doc, assembly, test point, and condition on each applicable sub-query.
+Resolve references (itu/ini/nya/tadi) from context. Keep named doc, assembly, test point, and condition on each applicable sub-query. Price of X and Y → X price, Y price. Do not expand the named item into related parts.
 Examples: "PN valve swing motor sama cara pasangnya"→["swing valve part number","swing device removal installation procedure"]; "berat swing motor dan PN rotor"→["swing motor weight","rotor part number"]; "harga filter oli sekalian interval gantinya"→["engine oil filter price","engine oil filter replacement interval"]; single need ("kenapa swing lambat")→["swing motor slow response"].`;
 
 export async function decomposeAspects(query: string, history: Message[] = []): Promise<string[]> {

@@ -5,6 +5,7 @@ function fakeSupabase(rows, calls = []) {
     select() { return q; },
     contains(col, v) { calls.push(['contains', col, v]); return q; },
     ilike(col, v) { calls.push(['ilike', col, v]); return q; },
+    in() { return q; }, filter() { return q; }, order() { return q; },
     limit() { return q; },
     then(resolve) { return Promise.resolve({ data: rows, error: null }).then(resolve); },
   };
@@ -49,7 +50,7 @@ module.exports = async function () {
 
   {
     const { generateResponseStream, USAGE } = require('./helpers.cjs');
-    const catalog = { content: 'Section: SWING DEVICE\nModel: ZX200-5G\nKategori: PARTS CATALOG\n00 | 4610138 | MOTOR;OIL | qty:-\n02 | 9260804 | SWING-DEVICE | qty:1' };
+    const catalog = { metadata: { Model: 'ZX200-5G', Kategori: 'PARTS CATALOG' }, content: 'Section: SWING DEVICE\nModel: ZX200-5G\nKategori: PARTS CATALOG\n00 | 4610138 | MOTOR;OIL | qty:-\n02 | 9260804 | SWING-DEVICE | qty:1' };
     const motor = { content: MOTOR.content.replace('48 when', '48\nwhen').replace('valve kg', 'valve\nkg') };
     const prices = [];
     const response = 'Berat swing motor 48 kg.\n\n| Part Number | Nama Part | Harga |\n| --- | --- | --- |\n| 4610138 | MOTOR;OIL | Rp 123.456 |';

@@ -1,6 +1,6 @@
 import { UnitModel, Message, AgentEvent, UNIT_MODELS } from './types';
 import type { RAGResult } from './rag/retrieve';
-import { assemblyRequest, findAssembly } from './rag/assembly';
+import { assemblyPriceTable, assemblyRequest, findAssembly } from './rag/assembly';
 import { motorAssembly } from './rag/parts';
 import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findManualTopic, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findRepairSections, findTighteningProcedure, findTestProcedures, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
 import type { HasilWeb } from './rag';
@@ -152,7 +152,7 @@ export function detectForeignModel(query: string, activeModel: string): string |
 }
 
 export type RagRouteResult =
-  | { type: 'rag_found';  content: string; dataLabel: string; web?: boolean; confidence?: Confidence; aspectConfidence?: Array<{ aspect: string; status: 'found' | 'missing'; confidence: Confidence; sources: Array<RerankSource | undefined> }>; rerankDegraded?: boolean; evidence?: EvidenceDocument[]; rerankSource?: RerankSource }
+  | { type: 'rag_found';  content: string; dataLabel: string; priceTable?: string; web?: boolean; confidence?: Confidence; aspectConfidence?: Array<{ aspect: string; status: 'found' | 'missing'; confidence: Confidence; sources: Array<RerankSource | undefined> }>; rerankDegraded?: boolean; evidence?: EvidenceDocument[]; rerankSource?: RerankSource }
   | { type: 'rag_canned'; text: string }
   | { type: 'google_search'; mode: 'casual' | 'technical' | 'company' };
 
@@ -385,25 +385,20 @@ export async function resolvePartsQuery(
     });
     emit({ type: 'tool_result', tool: 'search_parts_catalog', found: !!result?.pns.length });
     if (!result) return { type: 'rag_canned', text: ragErrorTemplate('assembly', lang) };
-    const { evidence, pns, sizes } = result;
+    const { evidence, pns, items } = result;
     if (!pns.length) return { type: 'rag_canned', text: lang === 'en'
       ? `I couldn't verify a matching assembly for ${model}. Can you share the part number or a photo of the identification plate?`
       : `PN ${request.reman ? 'reman ' : ''}untuk komponen lengkap ini belum bisa saya pastikan di katalog ${model}. Ada PN atau foto pelat identifikasinya?` };
-    if (request.pattern === 'BUCKET' && sizes.length > 1 && pns.length > 6) {
-      const options = sizes.sort((a, b) => Number(a) - Number(b)).join(' / ');
-      return { type: 'rag_canned', text: lang === 'en'
-        ? `The ${model} catalog lists several complete buckets (${options} m³). Which capacity do you need?`
-        : `PN bucket lengkap ${model} berbeda menurut kapasitas dan tipe. Kapasitas yang tertera di katalog ${options} m³. Yang dipakai berapa m³?` };
-    }
     const web: HasilWeb = new Map();
     if (request.price) {
       emit({ type: 'thinking', message: 'Mengecek harga di hexindoparts.com…' });
-      for (const [pn, matches] of await hargaWeb(pns, 6)) {
+      for (const [pn, matches] of await hargaWeb(pns, pns.length)) {
         web.set(pn, matches?.filter(m => m.pn.toUpperCase().replace(/-/g, '') === pn.replace(/-/g, '')) ?? null);
       }
     }
-    const scope = '[Hanya PN komponen lengkap pada baris berikut. Bedakan varian dan sumber harga. Abaikan PN dari riwayat dan judul section.]';
+    const scope = '[Tampilkan semua varian PN item yang dipilih. Hanya gunakan baris item, abaikan PN lain di judul section dan riwayat. Jangan meminta varian sebelum memberi daftar.]';
     return { type: 'rag_found', dataLabel: RAG_LABEL.parts, confidence: 'high', evidence,
+      priceTable: request.price ? assemblyPriceTable(items, web, lang, request.showAll) : undefined,
       content: [scope, assembleEvidence(evidence), blokHargaWeb(web)].filter(Boolean).join('\n\n') };
   }
   const isLongQuery  = trimmed.split(/\s+/).length >= 4;
@@ -751,6 +746,8 @@ export async function resolveMultiAspectQuery(
     const doc = docKategoriFor(sub, model) ?? sharedDoc;
     const wantTm    = kind !== 'parts';
     const wantParts = kind !== 'spec';
+    const target = kind === 'parts' && assemblyRequest(sub, [], model);
+    let scopedPns: string[] | undefined;
     const [tm, parts] = await Promise.all([
       wantTm && (!doc || doc.available) ? (async () => {
         emit({ type: 'tool_call', tool: 'search_technical_manual' });
@@ -776,18 +773,26 @@ export async function resolveMultiAspectQuery(
       })() : Promise.resolve(empty),
       wantParts ? (async () => {
         emit({ type: 'tool_call', tool: 'search_parts_catalog' });
+        if (target) {
+          const hit = await findAssembly(target, model).catch(() => null);
+          scopedPns = hit?.pns ?? [];
+          emit({ type: 'tool_result', tool: 'search_parts_catalog', found: scopedPns.length > 0 });
+          if (!hit?.pns.length) return empty;
+          return { content: assembleEvidence(hit.evidence), evidence: hit.evidence, hasResults: true, confidence: 'high' } as RAGResult;
+        }
         const r = await searchPartsCatalog(sub, model, false, MULTI_ASPECT_PARTS_TOP, trimmed).catch(() => empty);
         emit({ type: 'tool_result', tool: 'search_parts_catalog', found: r.hasResults });
         return r;
       })() : Promise.resolve(empty),
     ]);
-    return { sub, kind, tm, parts };
+    return { sub, kind, tm, parts, scopedPns };
   }));
 
   let blokHarga = '';
   if (KATA_HARGA_RE.test(trimmed)) {
     const pns = [...new Set(perAspect.flatMap(a => {
       if (!a.parts.hasResults || !a.parts.content) return [];
+      if (a.scopedPns) return a.scopedPns;
       const assembly = motorAssembly(a.sub);
       if (assembly) {
         const exact = a.parts.content.split(/\n(?=Section:)/i)
@@ -797,7 +802,7 @@ export async function resolveMultiAspectQuery(
       }
       const selected = pilihPnHarga(a.parts.content, [a.sub, trimmed]);
       return selected.length ? selected : pnChunkTeratas(a.parts.content, 4);
-    }))].slice(0, 14);
+    }))].slice(0, perAspect.some(a => a.scopedPns) ? 40 : 14);
     if (pns.length) {
       emit({ type: 'thinking', message: 'Mengecek harga di hexindoparts.com…' });
       blokHarga = blokHargaWeb(await hargaWeb(pns));
@@ -832,7 +837,7 @@ export async function resolveMultiAspectQuery(
   const directive =
     `[PERTANYAAN MULTI-ASPEK — ${subs.length} aspek: ${subs.map((s, i) => `(${i + 1}) ${s}`).join(', ')}]\n` +
     `WAJIB jawab SEMUA aspek, satu bagian per aspek dengan heading sendiri, urutan sesuai nomor. ` +
-    `Berat hanya untuk komponen yang diminta, jangan beri berat assembly induk sebagai pembanding. Harga katalog dicek per PN melalui hasil Hexindoparts, ketiadaan promo tidak berarti harga normal tidak ada. ` +
+    `Harga hanya untuk semua varian item yang diminta per aspek, tanpa part lain di section yang sama. Berat hanya untuk komponen yang diminta, jangan beri berat assembly induk sebagai pembanding. Harga katalog dicek per PN melalui hasil Hexindoparts, ketiadaan promo tidak berarti harga normal tidak ada. ` +
     `Data tiap aspek ada di blok [ASPEK n/${subs.length}]. Aspek yang datanya ada tapi kamu lewati = jawaban tidak lengkap.` +
     (missing.length ? ` Aspek berikut belum ketemu di pencarian ini: ${missing.join('; ')} — katakan singkat belum ketemu (jangan simpulkan manual ${model} tidak memuatnya) dan sarankan satu istilah lain untuk ditanyakan ulang; jangan dikarang.` : '');
 

@@ -392,6 +392,10 @@ export async function generateResponseStream(
         ? await resolvePartsQuery(q, history, model, emit)
         : await resolveNaturalLanguageQuery(q, history, model, emit);
 
+  if (routeResult.type === 'rag_found' && routeResult.priceTable) {
+    deps().meta.route = routeResult.type;
+    return streamCanned(routeResult.priceTable, onChunk);
+  }
   if (routeResult.type === 'rag_canned') {
     deps().meta.route = routeResult.type;
     if (fotoPn.length && figPromise) {
