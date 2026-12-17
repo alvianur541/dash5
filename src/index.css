@@ -701,8 +701,24 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .activity-mark > span { grid-area: 1 / 1; }
 .activity-mark svg { display: block; }
 .activity-caption { display: grid; align-items: center; min-height: 28px; }
-.activity-label { grid-area: 1 / 1; min-width: 0; }
+.activity-label { grid-area: 1 / 1; min-width: 0; width: fit-content; }
 .activity-wait { grid-column: 2; font-size: calc(var(--chat-fs) - 2px); color: var(--text-muted); }
+
+@supports (background-clip: text) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .activity-label {
+      background-image: linear-gradient(105deg,
+        var(--text-muted) 37%, var(--text-primary) 46%,
+        var(--accent-ink) 51%, var(--text-muted) 63%);
+      background-size: 280% 100%; background-clip: text; color: transparent;
+      animation: activity-text-scan 2.2s cubic-bezier(.3,.2,.65,.85) infinite;
+    }
+  }
+}
+@keyframes activity-text-scan {
+  from { background-position: 100% 50%; }
+  85%, to { background-position: 0% 50%; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .activity-read svg { animation: activity-read 1.9s ease-in-out infinite; }
