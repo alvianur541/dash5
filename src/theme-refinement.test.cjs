@@ -43,7 +43,7 @@ test('user bubbles use the LANDCROS orange with white text in both themes', () =
 
 test('light palette unchanged and accent is the LANDCROS orange', () => {
   assert.deepEqual(Object.fromEntries(['--bg-app', '--bg-sidebar', '--bg-card', '--bg-card-hover', '--text-primary', '--text-secondary', '--text-muted', '--border-main'].map(k => [k, light[k]])), {
-    '--bg-app': '#FAF9F5', '--bg-sidebar': '#F5F4EF', '--bg-card': '#FFFFFF', '--bg-card-hover': '#F1EFE9', '--text-primary': '#1A1915', '--text-secondary': '#46443E', '--text-muted': '#6F6C63', '--border-main': 'rgba(0, 0, 0, 0.06)',
+    '--bg-app': '#FAF9F5', '--bg-sidebar': '#F2F0EA', '--bg-card': '#FFFFFF', '--bg-card-hover': '#F1EFE9', '--text-primary': '#1A1915', '--text-secondary': '#46443E', '--text-muted': '#6F6C63', '--border-main': 'rgba(0, 0, 0, 0.06)',
   });
   for (const theme of [dark, light]) {
     assert.equal(theme['--accent-main'], '#FF6600');
@@ -52,19 +52,19 @@ test('light palette unchanged and accent is the LANDCROS orange', () => {
 });
 
 test('landing font roles use versioned self-hosted woff2 files', () => {
-  assert.match(css, /--font-sans:\s*"Google Sans Flex"/);
+  assert.match(css, /--font-sans:\s*"Hanken Grotesk", "Aptos"/);
   assert.match(css, /--font-heading:\s*var\(--font-sans\)/);
   assert.match(css, /--font-mono:\s*"Geist Mono"/);
   assert.doesNotMatch(css, /Plus Jakarta Sans|DM Sans|Space Grotesk|Source Serif 4/);
   assert.doesNotMatch(css, /fonts\.googleapis|fonts\.gstatic|font-family: 'Inter'/);
-  for (const font of ['google-sans-flex', 'geist-mono']) {
+  for (const font of ['hanken-grotesk-latin', 'hanken-grotesk-latin-ext', 'geist-mono']) {
     const file = `/fonts/${font}-v1.woff2`;
     assert.ok(css.includes(file));
     assert.equal(readFileSync(path.join(__dirname, '../public', file)).subarray(0, 4).toString(), 'wOF2');
   }
-  assert.match(read('../index.html'), /preload[^>]+google-sans-flex-v1\.woff2/);
+  assert.match(read('../index.html'), /preload[^>]+hanken-grotesk-latin-v1\.woff2/);
   assert.match(read('../index.html'), /preload[^>]+geist-mono-v1\.woff2/);
-  assert.match(read('lib/tableImage.ts'), /const SANS = '"Google Sans Flex"/);
+  assert.match(read('lib/tableImage.ts'), /const SANS = '"Hanken Grotesk"/);
   assert.match(read('lib/tableImage.ts'), /const MONO = '"Geist Mono"/);
 });
 

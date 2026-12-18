@@ -33,7 +33,7 @@ test('conversation stays at 15px while line height and tables adapt on phones', 
   assert.equal(property('body', 'font-size'), '14px');
 });
 
-test('AI answers share Google Sans Flex with input while codes and numbers use self-hosted Geist Mono', () => {
+test('AI answers share Hanken Grotesk with input while codes and numbers use self-hosted Geist Mono', () => {
   assert.equal(property('.markdown-body', 'font-family'), 'var(--font-sans)');
   assert.equal(property('.markdown-body table', 'font-family'), 'var(--font-sans)');
   assert.equal(property('.markdown-body .md-val', 'font-family'), 'var(--font-mono)');
@@ -127,7 +127,7 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   }
   assert.doesNotMatch(css, /text-transform: uppercase; letter-spacing: 0.07em/);
   assert.equal(property('.sidebar-font', 'font-family'), 'var(--font-ui)');
-  assert.match(css, /font-family: 'Google Sans Flex'[^}]*google-sans-flex-v1.woff2/);
+  assert.match(css, /font-family: 'Hanken Grotesk'[^}]*hanken-grotesk-latin-v1.woff2/);
   assert.match(sidebar, /sidebar-font/);
   assert.match(read('components/ConfirmDialog.tsx'), /font-heading font-semibold text-\[17px\]/);
   assert.match(read('components/ModelSheet.tsx'), /text-\[17px\] font-heading/);
