@@ -18,23 +18,23 @@ const INSTALL_STEPS: Record<Platform, { label: string; steps: string[]; note: st
     label: 'iPhone / iPad',
     steps: [
       'Buka Dash5 di Safari.',
-      'Pilih Bagikan → Tambah ke Layar Utama → Tambah.',
+      'Pilih “Bagikan”, lalu “Tambah ke Layar Utama”. Konfirmasi dengan memilih “Tambah”.',
     ],
-    note: 'Anda mungkin perlu masuk lagi saat pertama membuka aplikasi.',
+    note: 'Saat pertama kali membuka aplikasi, Anda mungkin perlu masuk kembali.',
   },
   android: {
     label: 'Android',
     steps: [
       'Buka Dash5 di Chrome.',
-      'Ketuk ⋮ → Instal aplikasi atau Tambahkan ke layar utama.',
+      'Buka menu Chrome (⋮), lalu pilih “Instal aplikasi” atau “Tambahkan ke layar utama”.',
     ],
-    note: 'Jika opsi instal tidak muncul, muat ulang halaman.',
+    note: 'Jika pilihan tersebut tidak tersedia, muat ulang halaman.',
   },
   desktop: {
     label: 'Laptop / PC',
     steps: [
       'Buka Dash5 di Chrome atau Edge.',
-      'Klik ikon Instal di kolom alamat. Jika tidak ada, cari opsi instal di menu browser.',
+      'Pilih “Instal” di bilah alamat atau melalui menu browser.',
     ],
     note: '',
   },
@@ -52,28 +52,28 @@ const isInstalled = isStandalone;
 
 const FAQS = [
   {
-    q: 'Apa yang bisa saya tanyakan?',
-    a: 'Tanyakan kode gangguan, gejala, prosedur servis, spesifikasi, nomor part, atau harga. Harga mengacu ke Hexindoparts.com.',
+    q: 'Diagnosis gangguan',
+    a: 'Pilih model unit dan jelaskan gejala serta kondisi operasi saat gangguan muncul. Sertakan kode gangguan dan hasil pengukuran jika tersedia.',
   },
   {
-    q: 'Bagaimana cara bertanya?',
-    a: 'Pilih model unit, lalu sebutkan gejala dan kapan muncul. Contoh: “Boom turun sendiri saat mesin mati.”',
+    q: 'Nomor dan harga suku cadang',
+    a: 'Masukkan nomor suku cadang (PN) atau sebutkan nama dan posisi komponen. Harga mengacu pada katalog Hexindoparts.com.',
   },
   {
-    q: 'Bisa kirim foto?',
-    a: 'Bisa. Kirim satu foto yang jelas per pesan, misalnya foto kode di monitor atau label part.',
+    q: 'Lampiran foto',
+    a: 'Lampirkan satu foto per pesan. Pastikan kode pada monitor atau nomor pada label komponen terbaca jelas.',
   },
   {
-    q: 'Kapan jawaban perlu dicek lagi?',
-    a: 'Jawaban AI bisa keliru. Sebelum bekerja, cocokkan torsi, tekanan, dan prosedur dengan manual unit.',
+    q: 'Verifikasi spesifikasi teknis',
+    a: 'Gunakan jawaban AI sebagai referensi awal. Sebelum bekerja, periksa nilai torsi, tekanan, dan prosedur pada manual unit yang sesuai.',
   },
   {
-    q: 'Di mana riwayat chat saya?',
-    a: 'Buka Riwayat dari menu. Gunakan akun yang sama untuk melihat riwayat di perangkat lain.',
+    q: 'Riwayat percakapan',
+    a: 'Buka menu Riwayat untuk melanjutkan percakapan. Gunakan akun yang sama saat berganti perangkat.',
   },
   {
-    q: 'Tidak bisa masuk?',
-    a: 'Jika lupa kata sandi atau akun belum terdaftar, hubungi admin lewat email di bawah.',
+    q: 'Akses akun dan kata sandi',
+    a: 'Untuk pendaftaran akun atau pengaturan ulang kata sandi, hubungi administrator melalui email di bawah.',
   },
 ];
 
@@ -152,13 +152,13 @@ function CatalogPanel() {
     >
       <summary className="flex items-center justify-between px-3 py-2.5 cursor-pointer list-none select-none">
         <span className="text-[12.5px] font-medium text-[var(--text-primary)] pr-2 leading-snug">
-          Dokumen per model unit
+          Referensi teknis per model
         </span>
         <span className="text-[var(--text-muted)] text-[11px] shrink-0 group-open:rotate-180 transition-transform duration-200">▾</span>
       </summary>
       <div className="px-3 pb-3 border-t border-[var(--border-main)] pt-2.5">
         <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed mb-2.5">
-          Pilih model untuk melihat dokumen yang tersedia.
+          Pilih model unit untuk melihat daftar dokumen.
         </p>
 
         {loading && (
@@ -251,7 +251,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
               <div>
                 <div className="flex items-center gap-2 mb-2.5">
                   <Download size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Pasang aplikasi</p>
+                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Instalasi aplikasi</p>
                 </div>
                 <InstallGuide />
               </div>
@@ -259,7 +259,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
               <div>
                 <div className="flex items-center gap-2 mb-2.5">
                   <Wrench size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Pertanyaan umum</p>
+                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Panduan penggunaan</p>
                 </div>
                 <div className="space-y-1.5">
                   {FAQS.map(({ q, a }) => (
@@ -282,7 +282,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
             </div>
 
             <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--border-main)] bg-[var(--bg-app)]">
-              <p className="text-[11.5px] text-[var(--text-muted)] mb-2">Hubungi admin</p>
+              <p className="text-[11.5px] text-[var(--text-muted)] mb-2">Dukungan teknis</p>
               <a
                 href="mailto:alvianur@dash5.id"
                 className="flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-[var(--accent-main)]/8 border border-[var(--accent-main)]/20 hover:bg-[var(--accent-main)]/14 active:scale-[0.98] transition-all group"
