@@ -13,38 +13,30 @@ interface SupportModalProps {
 
 type Platform = 'ios' | 'android' | 'desktop';
 
-const HOST = typeof window !== 'undefined' ? window.location.host : 'dash5.my.id';
-
 const INSTALL_STEPS: Record<Platform, { label: string; steps: string[]; note: string }> = {
   ios: {
     label: 'iPhone / iPad',
     steps: [
-      `Buka ${HOST} menggunakan Safari.`,
-      'Ketuk tombol Bagikan (ikon kotak dengan panah ke atas) di bar bawah.',
-      'Gulir ke bawah, lalu pilih "Tambah ke Layar Utama" (Add to Home Screen).',
-      'Ketuk "Tambah". Ikon aplikasi akan muncul di layar utama.',
+      'Buka Dash5 di Safari.',
+      'Pilih Bagikan → Tambah ke Layar Utama → Tambah.',
     ],
-    note: 'Aplikasi di layar utama memiliki penyimpanan terpisah dari Safari, sehingga Anda perlu login satu kali lagi di dalam aplikasi.',
+    note: 'Anda mungkin perlu masuk lagi saat pertama membuka aplikasi.',
   },
   android: {
     label: 'Android',
     steps: [
-      `Buka ${HOST} menggunakan Google Chrome.`,
-      'Ketuk menu ⋮ di pojok kanan atas.',
-      'Pilih "Instal aplikasi" atau "Tambahkan ke layar utama".',
-      'Ketuk "Instal". Ikon aplikasi akan muncul di layar utama dan daftar aplikasi.',
+      'Buka Dash5 di Chrome.',
+      'Ketuk ⋮ → Instal aplikasi atau Tambahkan ke layar utama.',
     ],
-    note: 'Jika opsi instal belum muncul, muat ulang halaman lalu tunggu beberapa detik sebelum membuka menu.',
+    note: 'Jika opsi instal tidak muncul, muat ulang halaman.',
   },
   desktop: {
     label: 'Laptop / PC',
     steps: [
-      `Buka ${HOST} menggunakan Google Chrome atau Microsoft Edge.`,
-      'Klik ikon Instal di ujung kanan kolom alamat (ikon monitor dengan tanda panah).',
-      'Jika ikon tidak terlihat, buka menu browser lalu pilih "Instal Hexindo Technical Assistant" atau "Aplikasi → Instal situs ini sebagai aplikasi".',
-      'Klik "Instal". Aplikasi terbuka di jendela sendiri dan dapat disematkan ke taskbar.',
+      'Buka Dash5 di Chrome atau Edge.',
+      'Klik ikon Instal di kolom alamat. Jika tidak ada, cari opsi instal di menu browser.',
     ],
-    note: 'Aplikasi yang terpasang tetap memperbarui diri secara otomatis setiap kali dibuka.',
+    note: '',
   },
 };
 
@@ -60,36 +52,28 @@ const isInstalled = isStandalone;
 
 const FAQS = [
   {
-    q: 'Apa itu Hexindo Technical Assistant?',
-    a: 'Hexindo Technical Assistant adalah asisten teknis digital untuk tim service PT Hexindo Adiperkasa. Setiap jawaban disusun dari manual dan katalog resmi Hitachi dan KCM untuk model unit yang sedang dipilih, bukan dari pengetahuan umum internet.',
+    q: 'Apa yang bisa saya tanyakan?',
+    a: 'Tanyakan kode gangguan, gejala, prosedur servis, spesifikasi, nomor part, atau harga. Harga mengacu ke Hexindoparts.com.',
   },
   {
-    q: 'Jenis pertanyaan apa yang dapat diajukan?',
-    a: 'Arti dan penanganan fault code, analisa gejala kerusakan, langkah troubleshooting sistem hydraulic, electrical, dan engine, spesifikasi komponen, kapasitas fluida, prosedur pembongkaran dan pemasangan, part number, harga parts, serta daftar parts Periodic Maintenance per interval jam kerja.',
+    q: 'Bagaimana cara bertanya?',
+    a: 'Pilih model unit, lalu sebutkan gejala dan kapan muncul. Contoh: “Boom turun sendiri saat mesin mati.”',
   },
   {
-    q: 'Bagaimana cara bertanya agar jawabannya tepat?',
-    a: 'Pastikan model unit yang dipilih sesuai dengan unit yang ditangani, lalu sebutkan komponen, gejala, kondisi saat gangguan muncul, atau fault code secara spesifik. Contoh: "boom turun sendiri saat engine mati", "fault code 11006-2", "berat travel device", atau "part untuk service 2000 jam".',
+    q: 'Bisa kirim foto?',
+    a: 'Bisa. Kirim satu foto yang jelas per pesan, misalnya foto kode di monitor atau label part.',
   },
   {
-    q: 'Apakah foto dapat dianalisa?',
-    a: 'Ya. Kirim foto layar monitor untuk membaca fault code, atau foto label dan daftar part untuk mencari part number beserta harganya. Satu foto per pesan, dan Anda dapat menambahkan keterangan agar analisanya lebih terarah.',
+    q: 'Kapan jawaban perlu dicek lagi?',
+    a: 'Jawaban AI bisa keliru. Sebelum bekerja, cocokkan torsi, tekanan, dan prosedur dengan manual unit.',
   },
   {
-    q: 'Seberapa akurat jawabannya?',
-    a: 'Hexindo Technical Assistant hanya menyampaikan angka, part number, dan prosedur yang tercantum di dokumen resmi. Jika informasi tidak ditemukan, keterbatasan tersebut disampaikan secara terbuka tanpa perkiraan. Untuk pekerjaan kritis seperti torsi, tekanan, dan setting, cocokkan kembali dengan manual fisik atau plat unit sebelum dikerjakan.',
+    q: 'Di mana riwayat chat saya?',
+    a: 'Buka Riwayat dari menu. Gunakan akun yang sama untuk melihat riwayat di perangkat lain.',
   },
   {
-    q: 'Apa yang berada di luar cakupan?',
-    a: 'Unit di luar daftar model yang tersedia, topik non-teknis, pemesanan parts, klaim warranty, dan keputusan komersial. Harga parts bersumber dari Hexindoparts.com.',
-  },
-  {
-    q: 'Apakah riwayat percakapan tersimpan?',
-    a: 'Ya. Percakapan tersimpan otomatis dan dapat dibuka kembali dari panel History di sidebar, termasuk dari perangkat lain yang login dengan akun yang sama. Percakapan yang dihapus tidak lagi tampil di aplikasi.',
-  },
-  {
-    q: 'Bagaimana jika tidak dapat login?',
-    a: 'Password dapat diganti sendiri melalui menu akun di bagian bawah sidebar. Jika lupa password atau akun belum terdaftar, hubungi admin melalui email di bawah.',
+    q: 'Tidak bisa masuk?',
+    a: 'Jika lupa kata sandi atau akun belum terdaftar, hubungi admin lewat email di bawah.',
   },
 ];
 
@@ -103,7 +87,7 @@ function InstallGuide() {
       {installed && (
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
           <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
-          <span className="text-[12px] text-[var(--text-secondary)]">Aplikasi sudah terpasang di perangkat ini.</span>
+          <span className="text-[12px] text-[var(--text-secondary)]">Aplikasi sudah terpasang.</span>
         </div>
       )}
 
@@ -133,9 +117,7 @@ function InstallGuide() {
         ))}
       </ol>
 
-      <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed px-1">
-        {note} Jika ikon atau tampilan tidak berubah setelah pembaruan, hapus aplikasi dari layar utama lalu pasang ulang.
-      </p>
+      {note && <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed px-1">{note}</p>}
     </div>
   );
 }
@@ -170,13 +152,13 @@ function CatalogPanel() {
     >
       <summary className="flex items-center justify-between px-3 py-2.5 cursor-pointer list-none select-none">
         <span className="text-[12.5px] font-medium text-[var(--text-primary)] pr-2 leading-snug">
-          Dokumen apa saja yang menjadi sumber jawaban?
+          Dokumen per model unit
         </span>
         <span className="text-[var(--text-muted)] text-[11px] shrink-0 group-open:rotate-180 transition-transform duration-200">▾</span>
       </summary>
       <div className="px-3 pb-3 border-t border-[var(--border-main)] pt-2.5">
         <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed mb-2.5">
-          Setiap model unit memiliki kumpulan dokumen resmi tersendiri. Pilih model untuk melihat dokumen yang tersedia.
+          Pilih model untuk melihat dokumen yang tersedia.
         </p>
 
         {loading && (
@@ -253,10 +235,11 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
                 <div className="w-8 h-8 rounded-xl bg-[var(--accent-main)]/12 flex items-center justify-center shrink-0">
                   <MessageCircleQuestion size={16} className="text-[var(--accent-ink)]" />
                 </div>
-                <p className="text-[17px] font-heading font-semibold text-[var(--text-primary)]">Bantuan & Support</p>
+                <p className="text-[17px] font-heading font-semibold text-[var(--text-primary)]">Pusat Bantuan</p>
               </div>
               <button
                 onClick={onClose}
+                aria-label="Tutup Pusat Bantuan"
                 className="p-1.5 rounded-lg hover:bg-white/8 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               >
                 <X size={15} />
@@ -268,7 +251,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
               <div>
                 <div className="flex items-center gap-2 mb-2.5">
                   <Download size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Instalasi Aplikasi</p>
+                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Pasang aplikasi</p>
                 </div>
                 <InstallGuide />
               </div>
@@ -276,7 +259,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
               <div>
                 <div className="flex items-center gap-2 mb-2.5">
                   <Wrench size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">FAQ</p>
+                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Pertanyaan umum</p>
                 </div>
                 <div className="space-y-1.5">
                   {FAQS.map(({ q, a }) => (
@@ -299,7 +282,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
             </div>
 
             <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--border-main)] bg-[var(--bg-app)]">
-              <p className="text-[11.5px] text-[var(--text-muted)] mb-2">Hubungi kami untuk saran dan support lainnya:</p>
+              <p className="text-[11.5px] text-[var(--text-muted)] mb-2">Hubungi admin</p>
               <a
                 href="mailto:alvianur@dash5.id"
                 className="flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-[var(--accent-main)]/8 border border-[var(--accent-main)]/20 hover:bg-[var(--accent-main)]/14 active:scale-[0.98] transition-all group"
