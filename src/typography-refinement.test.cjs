@@ -115,12 +115,14 @@ test('surrounding navigation and modal roles stay subordinate to conversation pr
   assert.match(sidebar, /className="sb-unit truncate"/);
   assert.doesNotMatch(sidebar, /text-\[11\.5px\]|font-semibold uppercase tracking/);
   assert.match(sidebar, /className="sb-row unit-selector-trigger"/);
-  assert.equal(property('.sb-unit', 'font-size'), 'inherit');
-  assert.equal(property('.sb-head', 'font-size'), '14px');
-  assert.equal(property('.history-entry', 'font-size'), '14px');
-  assert.match(css, /@media \(max-width: 767px\) \{\s*\.history-entry \{ font-size: var\(--sb-fs\)/);
-  assert.equal(property('.sidebar-font', '--sb-fs'), 'var(--chat-fs)');
-  assert.equal(property('.sidebar-font', '--sb-detail-fs'), 'calc(var(--sb-fs) - 2px)');
+  assert.equal(property('.sb-unit', 'font-size'), 'var(--sb-fs)');
+  assert.equal(property('.sb-account', 'font-size'), 'var(--sb-fs)');
+  assert.equal(property('.sb-head', 'font-size'), undefined);
+  assert.equal(property('.history-entry', 'font-size'), undefined);
+  assert.doesNotMatch(css, /\.history-entry \{[^}]*font-size/);
+  assert.equal(property('.sidebar-font', '--sb-fs'), '14px');
+  assert.match(css, /@media \(max-width: 767px\) \{\s*\.sidebar-font \{ --sb-fs: 15px; \}/);
+  assert.equal(property('.sidebar-font', '--sb-detail-fs'), 'calc(var(--sb-fs) - 1.5px)');
   assert.equal(property('.sb-row, .sb-head, .history-entry, .sb-bookmark-row', 'font-size'), 'var(--sb-fs)');
   for (const selector of ['.unit-selector-name > span', '.sb-account > span']) {
     assert.equal(property(selector, 'font-size'), 'var(--sb-detail-fs)');
