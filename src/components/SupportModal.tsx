@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { isStandalone } from '../lib/standalone';
 import { m, AnimatePresence } from 'motion/react';
-import { X, Mail, MessageCircleQuestion, Download, Wrench, ExternalLink, Database, Loader2, CheckCircle2 } from 'lucide-react';
+import { X, Mail, MessageCircleQuestion, ChevronDown, ExternalLink, Database, Loader2, CheckCircle2 } from 'lucide-react';
 import { fetchDocumentCatalog, CatalogEntry } from '../services/supabase';
 import { cn } from '../lib/utils';
 
@@ -13,38 +13,30 @@ interface SupportModalProps {
 
 type Platform = 'ios' | 'android' | 'desktop';
 
-const HOST = typeof window !== 'undefined' ? window.location.host : 'dash5.my.id';
-
 const INSTALL_STEPS: Record<Platform, { label: string; steps: string[]; note: string }> = {
   ios: {
     label: 'iPhone / iPad',
     steps: [
-      `Buka ${HOST} menggunakan Safari.`,
-      'Ketuk tombol Bagikan (ikon kotak dengan panah ke atas) di bar bawah.',
-      'Gulir ke bawah, lalu pilih "Tambah ke Layar Utama" (Add to Home Screen).',
-      'Ketuk "Tambah". Ikon aplikasi akan muncul di layar utama.',
+      'Buka Dash5 di Safari.',
+      'Pilih “Bagikan”, lalu “Tambah ke Layar Utama”. Konfirmasi dengan memilih “Tambah”.',
     ],
-    note: 'Aplikasi di layar utama memiliki penyimpanan terpisah dari Safari, sehingga Anda perlu login satu kali lagi di dalam aplikasi.',
+    note: 'Saat pertama kali membuka aplikasi, Anda mungkin perlu masuk kembali.',
   },
   android: {
     label: 'Android',
     steps: [
-      `Buka ${HOST} menggunakan Google Chrome.`,
-      'Ketuk menu ⋮ di pojok kanan atas.',
-      'Pilih "Instal aplikasi" atau "Tambahkan ke layar utama".',
-      'Ketuk "Instal". Ikon aplikasi akan muncul di layar utama dan daftar aplikasi.',
+      'Buka Dash5 di Chrome.',
+      'Buka menu Chrome (⋮), lalu pilih “Instal aplikasi” atau “Tambahkan ke layar utama”.',
     ],
-    note: 'Jika opsi instal belum muncul, muat ulang halaman lalu tunggu beberapa detik sebelum membuka menu.',
+    note: 'Jika pilihan tersebut tidak tersedia, muat ulang halaman.',
   },
   desktop: {
     label: 'Laptop / PC',
     steps: [
-      `Buka ${HOST} menggunakan Google Chrome atau Microsoft Edge.`,
-      'Klik ikon Instal di ujung kanan kolom alamat (ikon monitor dengan tanda panah).',
-      'Jika ikon tidak terlihat, buka menu browser lalu pilih "Instal Hexindo Technical Assistant" atau "Aplikasi → Instal situs ini sebagai aplikasi".',
-      'Klik "Instal". Aplikasi terbuka di jendela sendiri dan dapat disematkan ke taskbar.',
+      'Buka Dash5 di Chrome atau Edge.',
+      'Pilih “Instal” di bilah alamat atau melalui menu browser.',
     ],
-    note: 'Aplikasi yang terpasang tetap memperbarui diri secara otomatis setiap kali dibuka.',
+    note: '',
   },
 };
 
@@ -58,38 +50,66 @@ function detectPlatform(): Platform {
 
 const isInstalled = isStandalone;
 
-const FAQS = [
+const HELP_TOPICS = [
   {
-    q: 'Apa itu Hexindo Technical Assistant?',
-    a: 'Hexindo Technical Assistant adalah asisten teknis digital untuk tim service PT Hexindo Adiperkasa. Setiap jawaban disusun dari manual dan katalog resmi Hitachi dan KCM untuk model unit yang sedang dipilih, bukan dari pengetahuan umum internet.',
+    title: 'Diagnosis dan referensi teknis',
+    catalog: true,
+    items: [
+      {
+        q: 'Bagaimana cara menelusuri gangguan pada unit?',
+        a: 'Pilih model unit yang sesuai. Jelaskan gejala, kondisi saat gangguan muncul, dan fungsi lain yang masih bekerja normal.',
+        detail: 'Contoh: “ZX200-5G, gerakan swing lambat setelah oli hidrolik panas. Boom dan travel normal. Pemeriksaan apa yang perlu saya lakukan lebih dulu?”',
+      },
+      {
+        q: 'Apa yang perlu disertakan saat mengirim foto?',
+        a: 'Lampirkan satu foto per pesan. Pastikan seluruh kode gangguan di monitor atau nomor pada label komponen terlihat jelas.',
+        detail: 'Tambahkan keterangan singkat, misalnya kapan kode muncul. Sebelum melanjutkan, cocokkan kode yang terbaca di jawaban dengan foto asli.',
+      },
+      {
+        q: 'Bagaimana cara melanjutkan diagnosis setelah pengukuran?',
+        a: 'Kirim hasil pengukuran di percakapan yang sama. Cantumkan titik ukur, nilai, satuan, dan kondisi pengujian agar hasilnya dapat dibandingkan dengan standar yang sesuai.',
+        detail: 'Jika ada koreksi, sebutkan data yang berubah. Mulai percakapan baru saat beralih ke unit lain.',
+      },
+      {
+        q: 'Apakah jawaban Dash5 dapat dijadikan acuan perbaikan?',
+        a: 'Gunakan jawaban AI sebagai referensi awal. Sebelum melakukan penyetelan atau penggantian komponen, verifikasi prosedur, nilai torsi, dan tekanan pada manual yang sesuai dengan model dan nomor seri unit.',
+        detail: 'Jika informasi berbeda, ikuti manual yang berlaku dan konfirmasikan perbedaan tersebut kepada tim teknis.',
+      },
+    ],
   },
   {
-    q: 'Jenis pertanyaan apa yang dapat diajukan?',
-    a: 'Arti dan penanganan fault code, analisa gejala kerusakan, langkah troubleshooting sistem hydraulic, electrical, dan engine, spesifikasi komponen, kapasitas fluida, prosedur pembongkaran dan pemasangan, part number, harga parts, serta daftar parts Periodic Maintenance per interval jam kerja.',
+    title: 'Suku cadang dan harga',
+    items: [
+      {
+        q: 'Bagaimana cara mencari nomor suku cadang?',
+        a: 'Sebutkan nama komponen dan posisi pemasangannya. Jika sudah memiliki nomor suku cadang (PN), masukkan nomor lengkap sesuai katalog atau label.',
+        detail: 'Contoh: “Saya mencari pin sambungan arm ke bucket, bukan pin pengunci gigi bucket.” Jika ada beberapa pilihan, cocokkan nomor seri unit dengan katalog sebelum memesan.',
+      },
+      {
+        q: 'Dari mana informasi harga diperoleh?',
+        a: 'Harga katalog mengacu pada Hexindoparts.com. Jika harga tidak tercantum, periksa kembali PN. Harga yang tidak tersedia tidak berarti stok habis.',
+        detail: 'Konfirmasikan harga akhir, ketentuan promo, dan ketersediaan stok kepada dealer sebelum memesan.',
+      },
+    ],
   },
   {
-    q: 'Bagaimana cara bertanya agar jawabannya tepat?',
-    a: 'Pastikan model unit yang dipilih sesuai dengan unit yang ditangani, lalu sebutkan komponen, gejala, kondisi saat gangguan muncul, atau fault code secara spesifik. Contoh: "boom turun sendiri saat engine mati", "fault code 11006-2", "berat travel device", atau "part untuk service 2000 jam".',
-  },
-  {
-    q: 'Apakah foto dapat dianalisa?',
-    a: 'Ya. Kirim foto layar monitor untuk membaca fault code, atau foto label dan daftar part untuk mencari part number beserta harganya. Satu foto per pesan, dan Anda dapat menambahkan keterangan agar analisanya lebih terarah.',
-  },
-  {
-    q: 'Seberapa akurat jawabannya?',
-    a: 'Hexindo Technical Assistant hanya menyampaikan angka, part number, dan prosedur yang tercantum di dokumen resmi. Jika informasi tidak ditemukan, keterbatasan tersebut disampaikan secara terbuka tanpa perkiraan. Untuk pekerjaan kritis seperti torsi, tekanan, dan setting, cocokkan kembali dengan manual fisik atau plat unit sebelum dikerjakan.',
-  },
-  {
-    q: 'Apa yang berada di luar cakupan?',
-    a: 'Unit di luar daftar model yang tersedia, topik non-teknis, pemesanan parts, klaim warranty, dan keputusan komersial. Harga parts bersumber dari Hexindoparts.com.',
-  },
-  {
-    q: 'Apakah riwayat percakapan tersimpan?',
-    a: 'Ya. Percakapan tersimpan otomatis dan dapat dibuka kembali dari panel History di sidebar, termasuk dari perangkat lain yang login dengan akun yang sama. Percakapan yang dihapus tidak lagi tampil di aplikasi.',
-  },
-  {
-    q: 'Bagaimana jika tidak dapat login?',
-    a: 'Password dapat diganti sendiri melalui menu akun di bagian bawah sidebar. Jika lupa password atau akun belum terdaftar, hubungi admin melalui email di bawah.',
+    title: 'Percakapan dan akun',
+    items: [
+      {
+        q: 'Apa perbedaan Riwayat dan Bookmark?',
+        a: 'Riwayat menampilkan percakapan yang dapat Anda lanjutkan. Bookmark menyimpan jawaban tertentu agar Anda tidak perlu menelusuri seluruh percakapan.',
+        detail: 'Pilih ikon Bookmark di bawah jawaban, lalu buka menu Bookmark untuk melihatnya kembali.',
+      },
+      {
+        q: 'Bagaimana cara melaporkan jawaban yang kurang tepat?',
+        a: 'Pilih ikon jempol ke bawah pada jawaban yang bermasalah. Untuk meminta peninjauan, kirim email ke Dukungan Teknis dengan menyertakan model unit, pertanyaan, dan bagian jawaban yang perlu dikoreksi.',
+      },
+      {
+        q: 'Bagaimana cara mengganti atau memulihkan kata sandi?',
+        a: 'Jika masih dapat masuk, buka menu akun dan pilih Ganti Password. Jika lupa kata sandi atau akun belum terdaftar, hubungi Dukungan Teknis melalui email di bawah.',
+        detail: 'Jangan sertakan kata sandi atau kode verifikasi dalam email.',
+      },
+    ],
   },
 ];
 
@@ -103,7 +123,7 @@ function InstallGuide() {
       {installed && (
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
           <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
-          <span className="text-[12px] text-[var(--text-secondary)]">Aplikasi sudah terpasang di perangkat ini.</span>
+          <span className="text-[12px] text-[var(--text-secondary)]">Aplikasi sudah terpasang.</span>
         </div>
       )}
 
@@ -133,9 +153,7 @@ function InstallGuide() {
         ))}
       </ol>
 
-      <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed px-1">
-        {note} Jika ikon atau tampilan tidak berubah setelah pembaruan, hapus aplikasi dari layar utama lalu pasang ulang.
-      </p>
+      {note && <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed px-1">{note}</p>}
     </div>
   );
 }
@@ -170,13 +188,13 @@ function CatalogPanel() {
     >
       <summary className="flex items-center justify-between px-3 py-2.5 cursor-pointer list-none select-none">
         <span className="text-[12.5px] font-medium text-[var(--text-primary)] pr-2 leading-snug">
-          Dokumen apa saja yang menjadi sumber jawaban?
+          Dokumen apa saja yang tersedia untuk unit saya?
         </span>
         <span className="text-[var(--text-muted)] text-[11px] shrink-0 group-open:rotate-180 transition-transform duration-200">▾</span>
       </summary>
       <div className="px-3 pb-3 border-t border-[var(--border-main)] pt-2.5">
         <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed mb-2.5">
-          Setiap model unit memiliki kumpulan dokumen resmi tersendiri. Pilih model untuk melihat dokumen yang tersedia.
+          Pilih model unit untuk melihat daftar dokumen.
         </p>
 
         {loading && (
@@ -253,10 +271,11 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
                 <div className="w-8 h-8 rounded-xl bg-[var(--accent-main)]/12 flex items-center justify-center shrink-0">
                   <MessageCircleQuestion size={16} className="text-[var(--accent-ink)]" />
                 </div>
-                <p className="text-[17px] font-heading font-semibold text-[var(--text-primary)]">Bantuan & Support</p>
+                <p className="text-[17px] font-heading font-semibold text-[var(--text-primary)]">Pusat Bantuan</p>
               </div>
               <button
                 onClick={onClose}
+                aria-label="Tutup Pusat Bantuan"
                 className="p-1.5 rounded-lg hover:bg-white/8 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
               >
                 <X size={15} />
@@ -265,41 +284,36 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
 
             <div className="px-4 sm:px-5 py-4 space-y-4 max-h-[72dvh] sm:max-h-[65vh] overflow-y-auto scrollbar-hide">
 
+              {HELP_TOPICS.map(({ title, items, catalog }) => (
+                <section key={title}>
+                  <h3 className="mb-2 text-[13px] font-semibold text-[var(--text-secondary)]">{title}</h3>
+                  <div className="space-y-1.5">
+                    {items.map(({ q, a, detail }) => (
+                      <details key={q} className="group rounded-xl border border-[var(--border-main)] bg-[var(--bg-app)] overflow-hidden">
+                        <summary className="flex items-center justify-between px-3 py-3 cursor-pointer list-none select-none">
+                          <span className="text-[13px] font-medium text-[var(--text-primary)] pr-2 leading-snug">{q}</span>
+                          <ChevronDown aria-hidden="true" size={15} className="text-[var(--text-muted)] shrink-0 group-open:rotate-180 transition-transform" />
+                        </summary>
+                        <div className="mx-3 pb-3 space-y-2 text-[13px] text-[var(--text-secondary)] leading-relaxed border-t border-[var(--border-main)] pt-2.5">
+                          <p>{a}</p>
+                          {detail && <p>{detail}</p>}
+                        </div>
+                      </details>
+                    ))}
+                    {catalog && <CatalogPanel />}
+                  </div>
+                </section>
+              ))}
+
               <div>
-                <div className="flex items-center gap-2 mb-2.5">
-                  <Download size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Instalasi Aplikasi</p>
-                </div>
+                <h3 className="mb-2 text-[13px] font-semibold text-[var(--text-secondary)]">Instalasi aplikasi</h3>
                 <InstallGuide />
               </div>
 
-              <div>
-                <div className="flex items-center gap-2 mb-2.5">
-                  <Wrench size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">FAQ</p>
-                </div>
-                <div className="space-y-1.5">
-                  {FAQS.map(({ q, a }) => (
-                    <details
-                      key={q}
-                      className="group rounded-xl border border-[var(--border-main)] bg-[var(--bg-app)] overflow-hidden"
-                    >
-                      <summary className="flex items-center justify-between px-3 py-2.5 cursor-pointer list-none select-none">
-                        <span className="text-[12.5px] font-medium text-[var(--text-primary)] pr-2 leading-snug">{q}</span>
-                        <span className="text-[var(--text-muted)] text-[11px] shrink-0 group-open:rotate-180 transition-transform duration-200">▾</span>
-                      </summary>
-                      <div className="px-3 pb-3">
-                        <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed border-t border-[var(--border-main)] pt-2.5">{a}</p>
-                      </div>
-                    </details>
-                  ))}
-                  <CatalogPanel />
-                </div>
-              </div>
             </div>
 
             <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--border-main)] bg-[var(--bg-app)]">
-              <p className="text-[11.5px] text-[var(--text-muted)] mb-2">Hubungi kami untuk saran dan support lainnya:</p>
+              <p className="text-[11.5px] text-[var(--text-muted)] mb-2">Dukungan teknis</p>
               <a
                 href="mailto:alvianur@dash5.id"
                 className="flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-[var(--accent-main)]/8 border border-[var(--accent-main)]/20 hover:bg-[var(--accent-main)]/14 active:scale-[0.98] transition-all group"

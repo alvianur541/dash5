@@ -392,7 +392,7 @@ export function Sidebar({
                       className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors border-b border-[var(--border-main)]"
                     >
                       <HelpCircle size={14} className="text-[var(--text-muted)]" />
-                      <span>Bantuan & Support</span>
+                      <span>Pusat Bantuan</span>
                     </button>
                     <button
                       onClick={() => { setShowUserMenu(false); onDeleteAllSessions(); }}
