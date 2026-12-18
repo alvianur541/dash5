@@ -9,7 +9,7 @@ cloudrun/test/.build/
 .claude/
 .vscode/
 CLAUDE.md
-CLAUDE-HISTORY.md
+claude-history.md
 
 secrets/*
 !secrets/.gitkeep
