@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { isStandalone } from '../lib/standalone';
 import { m, AnimatePresence } from 'motion/react';
-import { X, Mail, MessageCircleQuestion, Download, Wrench, ExternalLink, Database, Loader2, CheckCircle2 } from 'lucide-react';
+import { X, Mail, MessageCircleQuestion, ChevronDown, ExternalLink, Database, Loader2, CheckCircle2 } from 'lucide-react';
 import { fetchDocumentCatalog, CatalogEntry } from '../services/supabase';
 import { cn } from '../lib/utils';
 
@@ -50,30 +50,66 @@ function detectPlatform(): Platform {
 
 const isInstalled = isStandalone;
 
-const FAQS = [
+const HELP_TOPICS = [
   {
-    q: 'Diagnosis gangguan',
-    a: 'Pilih model unit dan jelaskan gejala serta kondisi operasi saat gangguan muncul. Sertakan kode gangguan dan hasil pengukuran jika tersedia.',
+    title: 'Diagnosis dan referensi teknis',
+    catalog: true,
+    items: [
+      {
+        q: 'Bagaimana cara menelusuri gangguan pada unit?',
+        a: 'Pilih model unit yang sesuai. Jelaskan gejala, kondisi saat gangguan muncul, dan fungsi lain yang masih bekerja normal.',
+        detail: 'Contoh: “ZX200-5G, gerakan swing lambat setelah oli hidrolik panas. Boom dan travel normal. Pemeriksaan apa yang perlu saya lakukan lebih dulu?”',
+      },
+      {
+        q: 'Apa yang perlu disertakan saat mengirim foto?',
+        a: 'Lampirkan satu foto per pesan. Pastikan seluruh kode gangguan di monitor atau nomor pada label komponen terlihat jelas.',
+        detail: 'Tambahkan keterangan singkat, misalnya kapan kode muncul. Sebelum melanjutkan, cocokkan kode yang terbaca di jawaban dengan foto asli.',
+      },
+      {
+        q: 'Bagaimana cara melanjutkan diagnosis setelah pengukuran?',
+        a: 'Kirim hasil pengukuran di percakapan yang sama. Cantumkan titik ukur, nilai, satuan, dan kondisi pengujian agar hasilnya dapat dibandingkan dengan standar yang sesuai.',
+        detail: 'Jika ada koreksi, sebutkan data yang berubah. Mulai percakapan baru saat beralih ke unit lain.',
+      },
+      {
+        q: 'Apakah jawaban Dash5 dapat dijadikan acuan perbaikan?',
+        a: 'Gunakan jawaban AI sebagai referensi awal. Sebelum melakukan penyetelan atau penggantian komponen, verifikasi prosedur, nilai torsi, dan tekanan pada manual yang sesuai dengan model dan nomor seri unit.',
+        detail: 'Jika informasi berbeda, ikuti manual yang berlaku dan konfirmasikan perbedaan tersebut kepada tim teknis.',
+      },
+    ],
   },
   {
-    q: 'Nomor dan harga suku cadang',
-    a: 'Masukkan nomor suku cadang (PN) atau sebutkan nama dan posisi komponen. Harga mengacu pada katalog Hexindoparts.com.',
+    title: 'Suku cadang dan harga',
+    items: [
+      {
+        q: 'Bagaimana cara mencari nomor suku cadang?',
+        a: 'Sebutkan nama komponen dan posisi pemasangannya. Jika sudah memiliki nomor suku cadang (PN), masukkan nomor lengkap sesuai katalog atau label.',
+        detail: 'Contoh: “Saya mencari pin sambungan arm ke bucket, bukan pin pengunci gigi bucket.” Jika ada beberapa pilihan, cocokkan nomor seri unit dengan katalog sebelum memesan.',
+      },
+      {
+        q: 'Dari mana informasi harga diperoleh?',
+        a: 'Harga katalog mengacu pada Hexindoparts.com. Jika harga tidak tercantum, periksa kembali PN. Harga yang tidak tersedia tidak berarti stok habis.',
+        detail: 'Konfirmasikan harga akhir, ketentuan promo, dan ketersediaan stok kepada dealer sebelum memesan.',
+      },
+    ],
   },
   {
-    q: 'Lampiran foto',
-    a: 'Lampirkan satu foto per pesan. Pastikan kode pada monitor atau nomor pada label komponen terbaca jelas.',
-  },
-  {
-    q: 'Verifikasi spesifikasi teknis',
-    a: 'Gunakan jawaban AI sebagai referensi awal. Sebelum bekerja, periksa nilai torsi, tekanan, dan prosedur pada manual unit yang sesuai.',
-  },
-  {
-    q: 'Riwayat percakapan',
-    a: 'Buka menu Riwayat untuk melanjutkan percakapan. Gunakan akun yang sama saat berganti perangkat.',
-  },
-  {
-    q: 'Akses akun dan kata sandi',
-    a: 'Untuk pendaftaran akun atau pengaturan ulang kata sandi, hubungi administrator melalui email di bawah.',
+    title: 'Percakapan dan akun',
+    items: [
+      {
+        q: 'Apa perbedaan Riwayat dan Bookmark?',
+        a: 'Riwayat menampilkan percakapan yang dapat Anda lanjutkan. Bookmark menyimpan jawaban tertentu agar Anda tidak perlu menelusuri seluruh percakapan.',
+        detail: 'Pilih ikon Bookmark di bawah jawaban, lalu buka menu Bookmark untuk melihatnya kembali.',
+      },
+      {
+        q: 'Bagaimana cara melaporkan jawaban yang kurang tepat?',
+        a: 'Pilih ikon jempol ke bawah pada jawaban yang bermasalah. Untuk meminta peninjauan, kirim email ke Dukungan Teknis dengan menyertakan model unit, pertanyaan, dan bagian jawaban yang perlu dikoreksi.',
+      },
+      {
+        q: 'Bagaimana cara mengganti atau memulihkan kata sandi?',
+        a: 'Jika masih dapat masuk, buka menu akun dan pilih Ganti Password. Jika lupa kata sandi atau akun belum terdaftar, hubungi Dukungan Teknis melalui email di bawah.',
+        detail: 'Jangan sertakan kata sandi atau kode verifikasi dalam email.',
+      },
+    ],
   },
 ];
 
@@ -152,7 +188,7 @@ function CatalogPanel() {
     >
       <summary className="flex items-center justify-between px-3 py-2.5 cursor-pointer list-none select-none">
         <span className="text-[12.5px] font-medium text-[var(--text-primary)] pr-2 leading-snug">
-          Referensi teknis per model
+          Dokumen apa saja yang tersedia untuk unit saya?
         </span>
         <span className="text-[var(--text-muted)] text-[11px] shrink-0 group-open:rotate-180 transition-transform duration-200">▾</span>
       </summary>
@@ -248,37 +284,32 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
 
             <div className="px-4 sm:px-5 py-4 space-y-4 max-h-[72dvh] sm:max-h-[65vh] overflow-y-auto scrollbar-hide">
 
+              {HELP_TOPICS.map(({ title, items, catalog }) => (
+                <section key={title}>
+                  <h3 className="mb-2 text-[13px] font-semibold text-[var(--text-secondary)]">{title}</h3>
+                  <div className="space-y-1.5">
+                    {items.map(({ q, a, detail }) => (
+                      <details key={q} className="group rounded-xl border border-[var(--border-main)] bg-[var(--bg-app)] overflow-hidden">
+                        <summary className="flex items-center justify-between px-3 py-3 cursor-pointer list-none select-none">
+                          <span className="text-[13px] font-medium text-[var(--text-primary)] pr-2 leading-snug">{q}</span>
+                          <ChevronDown aria-hidden="true" size={15} className="text-[var(--text-muted)] shrink-0 group-open:rotate-180 transition-transform" />
+                        </summary>
+                        <div className="mx-3 pb-3 space-y-2 text-[13px] text-[var(--text-secondary)] leading-relaxed border-t border-[var(--border-main)] pt-2.5">
+                          <p>{a}</p>
+                          {detail && <p>{detail}</p>}
+                        </div>
+                      </details>
+                    ))}
+                    {catalog && <CatalogPanel />}
+                  </div>
+                </section>
+              ))}
+
               <div>
-                <div className="flex items-center gap-2 mb-2.5">
-                  <Download size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Instalasi aplikasi</p>
-                </div>
+                <h3 className="mb-2 text-[13px] font-semibold text-[var(--text-secondary)]">Instalasi aplikasi</h3>
                 <InstallGuide />
               </div>
 
-              <div>
-                <div className="flex items-center gap-2 mb-2.5">
-                  <Wrench size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Panduan penggunaan</p>
-                </div>
-                <div className="space-y-1.5">
-                  {FAQS.map(({ q, a }) => (
-                    <details
-                      key={q}
-                      className="group rounded-xl border border-[var(--border-main)] bg-[var(--bg-app)] overflow-hidden"
-                    >
-                      <summary className="flex items-center justify-between px-3 py-2.5 cursor-pointer list-none select-none">
-                        <span className="text-[12.5px] font-medium text-[var(--text-primary)] pr-2 leading-snug">{q}</span>
-                        <span className="text-[var(--text-muted)] text-[11px] shrink-0 group-open:rotate-180 transition-transform duration-200">▾</span>
-                      </summary>
-                      <div className="px-3 pb-3">
-                        <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed border-t border-[var(--border-main)] pt-2.5">{a}</p>
-                      </div>
-                    </details>
-                  ))}
-                  <CatalogPanel />
-                </div>
-              </div>
             </div>
 
             <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--border-main)] bg-[var(--bg-app)]">
