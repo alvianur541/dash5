@@ -151,3 +151,15 @@ test('table rows remain dense, nowrap and deliberately horizontally scrollable',
   assert.equal(property('.markdown-body td.md-price', 'font-family'), 'var(--font-mono)');
   assert.match(read('components/ChatWindow.tsx'), /overflow-x-hidden/);
 });
+
+test('unit model names in AI answers are bold', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, 'components/ChatWindow.tsx'), 'utf8');
+  const m = src.match(/const UNIT_RE = (\/.+\/);/);
+  require('node:assert').ok(m, 'UNIT_RE missing');
+  const re = eval(m[1]);
+  const hits = s => s.split(re).filter((_, i) => i % 2);
+  require('node:assert').deepStrictEqual(hits('Periodic Maintenance 1000 jam ZX200-5G:'), ['ZX200-5G']);
+  require('node:assert').deepStrictEqual(hits('ZX48U-5A, ZX65USB-5A, ZX138MF-5G, ZW140 dan KCM 60ZV'), ['ZX48U-5A', 'ZX65USB-5A', 'ZX138MF-5G', 'ZW140', 'KCM 60ZV']);
+  require('node:assert').deepStrictEqual(hits('PN YA00058283 4ZX200'), []);
+  require('node:assert').match(src, /className="md-unit"/);
+});

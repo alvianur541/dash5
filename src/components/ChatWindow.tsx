@@ -146,10 +146,17 @@ function Cite({ text }: { text: string }) {
 
 const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle|MANUAL|CATALOG|KATALOG|BULLETIN|NEWS|BROSUR|PROMO|DIAGRAM|PRINCIPLE|OH Package|OH PACKAGE|Periodic Maintenance)\b[^()]{0,140}\))/;
 
+const UNIT_RE = /(?<![A-Za-z0-9-])((?:ZX|ZW)\d{2,3}[A-Z]{0,4}(?:-\d[A-Z])?|(?:KCM[\s-]?)?60ZV)(?![A-Za-z0-9])/;
+
+function withUnits(s: string, k: string): ReactNode {
+  if (!UNIT_RE.test(s)) return s;
+  return s.split(UNIT_RE).map((part, i) => (i % 2 ? <strong key={`${k}-u${i}`} className="md-unit">{part}</strong> : part));
+}
+
 function withCites(children: ReactNode): ReactNode {
-  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : part));
-  if (typeof children === 'string') return INLINE_CITE_RE.test(children) ? split(children, 'c') : children;
-  if (Array.isArray(children)) return children.map((c, i) => (typeof c === 'string' && INLINE_CITE_RE.test(c) ? split(c, `c${i}`) : c));
+  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : withUnits(part, `${k}-${i}`)));
+  if (typeof children === 'string') return split(children, 'c');
+  if (Array.isArray(children)) return children.map((c, i) => (typeof c === 'string' ? split(c, `c${i}`) : c));
   return children;
 }
 
