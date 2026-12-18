@@ -20,3 +20,5 @@ supabase/data/
 /out/
 tools/figures/out/
 __pycache__/
+
+skills-lock.json
