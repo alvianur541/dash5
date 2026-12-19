@@ -225,9 +225,11 @@ export default function App() {
             <header className="welcome-header">
               <UnitIcon key={selectedModel} model={selectedModel} width={224} priority />
               <h1 id="welcome-title" style={{ '--len': greeting.length } as CSSProperties}>{greeting}</h1>
-              <p className="welcome-subtitle">
-                Tanya <em>fault code</em>, <em>part number</em>, atau <em>spesifikasi teknis</em>.
-              </p>
+              {!fieldUI && (
+                <p className="welcome-subtitle">
+                  Tanya <em>fault code</em>, <em>part number</em>, atau <em>spesifikasi teknis</em>.
+                </p>
+              )}
             </header>
           </section>
         )}
