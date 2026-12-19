@@ -1,3 +1,4 @@
+import { readChoices } from '@/cloudrun/src/choices';
 
 import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
 import type { Components } from 'react-markdown';
@@ -318,6 +319,8 @@ const MessageItem = memo(function MessageItem({
   const reduceMotion = useReducedMotion();
   const copyText = useCopyText();
   const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
+  const choices = fieldUI && message.role === 'assistant' && resendText !== undefined && onResend && !isStreaming
+    ? readChoices(message.content) : null;
   const contentRef = useRef(message.content);
   useEffect(() => { contentRef.current = message.content; });
   const saveTable = useCallback(
@@ -368,7 +371,16 @@ const MessageItem = memo(function MessageItem({
       transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}>
       <div className="msg-ai">
         <div className="ai-msg-wrap">
-          {segments ? (
+          {choices ? (
+            <div className="clarify-options" role="group" aria-label={choices.question}>
+              <p>{choices.question}</p>
+              {choices.options.map(option => (
+                <button type="button" key={option} onClick={() => onResend?.(option)}>
+                  {option}<ArrowUpRight size={16} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          ) : segments ? (
             <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
               <TableSaveCtx.Provider value={onSaveTable ? saveTable : undefined}>
                 <FigureSourceCtx.Provider value={{ gallery, openFig }}>

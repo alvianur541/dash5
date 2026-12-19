@@ -1549,3 +1549,19 @@ html[data-keyboard] .field-starters { display: none; }
   .field-match, [data-field-ui] .answer-stream > p, [data-field-ui] .md-source,
   [data-field-ui] .action-btn[aria-pressed="true"] svg { animation: welcome-arrive 180ms ease-out backwards; }
 }
+.clarify-options { display: grid; gap: 8px; max-width: 480px; font-size: var(--chat-fs); }
+.clarify-options p { margin-bottom: 4px; font-weight: 600; line-height: 1.55; }
+.clarify-options button {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 46px; padding: 10px 14px; text-align: left; line-height: 1.5;
+  color: var(--text-primary); background: var(--bg-card); border: 1px solid var(--border-main);
+  border-radius: 12px; cursor: pointer; overflow-wrap: anywhere;
+}
+.clarify-options svg { flex: none; color: var(--accent-ink); }
+.clarify-options button:focus-visible { outline: 2px solid var(--accent-ink); }
+@media (hover: hover) {
+  .clarify-options button:hover { border-color: var(--accent-ink); background: var(--bg-card-hover); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .clarify-options button { animation: welcome-arrive 180ms ease-out backwards; }
+}

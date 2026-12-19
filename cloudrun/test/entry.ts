@@ -37,3 +37,5 @@ export { tighteningTorqueRows } from '../src/tightening';
 export { selectFigures, arahPemasangan, sesuaikanKonteks, konteksGambar, figurePromptNote, lookupFigures, rpcTerms, intentCadangan, intentDariRag, saringDenganJawaban, FIGURE_TIMEOUT_MS, FIGURE_GRACE_MS, MAX_PHOTO_FIGURES, CATATAN_GAMBAR_MENYUSUL, potonganKatalog, cocokKatalog, petakanKatalog, pilihGambarKatalog, catatanKatalog, gabungGambarKatalog, kodePart, fotoPartUntuk, pilihFotoPart } from '../src/figures';
 export { tanyaPerusahaan } from '../src/routes';
 export { ringkasTahap } from '../src/telemetry';
+export { componentQuestion, selectedRequest } from '../src/clarification';
+export { readChoices } from '../src/choices';

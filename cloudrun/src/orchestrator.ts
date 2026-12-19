@@ -1,3 +1,5 @@
+import { choiceText, clarifyPolicy, componentQuestion, selectedRequest } from './clarification';
+import { readChoices } from './choices';
 import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, salamWaktu, type PromptNeed } from './constants';
 
 import { UnitModel, Message, InlineImage } from './types';
@@ -170,7 +172,7 @@ function measurementOutput(guard: ReturnType<typeof answerGuard>, send: (text: s
 }
 
 function systemFor(unit: UnitModel, casual: boolean, need?: PromptNeed): Pick<VRequest, 'systemInstruction'> {
-  return { systemInstruction: { parts: [{ text: casual ? SYSTEM_PROMPT_CASUAL(unit) : SYSTEM_PROMPT(unit, undefined, need) }] } };
+  return { systemInstruction: { parts: [{ text: casual ? SYSTEM_PROMPT_CASUAL(unit) : SYSTEM_PROMPT(unit, undefined, need) + clarifyPolicy }] } };
 }
 
 const PARTS_DATA_RE = /PARTS CATALOG|ENGINE PARTS|HARGA HEXINDOPARTS|PROMO|DAFTAR PARTS|\bCPM\b|svc:/i;
@@ -260,7 +262,7 @@ export async function generateResponseStream(
   history = lengkapiRiwayatFoto(history);
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
 
-  const trimmed = sanitize(userInput);
+  const trimmed = sanitize(selectedRequest(userInput.trim(), history));
 
   emit({ type: 'thinking', message: 'Menganalisa query…' });
 
@@ -285,8 +287,14 @@ export async function generateResponseStream(
       && !/\b(?:bearing cap|pulley|flywheel|damper|roda gila)\b/i.test(resolved.userContext.join(' '))) {
     deps().meta.route = 'clarify_fastener';
     return streamCanned(lang === 'en'
-      ? 'Which fastener do you mean — the crankshaft bearing cap bolt, pulley bolt, or another bolt?'
-      : 'Baut crankshaft yang mana yang mau dicek — bearing cap bolt, pulley bolt, atau baut lain?', onChunk);
+      ? choiceText(lang, 'Which crankshaft bolt?', ['Crankshaft bearing cap bolt torque', 'Crankshaft pulley bolt torque', 'Flywheel bolt torque'])
+      : choiceText(lang, 'Torsi baut crankshaft yang mana?', ['Torsi baut bearing cap crankshaft', 'Torsi baut pulley crankshaft', 'Torsi baut flywheel']), onChunk);
+  }
+
+  const clarification = componentQuestion(trimmed, model, lang, history);
+  if (clarification) {
+    deps().meta.route = 'clarify_component';
+    return streamCanned(clarification, onChunk);
   }
 
   if (paketTanpaJenis(trimmed, q, resolved.component)) {
@@ -548,6 +556,10 @@ export async function generateResponseStream(
   }, output.chunk, pakaiWeb);
   output.flush();
   const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), ragContent, history, lang));
+  if (readChoices(verified.text)) {
+    deps().meta.route = 'clarify_context';
+    return verified.text;
+  }
   const jawaban = verified.text;
   const finalDeadline = Date.now() + (explicitFigure ? 3000 : 650);
   const [figTelatMentah, figCadangan, petaKatalog, foto] = await Promise.all([
@@ -791,6 +803,7 @@ export async function generateResponse(
     console.info('[grounding] photo withheld=%d', verified.withheld);
   }
   const streamed = verified.text;
+  if (readChoices(streamed)) deps().meta.route = 'clarify_context';
   if (TABEL_HARGA_RE.test(streamed)) deps().meta.confidence = undefined;
   return streamed || FALLBACK_RESPONSE;
 }
