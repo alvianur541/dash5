@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
+import { fieldUI } from '../lib/fieldUI';
 import type { UnitModel } from '../types';
 import { MODEL_GROUPS, UnitIcon } from './UnitIcons';
 
@@ -53,7 +54,7 @@ export function ModelSheet({ open, selected, trigger, onSelect, onClose }: Model
   }, [open, trigger]);
 
   return (
-    <dialog ref={ref} className="model-sheet" aria-labelledby="unit-picker-title"
+    <dialog ref={ref} className="model-sheet" data-unit-list={fieldUI || undefined} aria-labelledby="unit-picker-title"
       onCancel={event => { event.preventDefault(); onClose(); }}
       onKeyDown={navigateUnits}
       onClick={event => {
@@ -67,13 +68,15 @@ export function ModelSheet({ open, selected, trigger, onSelect, onClose }: Model
       </header>
       {MODEL_GROUPS.map(({ type, kind, models }) => (
         <section className="unit-picker-group" key={kind} aria-labelledby={'unit-family-' + kind}>
-          <UnitIcon family={kind} width={104} />
+          {!fieldUI && <UnitIcon family={kind} width={104} />}
           <div>
             <h3 id={'unit-family-' + kind}>{type}</h3>
             {models.map(model => (
               <button key={model} type="button" data-unit={model} className="unit-option"
                 aria-current={model === selected ? 'true' : undefined} onClick={() => onSelect(model)}>
+                {fieldUI && <UnitIcon model={model} width={56} />}
                 <span>{model}</span>
+                {fieldUI && model === selected && <Check size={19} strokeWidth={2.4} aria-hidden="true" />}
               </button>
             ))}
           </div>
