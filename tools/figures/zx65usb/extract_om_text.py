@@ -68,7 +68,7 @@ def table_text(t, shades):
 
 
 doc = pymupdf.open(PDF)
-topics = []  # dict(sec, head, labels, lines)
+topics = []
 cur = None
 for pno in range(1, len(doc)):
     page = doc[pno]
@@ -99,7 +99,7 @@ for pno in range(1, len(doc)):
             sum(1 for l in L if 92 < l['r'].y0 < 775) <= 2:
         continue
     nums = [pymupdf.Rect(b['bbox']) for b in D['blocks'] if b['type'] == 1 and (b['bbox'][2] - b['bbox'][0]) < 30]
-    items = []  # (y, x, kind, payload)
+    items = []
     for t, tr in zip(tabs, trects):
         items.append(dict(r=tr, kind='table', lines=table_text(t, shades)))
     for l in L:
@@ -120,14 +120,13 @@ for pno in range(1, len(doc)):
         if not txt or FIG.match(txt):
             continue
         if size < 9.5:
-            continue  # figure labels / callouts
+            continue
         bold = all('Bold' in s['font'] for s in sp if 'HCMChar' not in s['font'])
         boxed = bold and size >= 9.5 and len(txt) < 60 and not txt.startswith('---') and any(abs(n.y0 - r.y0) < 8 and -1 <= r.x0 - n.x1 < 15 for n in nums)
         kind = 'head' if ((size >= 11.5 and bold) or boxed) and not re.match(r'(CAUTION|WARNING|DANGER|NOTE|IMPORTANT)\b', txt) else 'text'
         if txt.startswith(':'):
             txt = '* ' + txt[1:].strip()
         items.append(dict(r=r, kind=kind, t=txt, italic=any('It' in s['font'] for s in sp)))
-    # reading order: bands split by full-width items, then column, then y
     full = sorted(i['r'].y0 for i in items if i['r'].x0 < 200 and i['r'].x1 > 400)
 
     def key(i):
@@ -165,7 +164,6 @@ def join_lines(ls):
     return '\n'.join(out)
 
 
-# merge small topics within a section; split big ones
 chunks = []
 buf = None
 for tp in topics:

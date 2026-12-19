@@ -12,7 +12,7 @@ def slugify(s, n=50):
 cnt = collections.Counter()
 for f in figs:
     t = fx(f['title'])
-    t = re.sub(r'\s+[jlm]\s?:\s?[^()]*?(?=\s\(|$)', '', t)   # drop wrench/torque spec fragments
+    t = re.sub(r'\s+[jlm]\s?:\s?[^()]*?(?=\s\(|$)', '', t)
     f['title'] = t[:200]
     f['caption'] = fx(f['caption'])
     if f.get('legend'): f['legend'] = fx(f['legend'])

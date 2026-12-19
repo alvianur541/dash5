@@ -49,11 +49,11 @@ for pno, page in enumerate(doc):
     body = [l for l in lines if l['r'].y0 > 55]
     if 'TROUBLESHOOTING' in section.upper():
         continue
-    if W > 700:  # spread page: whole page as one figure
+    if W > 700:
         clips = [pymupdf.Rect(20, 55, W - 20, 820)]
     else:
         graphics = [pymupdf.Rect(b['bbox']) for b in page.get_text('dict')['blocks'] if b['type'] == 1]
-        graphics = [g for g in graphics if not (g.width < 32 and g.height < 32)]  # skip small icons
+        graphics = [g for g in graphics if not (g.width < 32 and g.height < 32)]
         graphics += [pymupdf.Rect(d['rect']) for d in page.get_drawings() if d['rect'].y0 > 55 and d['rect'].x1 < 300 and d['rect'].width < 260 and not (d['rect'].x0 >= 236 and d['rect'].width < 36 and d['rect'].height < 36)
                      and (d['rect'].width > 3 or d['rect'].height > 3)]
         alld = [pymupdf.Rect(b['bbox']) for b in page.get_text('dict')['blocks'] if b['type'] == 1] + [pymupdf.Rect(d['rect']) for d in page.get_drawings() if d['rect'].width > 3 or d['rect'].height > 3]
@@ -98,7 +98,7 @@ for pno, page in enumerate(doc):
     for k, clip in enumerate(clips):
         heads = [l for l in right if l['bold'] and re.match(r'^(\d+\.|[A-Z])', l['t']) and l['r'].y0 <= clip.y0 + 20 and not BADHEAD.match(l['t'])]
         head = heads[-1]['t'] if heads else last_head
-        if heads and re.fullmatch(r'\d+\.', heads[-1]['t']):  # number and title on separate spans
+        if heads and re.fullmatch(r'\d+\.', heads[-1]['t']):
             nxt = [l for l in right if l['bold'] and abs(l['r'].y0 - heads[-1]['r'].y0) < 3 and l is not heads[-1]]
             head = (heads[-1]['t'] + ' ' + nxt[0]['t']) if nxt else head
         subs = [l for l in right if re.match(r'^(\(?\d{1,2}\)|\d+\))\s', l['t']) and abs(l['r'].y0 - clip.y0) < 60]

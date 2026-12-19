@@ -75,7 +75,7 @@ def legend_from(ls):
     rows = collections.defaultdict(list)
     for l in ls:
         rows[round(l['r'].y0 / 3)].append(l)
-    items = []  # dict(tok, name, x)
+    items = []
     for key in sorted(rows):
         row = sorted(rows[key], key=lambda l: l['r'].x0)
         i = 0
@@ -88,7 +88,6 @@ def legend_from(ls):
                 nxt = row[i + 1] if i + 1 < len(row) and not LEG_TOK.match(row[i + 1]['t']) else None
                 items.append(dict(tok=m.group(1), name=nxt['t'] if nxt else '', x=nxt['r'].x0 if nxt else l['r'].x0 + 15))
                 i += 2 if nxt else 1; continue
-            # continuation of the nearest item by x
             cands = [it for it in items if abs(it['x'] - l['r'].x0) < 8]
             if cands:
                 cands[-1]['name'] = (cands[-1]['name'] + ' ' + l['t']).strip()
@@ -173,7 +172,6 @@ for pno in range(len(doc)):
         rect = pymupdf.Rect(rect.x0 - 3, rect.y0 - 3, rect.x1 + 3, rect.y1 + 3) & page.rect
         if rect.width < 40 or rect.height < 30:
             continue
-        # legend zone below code
         nxt = 780.0
         for o in codes:
             if o is not c and o['r'].y0 >= cr.y1 - 1 and hov(o['r'], *span) > 5:
@@ -192,7 +190,6 @@ for pno in range(len(doc)):
                 continue
             if l['t'] not in labels:
                 labels.append(l['t'])
-        # heading
         hs = [h for h in heads if h['r'].y1 <= cr.y0]
         hs_same = [h for h in hs if hov(h['r'], *span) > 0]
         heading = (hs_same[-1] if hs_same else (hs[-1] if hs else None))
@@ -209,7 +206,6 @@ for pno in range(len(doc)):
         above = [l for l in steps if l['r'].y1 <= cr.y0]
         st = below[0] if below else (above[-1] if above else None)
         if st:
-            # join continuation lines of this step
             cont = [l for l in bodytxt if l['r'].y0 > st['r'].y0 and l['r'].y0 < st['r'].y0 + 40 and abs(l['r'].x0 - (st['r'].x0 + 18)) < 4 and hov(l['r'], *span) > 0]
             stext = re.sub(r'\s+', ' ', ' '.join([st['t']] + [c['t'] for c in cont]))
             m = re.match(r'^(\d{1,3})\.\s*(.*)$', stext)
@@ -250,7 +246,6 @@ for pno in range(len(doc)):
     if heads:
         last_heading = heads[-1]['t']
 
-# dedupe titles
 for f in figs:
     if title_count[f['title']] > 1:
         f['title'] = f"{f['title']} · {f['fig_code']}"
