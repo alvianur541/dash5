@@ -1510,16 +1510,32 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
 .screen-layer.is-login { z-index: 1; }
 .screen-layer.is-app { z-index: 2; }
 
-.field-starters { display: grid; margin: 0 auto 20px; max-width: 460px; }
-.field-starters button {
-  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px;
-  color: var(--text-primary); text-align: left; font-size: 15px; font-weight: 500; cursor: pointer;
+.field-starters {
+  display: grid; max-width: 480px; margin: 0 auto clamp(14px, 2.5dvh, 24px);
 }
-.field-starters button + button { border-top: 1px solid var(--border-main); }
+.field-starters button {
+  position: relative; display: flex; align-items: center; gap: 14px; min-height: clamp(48px, 6.5dvh, 56px);
+  padding: 9px 14px; border-radius: 12px; color: var(--text-primary); cursor: pointer;
+  font-size: 15px; font-weight: 550; line-height: 1.4; text-align: left;
+}
+.field-starters button + button::before {
+  content: ''; position: absolute; inset: 0 14px auto 46px; height: 1px; background: var(--border-main);
+}
 .field-starters svg { flex: none; color: var(--accent-ink); }
 .field-starters svg:last-child { margin-left: auto; color: var(--text-muted); }
+.field-starters button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.field-starters button:active { background: color-mix(in srgb, var(--accent-main) 10%, transparent); }
 @media (hover: hover) and (pointer: fine) {
-  .field-starters button:hover { color: var(--accent-ink); background: var(--bg-card-hover); }
+  .field-starters button:hover { background: var(--bg-card-hover); }
+  .field-starters button:hover svg:last-child { color: var(--accent-ink); }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .field-starters svg:last-child { transition: transform 150ms ease-out; }
+  .field-starters button:hover svg:last-child { transform: translate(2px, -2px); }
+}
+@media (max-width: 420px) {
+  .field-starters button { padding-inline: 6px; gap: 10px; }
+  .field-starters button + button::before { inset-inline: 34px 6px; }
 }
 [data-field-ui] {
   & .welcome-header .unit-icon { width: min(74cqw, 60cqh, 270px); }
@@ -1527,18 +1543,9 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
     margin-top: clamp(8px, 3cqh, 20px); font-size: clamp(20px, min(8cqi, 10cqh), 30px);
     font-weight: 700; letter-spacing: -.025em;
   }
-  & .welcome-stage + .input-bar-float .message-input-bar { container: start / inline-size; }
   @media (min-width: 768px) and (min-height: 581px) {
-    & .welcome-header .unit-icon { width: min(68cqw, 62cqh, 340px); }
+    & .welcome-header .unit-icon { width: min(68cqw, 72cqh, 340px); }
     & .welcome-header h1 { font-size: clamp(24px, min(7cqi, 10cqh), 44px); }
-  }
-  @container start (min-width: 650px) {
-    & .field-starters { display: flex; justify-content: center; gap: 10px; max-width: none; margin-bottom: 22px; }
-    & .field-starters button {
-      min-height: 44px; padding-inline: 15px; gap: 8px; font-size: 14px;
-      border: 1px solid var(--border-main); border-radius: 24px;
-    }
-    & .field-starters svg:last-child { display: none; }
   }
   @media (max-height: 580px) { & .field-starters { display: none; } }
   html[data-keyboard] & .field-starters { display: none; }
