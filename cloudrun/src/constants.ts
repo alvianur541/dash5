@@ -54,7 +54,7 @@ function unitProfile(model: UnitModel) {
 
 const SOURCE_INVENTORY: Record<UnitModel, string[]> = {
   'ZX48U-5A':   ['OPERATOR MANUAL', 'PARTS CATALOG', 'TECHNICAL MANUAL', 'WORKSHOP MANUAL', 'ENGINE MANUAL', 'Circuit Diagram', 'ENGINE PARTS CATALOG', 'BROSUR MANUAL', 'TECHNICAL NEWS', 'FUEL CONSUMPTION', 'OH PACKAGE', 'PROMO', 'CPM'],
-  'ZX65USB-5A': ['TECHNICAL MANUAL', 'WORKSHOP MANUAL', 'ENGINE MANUAL', 'BROSUR MANUAL', 'TECHNICAL NEWS', 'FUEL CONSUMPTION', 'OH PACKAGE', 'PROMO', 'CPM'],
+  'ZX65USB-5A': ['OPERATOR MANUAL', 'PARTS CATALOG', 'TECHNICAL MANUAL', 'WORKSHOP MANUAL', 'ENGINE MANUAL', 'ENGINE PARTS CATALOG', 'BROSUR MANUAL', 'TECHNICAL NEWS', 'FUEL CONSUMPTION', 'OH PACKAGE', 'PROMO', 'CPM'],
   'ZX138MF-5G': ['OPERATOR MANUAL', 'PARTS CATALOG', 'TECHNICAL MANUAL', 'WORKSHOP MANUAL', 'OPERATIONAL PRINCIPLE', 'ENGINE MANUAL', 'ENGINE PARTS CATALOG', 'Circuit Diagram', 'BROSUR MANUAL', 'SALES MANUAL', 'FUEL CONSUMPTION', 'OH PACKAGE', 'PROMO', 'CPM'],
   'ZX200-5G':   ['PARTS CATALOG', 'OH PACKAGE', 'OPERATOR MANUAL', 'TROUBLESHOOTING', 'WORKSHOP MANUAL', 'OPERATIONAL PRINCIPLE', 'ENGINE MANUAL', 'ENGINE PARTS CATALOG', 'Circuit Diagram', 'BROSUR MANUAL', 'TECHNICAL NEWS', 'FUEL CONSUMPTION', 'PROMO', 'CPM'],
   'KCM 60ZV':   ['WORKSHOP MANUAL', 'PARTS CATALOG', 'OPERATOR MANUAL', 'ENGINE PARTS CATALOG', 'BROSUR MANUAL', 'OH PACKAGE', 'PROMO'],
@@ -81,7 +81,7 @@ const CPM_EQUIVALENT: Partial<Record<UnitModel, string>> = {
 
 const ABSENT_SOURCES: Record<UnitModel, string> = {
   'ZX48U-5A':   '',
-  'ZX65USB-5A': 'Parts Catalog & Operator Manual',
+  'ZX65USB-5A': '',
   'ZX138MF-5G': '',
   'ZX200-5G':   '',
   'KCM 60ZV':   'Technical Manual, Troubleshooting Manual, Engine Manual & CPM',
@@ -121,7 +121,9 @@ export const SYSTEM_PROMPT = (model: UnitModel, promoOn: boolean = promoAktif(),
       ? 'Hitachi ZW. Body PN: 5 alfanumerik-5 digit (`263E7-17091`).'
       : model === 'ZX138MF-5G'
         ? 'ISUZU 4BG1-TCG07. Engine PN: 10-digit (`8944094120`); Body PN: `YA`/`YB`+8digit, 7-digit, atau huruf+6digit. Katalog gabungan ZX130-5G/ZX138MF-5G.'
-        : (model === 'ZX48U-5A' || model === 'ZX65USB-5A')
+        : model === 'ZX65USB-5A'
+          ? 'YANMAR 4TNV94L. Engine PN: `YNM`-dash (`YNM129907-11700`); Body PN: `YB`/`YD`+8digit atau huruf+6digit (`J271020`).'
+          : model === 'ZX48U-5A'
           ? 'YANMAR 4TNV88-BPHBB. Engine PN: `YNM`-dash; Body PN: `YB`/`YD`+6-10digit.'
           : 'ISUZU 6BG1-TRA14. Engine PN: 10-digit; Body PN: `YB`/`YA`+6-10digit.';
 
@@ -144,7 +146,9 @@ export const SYSTEM_PROMPT = (model: UnitModel, promoOn: boolean = promoAktif(),
     ? '\nMulti-varian di manual/Technical News: cocokkan model, posisi, dan rentang S/N sebelum sebut PN/standar (silinder KYB/HENGLI cocokkan dengan teks buletin & foto). Minta S/N bila menentukan.'
     : model === 'ZX138MF-5G'
       ? `\n**Manual gabungan ZX110MF-5G / ZX130-5G / ZX138MF-5G.** Section bertanda "(ZX130-5G)" JANGAN dipakai sebagai nilai ${model}; pilih section 138MF atau nyatakan jelas bila hanya varian lain yang ada.`
-      : '';
+      : model === 'ZX65USB-5A'
+        ? `\n**Operator's Manual gabungan ZX33U/38U/48U/55U/65USB-5A.** Bila nilai beda per model, pakai kolom ZX65USB-5A saja; jangan pakai nilai model lain.`
+        : '';
 
   const faultCodeSource = isKcm ? 'WORKSHOP MANUAL' : (isZw || model === 'ZX200-5G') ? 'TROUBLESHOOTING MANUAL' : 'TECHNICAL MANUAL';
 

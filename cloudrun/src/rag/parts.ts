@@ -9,9 +9,9 @@ import type { RerankSource } from '../deps';
 import { stage } from '../telemetry';
 
 
-const ENGINE_CATALOG_MODELS: ReadonlySet<string> = new Set<UnitModel>(['ZX200-5G', 'ZX48U-5A', 'ZX138MF-5G', 'KCM 60ZV']);
+const ENGINE_CATALOG_MODELS: ReadonlySet<string> = new Set<UnitModel>(['ZX200-5G', 'ZX48U-5A', 'ZX65USB-5A', 'ZX138MF-5G', 'KCM 60ZV']);
 
-export const MODELS_WITHOUT_PARTS_CATALOG: ReadonlySet<string> = new Set<UnitModel>(['ZX65USB-5A']);
+export const MODELS_WITHOUT_PARTS_CATALOG: ReadonlySet<string> = new Set<UnitModel>([]);
 
 export async function searchServiceIntervalParts(
   query: string,
