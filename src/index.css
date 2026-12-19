@@ -1522,18 +1522,15 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
   .field-starters button:hover { color: var(--accent-ink); background: var(--bg-card-hover); }
 }
 [data-field-ui] {
-  & .welcome-header { margin-block: auto clamp(12px, 14cqh, 64px); }
-  & .welcome-header .unit-icon { width: min(55cqw, 48cqh, 204px); }
+  & .welcome-header .unit-icon { width: min(74cqw, 60cqh, 270px); }
   & .welcome-header h1 {
-    margin-top: clamp(8px, 3cqh, 16px); font-size: clamp(18px, var(--title-fit), 24px);
-    font-weight: 600; letter-spacing: -.025em;
+    margin-top: clamp(8px, 3cqh, 20px); font-size: clamp(20px, min(8cqi, 10cqh), 30px);
+    font-weight: 700; letter-spacing: -.025em;
   }
   & .welcome-stage + .input-bar-float .message-input-bar { container: start / inline-size; }
   @media (min-width: 768px) and (min-height: 581px) {
-    & .welcome-stage + .input-bar-float { margin-bottom: clamp(0px, 50dvh - 232px, 36dvh); }
-    & .welcome-header { margin-bottom: 18px; }
-    & .welcome-header .unit-icon { width: min(55cqh, 200px); }
-    & .welcome-header h1 { font-size: clamp(21px, var(--title-fit), 28px); }
+    & .welcome-header .unit-icon { width: min(68cqw, 62cqh, 340px); }
+    & .welcome-header h1 { font-size: clamp(24px, min(7cqi, 10cqh), 44px); }
   }
   @container start (min-width: 650px) {
     & .field-starters { display: flex; justify-content: center; gap: 10px; max-width: none; margin-bottom: 22px; }
@@ -1545,7 +1542,6 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
   }
   @media (max-height: 580px) { & .field-starters { display: none; } }
   html[data-keyboard] & .field-starters { display: none; }
-  html[data-keyboard] & .welcome-stage + .input-bar-float { margin-bottom: 0; }
   & .topbar-center { background: var(--bg-card-hover); border: 1px solid var(--border-main); border-radius: 24px; }
   & .unit-option { border-radius: 10px; min-height: 44px; }
   & .unit-option[aria-current="true"], & .sb-new-chat { background: color-mix(in srgb, var(--accent-main) 8%, transparent); }
