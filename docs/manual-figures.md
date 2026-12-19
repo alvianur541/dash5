@@ -18,8 +18,20 @@ TODAGF0-EN-01 252, Troubleshooting TTDAGF0-EN-01 (rev. 20260803) 242, Brosur Ind
 (17 foto + 8 halaman), Circuit Diagram TTDAGF0-EN-01 77 (13 lembar + 64 potongan), Parts Catalog PDAGF0-1-3 204 dan
 Equipment Components PDAGF0-E1-3 57 gambar urai (grup khusus ZX130/130_WW dilewati), Workshop Manual WDAGF0-EN-00
 (rev. 20260722) 700 (gambar khusus ZX130-5G dilewati), Engine Manual Isuzu 4BG1 Tier 2 EDAG-EN-00 283 (bab
-troubleshooting/flowchart dilewati). Extractor: `tools/figures/zx138mf/`.
+troubleshooting/flowchart dilewati), Operator's Manual ENMDAZ-ID1-1 429 (17 Des; teks 148 chunk documents
+id 11699–11846). Total 2.269. Extractor: `tools/figures/zx138mf/`.
 Model ini masuk default `MANUAL_FIGURES_MODELS`.
+
+**ZX65USB-5A (18–19 Des 2026):** 1.740 gambar, prefix storage `zx65usb-5a/`, sumber OneDrive Manual Files › ZX-5G (and -3)
+dan `D:\Alvianur\Catalog\ZX-5G (and -3)`. Parts Catalog unit utama PAFA-1-1 85 + Equipment Components PAFA-E1-1 68 +
+Engine Parts Catalog YANMAR 4TNV94L PAFA-EG1-1 20 (format katalog lama: grup = halaman berurutan dengan judul sama;
+ilustrasi PAFA-1-1 berupa raster; extractor `extract_parts_old.py`), Circuit Diagram TAFA-EN-01 48 (12 lembar + potongan;
+teks PDF berupa outline, label diambil dengan OCR tesseract lalu disaring kosakata manual), Operator's Manual ENMADC-EN1-4
+(ZX33U~65USB) 513 (gambar/teks khusus model lain dibuang), Technical Manual TAFA-EN-01 316 (Section 1–3 = OPERATIONAL
+PRINCIPLE, 4–5 = TROUBLESHOOTING), Workshop Manual WAFA-EN-00 403, Engine Manual Yanmar TNV DI EWADB-EN-02 287 (salinan
+gambar ZX48U-5A — manual yang sama untuk seri 3TNV/4TNV; ZX65USB-5A memakai 4TNV94L; embedding ikut disalin). Teks baru di
+`documents`: Operator's Manual 159, Parts Catalog E1 66, Engine Parts Catalog 18 (id 11847–12089) + Parts Catalog PAFA-1-1
+180 grup. Extractor: `tools/figures/zx65usb/`. Model ini masuk default `MANUAL_FIGURES_MODELS`.
 
 ## Alur
 
@@ -116,7 +128,7 @@ python tools/figures/upload.py --out out/zx200-5g-circuit --dry-run
 python tools/figures/upload.py --out out/zx200-5g-circuit
 
 # 4. Cloud Run env (canary)
-ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G,ZX48U-5A,ZX138MF-5G  MANUAL_FIGURES_AUTO_ON_PN=false
+ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G,ZX48U-5A,ZX138MF-5G,ZX65USB-5A  MANUAL_FIGURES_AUTO_ON_PN=false
 ```
 
 Rollback: `ENABLE_MANUAL_FIGURES=false`. Untuk satu gambar yang salah: `update manual_figures set enabled=false
