@@ -138,7 +138,9 @@ function Cite({ text, standalone }: { text: string; standalone?: boolean }) {
   const cut = label.search(/\s/);
   const head = cut < 0 ? label : label.slice(0, cut);
   const rest = cut < 0 ? '' : label.slice(cut);
-  const content = <><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</>;
+  const content = fieldUI && standalone
+    ? <><BookOpen size={17} aria-hidden="true" /><span>{label}</span></>
+    : <><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</>;
   if (fieldUI && standalone && (!source || !figure)) {
     return <button type="button" className="md-cite field-copy" title="Salin referensi"
       aria-label={`Salin referensi: ${label}`} onClick={async () => {
@@ -319,8 +321,10 @@ const MessageItem = memo(function MessageItem({
   const reduceMotion = useReducedMotion();
   const copyText = useCopyText();
   const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
-  const choices = fieldUI && message.role === 'assistant' && resendText !== undefined && onResend && !isStreaming
-    ? readChoices(message.content) : null;
+  const choices = fieldUI && message.role === 'assistant' && !isStreaming ? readChoices(message.content) : null;
+  const activeChoice = choices && resendText !== undefined && onResend;
+  const commonPrefix = choices?.options[0].match(/^(?:PN dan harga |Part number and price for |Part number for |Part number )/)?.[0];
+  const trimPrefix = commonPrefix && choices?.options.every(option => option.startsWith(commonPrefix) && option.length > commonPrefix.length);
   const contentRef = useRef(message.content);
   useEffect(() => { contentRef.current = message.content; });
   const saveTable = useCallback(
@@ -371,12 +375,19 @@ const MessageItem = memo(function MessageItem({
       transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}>
       <div className="msg-ai">
         <div className="ai-msg-wrap">
-          {choices ? (
+          {choices && !activeChoice ? (
+            <details className="clarify-history">
+              <summary>{choices.question}</summary>
+              <ol>{choices.options.map(option => <li key={option}>{option}</li>)}</ol>
+            </details>
+          ) : choices ? (
             <div className="clarify-options" role="group" aria-label={choices.question}>
               <p>{choices.question}</p>
-              {choices.options.map(option => (
-                <button type="button" key={option} onClick={() => onResend?.(option)}>
-                  {option}<ArrowUpRight size={16} aria-hidden="true" />
+              {choices.options.map((option, index) => (
+                <button type="button" key={option} title={option} onClick={() => onResend?.(option)}>
+                  <span aria-hidden="true">{index + 1}</span>
+                  <span>{trimPrefix ? option.slice(commonPrefix.length) : option}</span>
+                  <ArrowUpRight size={16} aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -409,7 +420,7 @@ const MessageItem = memo(function MessageItem({
             </button>
           )}
 
-          {!isStreaming && <div className="ai-actions" role="group" aria-label="Tindakan jawaban">
+          {!isStreaming && !choices && <div className="ai-actions" role="group" aria-label="Tindakan jawaban">
             {message.content && (
               <button type="button" className="action-btn" title="Salin jawaban" aria-label="Salin jawaban"
                 onClick={() => copyText(stripLatex(message.content), 'Jawaban disalin')}>
@@ -433,6 +444,7 @@ const MessageItem = memo(function MessageItem({
                 {inPocket
                   ? <BookmarkCheck size={16} style={{ color: 'var(--accent-main)' }} />
                   : <Bookmark size={16} />}
+                {fieldUI && <span>{inPocket ? 'Tersimpan' : 'Simpan'}</span>}
               </button>
             )}
           </div>}
