@@ -267,6 +267,7 @@ export function MessageInput({
     else if (recordingState === 'recording') stopRecording();
   };
 
+  const showLive = !!onLive && !isOffline && !isStreaming && !input.trim() && !pendingImage;
   const canSend      = (input.trim().length > 0 || !!pendingImage) && !disabled && !isOffline;
   const isRecording  = recordingState === 'recording';
   const isTranscribing = recordingState === 'transcribing';
@@ -351,7 +352,7 @@ export function MessageInput({
                 isRecording || isTranscribing ? '' :
                 isOffline ? 'Menunggu koneksi…' :
                 pendingImage ? 'Keterangan foto (opsional)…' :
-                welcome ? `Tanyakan tentang unit ${selectedModel}…` :
+                welcome && !fieldUI ? `Tanyakan tentang unit ${selectedModel}…` :
                 `Tanya tentang ${selectedModel}…`
               }
               rows={1}
@@ -400,7 +401,7 @@ export function MessageInput({
 
             <div className="flex-1" />
 
-            {onLive && !isOffline && !isStreaming && !input.trim() && !pendingImage && (
+            {showLive && (
               <button
                 onClick={onLive}
                 disabled={disabled || isRecording || isTranscribing}
@@ -421,7 +422,7 @@ export function MessageInput({
               >
                 <Square size={12} fill="currentColor" />
               </button>
-            ) : (
+            ) : fieldUI && showLive ? null : (
               <button
                 onClick={handleSend}
                 disabled={!canSend}
