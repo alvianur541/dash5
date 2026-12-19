@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
-import { BookOpen, ScanLine, TextSearch, PencilLine } from 'lucide-react';
+import { BookOpen, Check, ScanLine, TextSearch, PencilLine } from 'lucide-react';
 import type { AgentEvent } from '../types';
 
 type Phase = 'read' | 'lookup' | 'scan' | 'write';
@@ -13,7 +13,7 @@ const SOURCES: Record<string, string> = {
 
 const sourceList = new Intl.ListFormat('id', { type: 'conjunction' });
 
-function activity(events: AgentEvent[], photo: boolean): Activity {
+function activity(events: AgentEvent[], photo: boolean) {
   const reading: Activity = photo
     ? { phase: 'scan', text: 'Membaca foto' }
     : { phase: 'read', text: 'Membaca pertanyaan' };
@@ -46,7 +46,7 @@ function activity(events: AgentEvent[], photo: boolean): Activity {
         ? `Menyusun jawaban dari ${sourceList.format(matched)}` : 'Menyusun jawaban' };
     }
   }
-  return view;
+  return { ...view, matched };
 }
 
 const phaseIcon = { read: TextSearch, scan: ScanLine, lookup: BookOpen, write: PencilLine };
@@ -55,9 +55,9 @@ const enter = { opacity: 0, y: 3 };
 const visible = { opacity: 1, y: 0 };
 const exit = { opacity: 0, y: -3 };
 
-export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { events: AgentEvent[]; photo: boolean }) {
+export const AnswerStatus = memo(function AnswerStatus({ events, photo, timeline }: { events: AgentEvent[]; photo: boolean; timeline?: boolean }) {
   const still = !!useReducedMotion();
-  const { phase, text } = activity(events, photo);
+  const { phase, text, matched } = activity(events, photo);
   const [shown, setShown] = useState({ phase, text });
   const shownAt = useRef(0);
   const Icon = phaseIcon[shown.phase];
@@ -74,12 +74,15 @@ export const AnswerStatus = memo(function AnswerStatus({ events, photo }: { even
     const timer = window.setTimeout(() => {
       shownAt.current = performance.now();
       setShown({ phase, text });
-    }, Math.max(130, 780 - (performance.now() - shownAt.current)));
+    }, timeline ? 0 : Math.max(130, 780 - (performance.now() - shownAt.current)));
     return () => window.clearTimeout(timer);
-  }, [phase, text, shown]);
+  }, [phase, text, shown, timeline]);
 
   return (
     <div className="markdown-body answer-status" role="status" aria-atomic="true">
+      {timeline && [...matched].map(name => (
+        <span key={name} className="field-match"><Check size={15} aria-hidden="true" />{name} ditemukan</span>
+      ))}
       <span className={"activity-mark activity-" + shown.phase} aria-hidden="true">
         <AnimatePresence initial={false}>
           <m.span key={shown.phase}

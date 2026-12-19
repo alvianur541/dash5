@@ -51,8 +51,12 @@ test('baris model unit di sambutan dihapus, model unit tampil di kotak ketik', (
   assert.match(input, /`Tanya tentang \$\{selectedModel\}…`/);
 });
 
-test('chip contoh pertanyaan sudah dihapus dari sambutan', () => {
-  assert.doesNotMatch(read('../components/MessageInput.tsx'), /starter|STARTERS_BY_MODEL/i);
+test('pintasan hanya di app.dash5.id saat kolom kosong, tanpa chip contoh per model', () => {
+  const input = read('../components/MessageInput.tsx');
+  assert.match(read('fieldUI.ts'), /window\.location\.hostname === 'app\.dash5\.id'/);
+  assert.match(input, /fieldUI && welcome && !input && !pendingImage/);
+  assert.match(input, /setInput\(draft\)/);
+  assert.doesNotMatch(input, /STARTERS_BY_MODEL/);
   assert.doesNotMatch(read('../index.css'), /welcome-starters/);
 });
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { fieldUI } from './lib/fieldUI';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
@@ -132,7 +133,7 @@ export default function App() {
   const greeting = getGreeting({ name: userName || 'Operator' });
   return (
     <>
-    <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]" data-field-ui={fieldUI || undefined}>
       <Sidebar
         selectedModel={selectedModel}
         modelsOpen={modelSheet}

@@ -15,6 +15,16 @@ const status = (events, photo = false) => renderToStaticMarkup(createElement(Ans
 const manual = { type: 'tool_call', tool: 'search_technical_manual' };
 const catalog = { type: 'tool_call', tool: 'search_parts_catalog' };
 
+test('timeline only reports confirmed matches once and stays off on legacy hosts', () => {
+  const hit = { ...manual, type: 'tool_result', found: true };
+  const events = [manual, hit, manual, hit, catalog, { ...catalog, type: 'tool_result', found: false }];
+  const render = events => renderToStaticMarkup(createElement(AnswerStatus, { events, timeline: true }));
+  assert.equal(render(events).match(/Technical Manual ditemukan/g)?.length, 1);
+  assert.doesNotMatch(render(events), /Parts Catalog ditemukan/);
+  assert.doesNotMatch(render([manual]), /ditemukan/);
+  assert.doesNotMatch(status(events), /ditemukan/);
+});
+
 test('status pencarian mengikuti semua panggilan paralel, termasuk dua panggilan ke manual yang sama', () => {
   const events = [manual, manual, catalog, { ...manual, type: 'tool_result', found: false }];
   assert.match(status(events), /Membaca Technical Manual dan Parts Catalog/);

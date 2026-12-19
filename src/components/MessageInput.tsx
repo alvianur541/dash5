@@ -1,10 +1,17 @@
 
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import { ArrowUp, AudioLines, Camera, Loader2, Mic, Square, WifiOff, X } from 'lucide-react';
+import { fieldUI } from '../lib/fieldUI';
+import { TriangleAlert, PackageSearch, BookOpen, ArrowUpRight, ArrowUp, AudioLines, Camera, Loader2, Mic, Square, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { cn } from '../lib/utils';
 import { Message, UnitModel } from '../types';
 import { authHeaders, PROXY_URL } from '../services/ai';
+
+const starters = [
+  { Icon: TriangleAlert, label: 'Diagnosis gangguan', draft: 'Gejala pada unit: ' },
+  { Icon: PackageSearch, label: 'Nomor dan harga suku cadang', draft: 'Berapa part number dan harga ' },
+  { Icon: BookOpen, label: 'Spesifikasi teknis', draft: 'Berapa spesifikasi standar untuk ' },
+];
 
 interface MessageInputProps {
   welcome?: boolean;
@@ -267,6 +274,18 @@ export function MessageInput({
   return (
     <div className="message-input-bar">
       <div>
+        {fieldUI && welcome && !input && !pendingImage && recordingState === 'idle' && !disabled && !isOffline && (
+          <div className="field-starters" role="group" aria-label="Mulai pertanyaan">
+            {starters.map(({ Icon, label, draft }) => (
+              <button type="button" key={label} onClick={() => {
+                setInput(draft);
+                textareaRef.current?.focus();
+              }}>
+                <Icon size={18} aria-hidden="true" />{label}<ArrowUpRight size={16} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className={cn(
           "composer-surface relative",

@@ -6,6 +6,7 @@ import { m, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Copy, ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic, ArrowUpRight } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
+import { fieldUI } from '../lib/fieldUI';
 import { AnswerStatus } from './AnswerStatus';
 import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
@@ -128,14 +129,22 @@ const stripParens = (t: string) => t.replace(/^\(\s*/, '').replace(/\s*\)\.?$/, 
 
 const FigureSourceCtx = createContext<{ gallery: ManualFigureRef[]; openFig: (f: ManualFigureRef) => void } | null>(null);
 
-function Cite({ text }: { text: string }) {
+function Cite({ text, standalone }: { text: string; standalone?: boolean }) {
   const source = useContext(FigureSourceCtx);
+  const toast = useToast();
   const label = stripParens(text);
   const figure = source && citedFigure(label, source.gallery);
   const cut = label.search(/\s/);
   const head = cut < 0 ? label : label.slice(0, cut);
   const rest = cut < 0 ? '' : label.slice(cut);
   const content = <><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</>;
+  if (fieldUI && standalone && (!source || !figure)) {
+    return <button type="button" className="md-cite field-copy" title="Salin referensi"
+      aria-label={`Salin referensi: ${label}`} onClick={async () => {
+        try { await navigator.clipboard.writeText(label); toast('Referensi disalin'); }
+        catch { toast('Tidak dapat menyalin referensi', 'error'); }
+      }}>{content} <Copy size={13} aria-hidden="true" /></button>;
+  }
   if (!source || !figure) return <span className="md-cite">{content}</span>;
   return (
     <button type="button" className="md-cite" aria-haspopup="dialog" onClick={() => source.openFig(figure)}>
@@ -236,7 +245,7 @@ export const MD_COMPONENTS: Components = {
     const t = nodeText(node as HNode).trim();
     const source = t.match(PRICE_SRC_RE);
     if (source) return <p className="md-source md-price-source"><PriceSource />{source[2] && <span>{source[2]}</span>}</p>;
-    return SOURCE_RE.test(t) ? <p className="md-source"><Cite text={t} /></p> : <p>{withCites(children)}</p>;
+    return SOURCE_RE.test(t) ? <p className="md-source"><Cite standalone text={t} /></p> : <p>{withCites(children)}</p>;
   },
   li: ({ node: _node, children, ...rest }) => <li {...rest}>{withCites(children)}</li>,
   tr: ({ node, children, ...rest }) => {
@@ -287,7 +296,7 @@ interface ChatWindowProps {
   selectedModel: UnitModel;
   agentEvents?: AgentEvent[];
   pocketIds?: Set<string>;
-  onTogglePocket?: (messageId: string) => void;
+  onTogglePocket?: (messageId: string) => 'added' | 'removed' | undefined;
   onResend?: (text: string) => void;
   loadingSession?: boolean;
 }
@@ -485,7 +494,10 @@ export function ChatWindow({
     }
     saveFeedback({ userId: user.uid, messageId: id, rating: next, question, answer, model: selectedModel }).catch(() => {});
   }, []);
-  const togglePocket = useCallback((id: string) => latest.current.onTogglePocket?.(id), []);
+  const togglePocket = useCallback((id: string) => {
+    const result = latest.current.onTogglePocket?.(id);
+    if (fieldUI && result) toast(result === 'added' ? 'Ditambahkan ke Bookmark' : 'Dihapus dari Bookmark');
+  }, [toast]);
   const [openFigure, setOpenFigure] = useState<{ figure: ManualFigureRef; gallery: ManualFigureRef[] } | null>(null);
   const handleOpenFigure = useCallback((figure: ManualFigureRef, gallery?: ManualFigureRef[]) => {
     setOpenFigure({ figure, gallery: gallery?.length ? gallery : [figure] });
@@ -565,7 +577,7 @@ export function ChatWindow({
               />
             );
           })}
-          {isTyping && <AnswerStatus events={agentEvents} photo={!!messages[messages.length - 1]?.attachments?.length} />}
+          {isTyping && <AnswerStatus timeline={fieldUI} events={agentEvents} photo={!!messages[messages.length - 1]?.attachments?.length} />}
         </div>
       )}
 
