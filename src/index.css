@@ -1605,8 +1605,9 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
   & .unit-option span { text-decoration: none; }
   & .unit-option .unit-icon { width: 56px; height: 42px; }
   & .unit-option svg { margin-left: auto; flex: none; }
-  & .unit-option[aria-current="true"] { background: color-mix(in srgb, var(--accent-main) 9%, transparent); }
-  & .unit-option:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+  & .unit-option:focus-visible {
+    outline: none; background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  }
   @media (hover: hover) and (pointer: fine) {
     & .unit-option:not([aria-current]):hover { background: var(--bg-card-hover); }
   }
