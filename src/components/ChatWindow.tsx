@@ -444,7 +444,7 @@ const MessageItem = memo(function MessageItem({
                 {inPocket
                   ? <BookmarkCheck size={16} style={{ color: 'var(--accent-main)' }} />
                   : <Bookmark size={16} />}
-                {fieldUI && <span>{inPocket ? 'Tersimpan' : 'Simpan'}</span>}
+
               </button>
             )}
           </div>}

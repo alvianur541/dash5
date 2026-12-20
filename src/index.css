@@ -1555,8 +1555,7 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
   & .user-bubble { box-shadow: none; border-radius: 20px 20px 6px 20px; }
   & .ai-actions { padding-top: 4px; }
   & .action-btn { min-width: 44px; min-height: 44px; }
-  & .action-btn:has(> span) { width: auto; gap: 6px; margin-left: auto; padding: 0 6px; font-size: 14px; font-weight: 550; }
-  & .action-btn[aria-pressed="true"] span { color: var(--accent-ink); }
+
   & .markdown-body .md-source .md-cite {
     display: flex; width: 100%; min-height: 46px; align-items: center; gap: 10px;
     border: 0; border-radius: 12px; padding: 10px 12px; line-height: 1.45;
