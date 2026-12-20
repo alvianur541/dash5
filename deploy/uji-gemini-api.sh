@@ -9,6 +9,7 @@ cat > "$TMP/uji.py" <<'PY'
 import asyncio, json, os, sys, time, urllib.request, urllib.error
 KEY = os.environ["KEY"]
 RUNS = int(sys.argv[1])
+TEKS = os.environ.get("MODELS", "gemini-helium gemini-3.8-flash").split()
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 def sembunyi(s):
@@ -31,12 +32,12 @@ def panggil(url, body=None):
         return 0, {"error": {"status": type(e).__name__, "message": sembunyi(e)}}, time.time() - t0
 
 print("== Model terdaftar untuk kunci ini ==")
-for m in ["gemini-4-hydrogen", "gemini-4-live", "gemini-3.8-flash"]:
+for m in TEKS + ["gemini-4-live"]:
     code, j, _ = panggil(f"{BASE}/models/{m}")
     print(f"{m}: HTTP {code}" + ("" if code == 200 else f"  {j.get('error', {}).get('status')} {sembunyi(j.get('error', {}).get('message', ''))[:120]}"))
 
 print("\n== Tanya teks (generateContent) ==")
-for m in ["gemini-4-hydrogen", "gemini-3.8-flash"]:
+for m in TEKS:
     for i in range(1, RUNS + 1):
         body = {"contents": [{"role": "user", "parts": [{"text": "Jawab satu kata saja: OK"}]}],
                 "generationConfig": {"maxOutputTokens": 256, "thinkingConfig": {"thinkingLevel": "low"}}}
@@ -87,4 +88,4 @@ async def live():
 print("\n== Suara (Live API) ==")
 asyncio.run(live())
 PY
-KEY="$KEY" python3 "$TMP/uji.py" "$RUNS"
+KEY="$KEY" MODELS="${MODELS:-gemini-helium gemini-3.8-flash}" python3 "$TMP/uji.py" "$RUNS"
