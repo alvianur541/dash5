@@ -8,7 +8,10 @@ interface GroundingClaim {
 const normalize = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/[`*]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function repairWeightRows(content: string): string {
-  return content.replace(/\b(weight[ \t]*:[ \t]*)(\d+(?:\.\d+)?)[ \t]*\r?\n(?:[a-z][a-z ,'-]*(?:\(\d+\)[a-z ,'-]*)?\r?\n)?[ \t]*kg[ \t]*\((\d+(?:\.\d+)?)\s*lb\)/gi,
+  // PDF line wrapping may put a standalone unit on the following line.
+  // Never join through blank lines, table separators or a new row of data.
+  return content.replace(/(\d)[ \t]*\r?\n[ \t]*(MPa|kPa|bar|psi|mm|rpm|mV|V|mA|°C|N·m)(?=[ \t]*(?:[).,;]|$))/gim, '$1 $2')
+    .replace(/\b(weight[ \t]*:[ \t]*)(\d+(?:\.\d+)?)[ \t]*\r?\n(?:[a-z][a-z ,'-]*(?:\(\d+\)[a-z ,'-]*)?\r?\n)?[ \t]*kg[ \t]*\((\d+(?:\.\d+)?)\s*lb\)/gi,
     (raw, prefix, kg, lb) => {
       const pounds = Number(kg) * 2.20462;
       if (!pounds || Math.abs(pounds - Number(lb)) > Math.max(0.55, pounds * 0.05)) return raw;

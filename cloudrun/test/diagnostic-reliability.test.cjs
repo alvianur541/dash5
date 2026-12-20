@@ -1,0 +1,33 @@
+const b = require('./helpers.cjs');
+module.exports = async () => {
+  const { t, done } = b.suite('Diagnostic reliability: offline controls (synthetic, not AI accuracy)');
+  const ok = value => ({ status: 'fulfilled', value });
+  const hit = code => ({ code, content: 'Section: test', found: true });
+  const history = [{role:'user',content:'tekanan terbaca 6 MPa'}, {role:'assistant',content:'new case'}];
+  const fresh = {role:'user',content:'kasus baru, travel kiri lemah'};
+  t(b.currentCase(history,'lanjut').length === 2, 'assistant cannot reset history');
+  t(!b.currentCase(history,'ganti unit, cek kode').length, 'explicit reset');
+  t(b.currentCase([...history,fresh],'lanjut')[0] === fresh, 'reset persists');
+  t(b.adalahLaporan('dua-duanya, cuma saat panas') && !b.adalahLaporan('apa saat panas?'), 'condition vs question');
+  const meta = b.evidenceDocument({content:'Document: TM\nSection: Pump',metadata:{page:5,revision:'B',serial_range:'010-020'}});
+  t(meta.page === '5' && meta.revision==='B' && meta.serialRange==='010-020','traceability fields');
+  t(!b.evidenceDocument({content:'Page missing'}).page,'no invented reference');
+  const batch = b.classifyFaults(['A','B','C','D'],[ok(hit('A')), {status:'rejected',reason:'private'},ok({...hit('C'),found:false}),ok({...hit('D'),uncertain:true})]);
+  const msg = b.faultNotice(batch,'id');
+  t(batch.found.length===1 && batch.failed[0]==='B' && batch.missing[0]==='C' && batch.uncertain[0]==='D','mixed batch');
+  t(!msg.includes('private') && msg.includes('gagal') && b.faultNotice(batch,'en').includes('retry'),'safe localized notice');
+  const docs=[{model:'ZX200-5G',section:'Pump',content:'Pump 2 Neutral: 3.4-4.0\nMPa'}];
+  const g=b.guardMeasurements(docs,'ZX200-5G','Pump 2 Neutral','id');
+  t(!g('Pump 2 Neutral: 3.4–4.0 MPa').withheld && g('Pump 1 Neutral: 3.4–4.0 MPa').withheld===1,'wrapped PDF range stays scoped');
+  // 40 identifiers x 5 distinct invariants. These test parser boundaries, not retrieved manual truth.
+  for(let i=0;i<40;i++){
+    const code='ENG:00'+(400+i)+'-04';
+    const fig={title:'Wiring '+code,docName:'TM',pageNum:2,kind:'sheet'};
+    t(b.mentionsCode('Code '+code.replace(':',': '),code),'layout '+code);
+    t(!b.mentionsCode(code+'0',code),'suffix '+code);
+    t(!b.mentionsCode('X'+code,code),'prefix '+code);
+    t(b.relatedDiagram([fig],code).length===1,'exact diagram '+code);
+    t(!b.relatedDiagram([fig,{...fig,pageNum:3}],code).length,'ambiguous diagram '+code);
+  }
+  return done();
+};

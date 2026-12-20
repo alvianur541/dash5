@@ -1,3 +1,4 @@
+import { type FaultHit, classifyFaults, currentCase, faultNotice, mentionsCode, relatedDiagram } from './diagnostic';
 import { choiceText, clarifyPolicy, componentQuestion, selectedRequest } from './clarification';
 import { readChoices } from './choices';
 import { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, jakartaTime, salamWaktu, type PromptNeed } from './constants';
@@ -107,7 +108,7 @@ async function lengkapiHargaAman(text: string, data = '', history: Message[] = [
   }
 }
 
-const groundingMask = () => process.env.GROUNDING_MASK === 'on';
+const groundingMask = () => process.env.GROUNDING_MASK !== 'off';
 
 export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | null, model: string, input: string, lang: Lang, data: string, diagnostic: boolean) {
   const measure = evidence && guardMeasurements(evidence, model, input, lang);
@@ -216,9 +217,9 @@ export const AC_CODE_RE = /^A\/?C\s*:?\s*(\d{1,2})$/i;
 
 export const acRowRe = (num: string): RegExp => new RegExp(`(?:^|\\n)\\s*(?:Fault Code:\\s*)?${num}\\b`);
 
-async function searchAcCode(code: string, num: string, model: UnitModel, topN: number): Promise<{ code: string; found: boolean; content: string }> {
+async function searchAcCode(code: string, num: string, model: UnitModel, topN: number): Promise<FaultHit> {
   const r = await searchTechnicalManualMulti([`air conditioner fault code ${num}`], model, topN, getTroubleshootingKategori(model));
-  return { code, found: r.hasResults && acRowRe(num).test(r.content), content: r.content };
+  return { code, found: r.hasResults && acRowRe(num).test(r.content), content: r.content, failed: !r.hasResults && !!r.ragError };
 }
 
 export async function searchPhotoCodes(codes: string[], model: string, emit: AgentEventEmit): Promise<RagRouteResult | null> {
@@ -259,7 +260,7 @@ export async function generateResponseStream(
   onAgentEvent?: AgentEventEmit,
 ): Promise<string> {
   resetUsage();
-  history = lengkapiRiwayatFoto(history);
+  history = lengkapiRiwayatFoto(currentCase(history, userInput));
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
 
   const trimmed = sanitize(selectedRequest(userInput.trim(), history));
@@ -543,6 +544,11 @@ export async function generateResponseStream(
 
   const evidence = routeResult.type === 'rag_found' ? routeResult.evidence ?? evidenceBlocks(ragContent) : [];
   const manualResponse = dataLabel === RAG_LABEL.manual || gsTechnical;
+  if (manualResponse && !customer) {
+    const sources = evidence.filter(d => d.model === model && d.document && d.page && ragContent.includes(d.content)).slice(0, 4);
+    if (sources.length) contents.at(-1)!.parts.push({ text: 'Untuk klaim yang didukung, kutip halaman yang sesuai. Jangan anggap rentang seri sudah cocok tanpa identitas unit. Referensi sesuai urutan bukti: ' +
+      JSON.stringify(sources.map(d => ({ document: d.document, section: d.section, page: d.page, revision: d.revision, serialRange: d.serialRange }))) });
+  }
   const output = measurementOutput(answerGuard(manualResponse ? evidence : null, model, trimmed, lang, ragContent, diagnostic || laporan), onChunk);
   const generated = await callProxyStream({
     contents,
@@ -620,7 +626,7 @@ export async function generateResponse(
   onAgentEvent?: AgentEventEmit,
 ): Promise<string> {
   resetUsage();
-  history = lengkapiRiwayatFoto(history);
+  history = lengkapiRiwayatFoto(currentCase(history, rawInput));
   hangatkanDb(model);
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
   const userInput = sanitize(rawInput);
@@ -645,6 +651,8 @@ export async function generateResponse(
   if (imageParts.length === 0) return 'Maaf, gagal membaca file gambar.';
   let sendImageToModel = true;
   let dataFoto = '';
+  let photoNotice = '';
+  let photoDiagram: Promise<import('./types').ManualFigureRef[]> | undefined;
   let photoEvidence: ReturnType<typeof evidenceBlocks> | null = null;
   let thinkFoto: ThinkingLevel = DIAGNOSIS_THINKING;
 
@@ -666,8 +674,9 @@ export async function generateResponse(
       });
       emit({ type: 'tool_call', tool: 'search_technical_manual' });
       const perCodeTopN = faultCodes.length >= 3 ? 2 : 3;
-      const settled = await Promise.allSettled(
-        faultCodes.map(async code => {
+      const settled: PromiseSettledResult<FaultHit>[] = [];
+      for (let i = 0; i < faultCodes.length; i += 3) {
+        settled.push(...await Promise.allSettled(faultCodes.slice(i, i + 3).map(async code => {
           const ac = code.match(AC_CODE_RE);
           if (ac) return searchAcCode(code, ac[1], model, perCodeTopN);
           const terms = extractSearchTerms(code);
@@ -686,40 +695,38 @@ export async function generateResponse(
             }
           }
 
-          return { code, found: result.hasResults, content };
-        }),
-      );
-
-      const found: Array<{ code: string; content: string }> = [];
-      const notFound: string[] = [];
-      for (const r of settled) {
-        if (r.status === 'fulfilled') {
-          if (r.value.found) found.push({ code: r.value.code, content: r.value.content });
-          else notFound.push(r.value.code);
-        } else {
-          console.warn('[generateResponse] Fault code search failed for one code:', r.reason instanceof Error ? r.reason.message : String(r.reason));
-        }
+          return { code, found: result.hasResults, content, failed: !result.hasResults && !!result.ragError,
+            uncertain: result.hasResults && (result.confidence === 'low' || !mentionsCode(result.content, code)) };
+        })));
       }
-
+      const batch = classifyFaults(faultCodes, settled);
+      const { found, missing: notFound } = batch;
       emit({ type: 'tool_result', tool: 'search_technical_manual', found: found.length > 0 });
-
-      if (found.length === 0 && notFound.length > 0) {
-        return isCustomer() ? customerFaultCodeTemplate(notFound.join(', '), model, lang) : imageCodesNotFoundTemplate(notFound, model, lang);
+      if (!found.length && !batch.failed.length && !batch.uncertain.length) {
+        return streamCanned(isCustomer() ? customerFaultCodeTemplate(notFound.join(', '), model, lang) : imageCodesNotFoundTemplate(notFound, model, lang), onChunk);
+      }
+      const notice = faultNotice(batch, lang);
+      if (notice) {
+        deps().meta.degraded = true;
+        if (!found.length) return streamCanned(notice, onChunk);
+        photoNotice = notice + '\n\n';
       }
 
       const noteBase = userInput || 'Analisa fault code ini dan berikan diagnosis lengkap.';
-      const note = `Fault code ${captionFaults.length ? 'yang disebut teknisi' : 'terdeteksi dari gambar'}: **${faultCodes.join(', ')}**\n\n` +
+      const note = `Fault code ${captionFaults.length ? 'yang disebut teknisi' : 'terdeteksi dari gambar'}: **${found.map(f => f.code).join(', ')}**\n\n` +
         `INSTRUKSI: Jelaskan SETIAP fault code di atas dalam heading terpisah (## Kode X). ` +
         `Jangan jadikan satu kode sebagai catatan/footnote kode lain. ` +
         `Jelaskan hubungan antarkode hanya bila didukung data manual dan kondisi yang dilaporkan teknisi. ` +
         noteBase;
 
-      let injection = `[DATA MANUAL TERSEDIA]\n${found.map(f => `[Fault Code: ${f.code}]\n${f.content}`).join('\n\n===\n\n')}`;
-
-      if (notFound.length > 0) {
-        injection += `\n\n[KODE TIDAK DITEMUKAN]\nPencarian manual ${model} belum menemukan kode berikut: ${notFound.join(', ')}.\nJANGAN karang detail/diagnosis untuk kode-kode ini.`;
+      const injection = `[DATA MANUAL TERSEDIA]\n${found.map(f => `[Fault Code: ${f.code}]\n${f.content}`).join('\n\n===\n\n')}`;
+      if (notice) currentParts.push({ text: notice + '\nBatasi diagnosis hanya pada kode dengan blok bukti di bawah. Jangan menebak kode lain.' });
+      if (found.length === 1 && !notice && deps().figures?.photoFault && !isCustomer()) {
+        const code = found[0].code;
+        photoDiagram = lookupFigures(model, { show: 'helpful', purpose: 'wiring', component: code,
+          system: 'listrik', partNumbers: [], optional: true, fullSheet: false })
+          .then(r => relatedDiagram(r.figures, code)).catch(() => []);
       }
-
       sendImageToModel = false;
       photoEvidence = found.flatMap(f => evidenceBlocks(f.content));
       currentParts.push({ text: `${note}\n\n${injection}` });
@@ -769,10 +776,9 @@ export async function generateResponse(
         : `${ask}\n[Tidak ada data manual yang cocok untuk pertanyaan ini. Jelaskan HANYA apa yang tampak di foto. JANGAN mengutip prosedur, angka, atau nama section manual dari ingatan, dan JANGAN menulis label/format dokumen apa pun. Kalau teknisi minta part number/harga: katakan pencarian katalog dari foto ini belum menemukan section yang cocok (JANGAN bilang katalognya tidak memuat part itu), sebutkan komponen yang tampak, lalu minta dia ketik nama komponennya (mis. "part number piston engine") supaya dicarikan.]` });
     }
   } catch (err) {
-    fotoFault = true;
     console.error('Image fault code extraction failed:', err);
-    emit({ type: 'thinking', message: 'Pembacaan kode gagal — menganalisa gambar langsung…' });
-    currentParts.push({ text: userInput || 'Analisa gambar ini, identifikasi fault code, dan berikan diagnosis.' });
+    deps().meta.degraded = true;
+    return streamCanned(lang === 'en' ? 'Image lookup failed. Please type the code or retry.' : 'Pencarian dari foto gagal. Ketik kode atau coba kirim ulang.', onChunk);
   }
 
   if (isCustomer()) currentParts.push({ text: CUSTOMER_DIRECTIVE.trim() });
@@ -794,7 +800,8 @@ export async function generateResponse(
     },
   };
 
-  const output = measurementOutput(answerGuard(photoEvidence ?? null, model, userInput, lang, dataFoto, true), onChunk);
+  if (photoNotice) onChunk(photoNotice);
+  const output = measurementOutput(answerGuard(photoEvidence ?? (fotoFault ? [] : null), model, userInput, lang, dataFoto, true), onChunk);
   const generated = await callProxyStream(body, output.chunk);
   output.flush();
   const verified = output.final(await lengkapiHargaAman(rapikanFormat(scrubLeaks(generated)), dataFoto, history, lang));
@@ -805,5 +812,9 @@ export async function generateResponse(
   const streamed = verified.text;
   if (readChoices(streamed)) deps().meta.route = 'clarify_context';
   if (TABEL_HARGA_RE.test(streamed)) deps().meta.confidence = undefined;
-  return streamed || FALLBACK_RESPONSE;
+  if (photoDiagram) {
+    const refs = await photoDiagram;
+    if (refs.length) deps().meta.figureSuggestions = refs;
+  }
+  return photoNotice + (streamed || FALLBACK_RESPONSE);
 }

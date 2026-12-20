@@ -3,6 +3,7 @@ import { deps, type RerankSource } from './deps';
 export type Confidence = 'high' | 'medium' | 'low' | 'unknown';
 type EvidenceRole = 'retrieved' | 'literal_pn' | 'serial_bulletin' | 'oh_package' | 'procedure' | 'numeric' | 'symptom';
 export interface EvidenceDocument {
+  page?: string; revision?: string; serialRange?: string;
   document_id: number | string | null;
   source: string | null;
   section: string | null;
@@ -17,7 +18,13 @@ export interface EvidenceDocument {
 const records = new WeakMap<object, Map<string, EvidenceDocument>>();
 export function evidenceDocument(row: { id?: number | string; content: string; metadata?: any }, role: EvidenceRole = 'retrieved'): EvidenceDocument {
   const field = (name: string) => row.content.match(new RegExp(`^(?:${name}):\\s*([^\\n]+)`, 'm'))?.[1]?.trim() ?? null;
-  return { document_id: row.id ?? null, source: row.metadata?.Kategori ?? field('Kategori|Category|Document Type'),
+  const label = (v: unknown) => (typeof v === 'string' || typeof v === 'number')
+    ? String(v).trim().slice(0, 60).replace(/[^a-zA-Z0-9 .:/–-]/g, '') || undefined : undefined;
+  const page = label(row.metadata?.page ?? row.metadata?.Page ?? field('Page|Halaman'));
+  const revision = label(row.metadata?.revision ?? row.metadata?.Revision ?? field('Revision|Revisi'));
+  const serialRange = label(row.metadata?.serial_range ?? field('Serial Range|Serial Number Range'));
+  return { ...(page && { page }), ...(revision && { revision }), ...(serialRange && { serialRange }),
+    document_id: row.id ?? null, source: row.metadata?.Kategori ?? field('Kategori|Category|Document Type'),
     section: field('Section|Topic'), document: field('Document|Catalog'), model: row.metadata?.Model ?? field('Model'),
     content: row.content, evidence_role: role === 'retrieved' && /^Section:[^\n]*(?:procedure|troubleshoot|inspection method)/im.test(row.content) ? 'procedure' : role };
 }

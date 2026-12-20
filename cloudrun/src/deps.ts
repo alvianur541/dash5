@@ -30,7 +30,7 @@ export interface Deps {
   deadlineAt?: number;
   aborted?: () => boolean;
   langHint?: 'id' | 'en';
-  figures?: { enabled: boolean; unavailable?: boolean; autoOnPn?: boolean; auto?: boolean };
+  figures?: { enabled: boolean; photoFault?: boolean; unavailable?: boolean; autoOnPn?: boolean; auto?: boolean };
   audience?: 'customer' | 'technician';
 }
 

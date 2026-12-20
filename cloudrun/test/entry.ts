@@ -39,3 +39,5 @@ export { tanyaPerusahaan } from '../src/routes';
 export { ringkasTahap } from '../src/telemetry';
 export { componentQuestion, selectedRequest } from '../src/clarification';
 export { readChoices } from '../src/choices';
+export { classifyFaults, faultNotice, currentCase, mentionsCode, relatedDiagram } from '../src/diagnostic';
+export { evidenceDocument } from '../src/evidence';

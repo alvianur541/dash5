@@ -7,6 +7,7 @@ const KODE_RE = /\b(?:[A-Z]{1,4}\s?:?\s?)?\d{4,6}-\d{1,2}\b/;
 const TANYA_RE = /\?|^\s*(?:berapa|brp|apa|apakah|kenapa|knp|mengapa|bagaimana|gimana|cara|dimana|di\s*mana|letak|fungsi|harga|hrg|cek\s+harga|part\s*number|pn)\b/i;
 const KELUHAN_RE = /\b(?:ngga?k?|nggak|gak|ga|tidak|tdk|tak)\s+(?:bisa|mau|jalan|nyala|hidup|kuat|fungsi|berfungsi)|\b(?:mati|mogok|macet|lambat|lemot|lemah|loyo|ngedrop|drop|bocor|rembes|overheat|panas|bunyi|kasar|getar|asap|error|alarm|warning|trouble|mistrack|drift|stuck|hunting)\b/i;
 
+const KONDISI = /\b(?:saat|ketika|pas|waktu|hanya|cuma|kalau|kalo|klo)\s+(?:(?:oli|mesin|unit|engine|masih|sudah|udah|sdh)\s+){0,3}(?:panas|dingin|maju|mundur|netral|idle|berbeban)\b|\b(?:maju (?:dan|sama) mundur|dua[- ]duanya|kedua arah)\b/i;
 const MAKS_FAKTA = 8;
 const MAKS_HURUF = 170;
 
@@ -21,7 +22,7 @@ const potong = (teks: string): string[] =>
 
 const faktaDari = (kalimat: string): boolean =>
   !tanyaGejala(kalimat) && (UKUR_RE.test(kalimat) || TINDAKAN_RE.test(kalimat) || KODE_RE.test(kalimat)
-  || (HASIL_RE.test(kalimat) && !TANYA_RE.test(kalimat) && !/\b(?:harga|hrg|promo|pn|part\s*number)\b/i.test(kalimat)));
+  || ((HASIL_RE.test(kalimat) || KONDISI.test(kalimat)) && !TANYA_RE.test(kalimat) && !/\b(?:harga|hrg|promo|pn|part\s*number)\b/i.test(kalimat)));
 
 export const adalahLaporan = (teks: string): boolean => potong(teks).some(faktaDari);
 
@@ -45,5 +46,5 @@ export function blokKasus(history: Message[], sekarang: string): string {
   return `\n\n[CATATAN KASUS — rangkuman ucapan teknisi di sesi ini; ini klaim teknisi, BUKAN data manual]\n`
     + (keluhan ? `Keluhan awal: ${keluhan}\n` : '')
     + `Sudah dilaporkan teknisi (urut waktu):\n${fakta.map((f, i) => `${i + 1}. ${f}`).join('\n')}\n`
-    + 'Pakai catatan ini untuk memegang kasusnya: jangan menyuruh ulang yang sudah dilaporkan, sebut hanya dugaan yang gugur berdasarkan kriteria manual dan kondisi uji yang cocok, hubungkan hasil-hasil itu satu sama lain, dan lanjut dari titik terakhir.';
+    + 'Jika teknisi mengoreksi hasil, abaikan nilai lama yang dikoreksi. Jangan samakan hasil saat dingin dan panas atau arah maju dan mundur. Jika ada hasil bertentangan tanpa koreksi, tanyakan satu kondisi pembeda terlebih dahulu. Pakai catatan ini untuk memegang kasusnya: jangan menyuruh ulang yang sudah dilaporkan, sebut hanya dugaan yang gugur berdasarkan kriteria manual dan kondisi uji yang cocok, hubungkan hasil-hasil itu satu sama lain, dan lanjut dari titik terakhir.';
 }
