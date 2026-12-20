@@ -68,10 +68,10 @@ jobs:
           state=$(gcloud run services describe "$SERVICE" --region="$REGION" --project="$PROJECT" --format=json --quiet)
           probe=$(jq -er --arg tag "$tag" --arg rev "$revision" '.status.traffic[] | select(.tag == $tag and .revisionName == $rev) | .url' <<< "$state")
           curl --fail --silent --show-error --max-time 15 --retry 3 --retry-all-errors "$probe/health" | jq -e '.status == "ok"'
-          gcloud run services update-traffic "$SERVICE" --region="$REGION" --project="$PROJECT" \
-            --to-revisions="$revision=100" --remove-tags="$tag" --quiet
+          gcloud run services update-traffic "$SERVICE" --region="$REGION" --project="$PROJECT" --to-latest --quiet
+          gcloud run services update-traffic "$SERVICE" --region="$REGION" --project="$PROJECT" --remove-tags="$tag" --quiet
           state=$(gcloud run services describe "$SERVICE" --region="$REGION" --project="$PROJECT" --format=json --quiet)
-          jq -e --arg rev "$revision" '.status.latestReadyRevisionName == $rev and any(.status.traffic[]; .revisionName == $rev and .percent == 100)' <<< "$state"
+          jq -e --arg rev "$revision" '.status.latestReadyRevisionName == $rev and any(.status.traffic[]; .latestRevision == true and .percent == 100)' <<< "$state"
           url=$(jq -er '.status.url' <<< "$state")
           curl --fail --silent --show-error --max-time 15 --retry 3 "$url/health" | jq -e '.status == "ok"'
           printf 'Deployed `%s` to `%s` with 100%% traffic; `/health` passed.\n' "$GITHUB_SHA" "$revision" >> "$GITHUB_STEP_SUMMARY"
