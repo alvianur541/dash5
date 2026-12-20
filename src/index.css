@@ -298,6 +298,17 @@ img {
   color: var(--text-primary);
 }
 
+[data-field-ui] .markdown-body code:not(pre *, table *) {
+  font-size: 0.93em;
+  font-weight: 400;
+  color: #ff9955;
+  background-color: rgba(255, 102, 0, 0.1);
+  padding: 0.06em 0.25em;
+  border-radius: 4px;
+}
+.light-theme [data-field-ui] .markdown-body code:not(pre *, table *) { color: #ad4400; }
+[data-field-ui] .markdown-body code.code-copy:active:not(table *) { background-color: rgba(255, 102, 0, 0.2); }
+
 .markdown-body pre {
   background: var(--bg-card);
   border: 1px solid var(--border-main);
