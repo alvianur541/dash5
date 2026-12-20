@@ -15,6 +15,7 @@ export interface ManualTopic {
   subheading?: string;
   relatedSubheading?: string;
   matchFigureHeading?: boolean;
+  bucketReseal?: boolean;
   figureDetail?: RegExp;
 }
 
@@ -89,6 +90,17 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
     && !s.replace(/\b(?:gamb[ar]+\w*|gmbr\w*|gbr\w*|foto\w*|nga?k?|nggak|belum|blm|ada?|mana|mna|kirim\w*|tolong|dong|kok|yg|yang|tadi|nya|nih)\b/g, '').trim();
   const current = normalize(raw);
   const previous = [...context].reverse().map(normalize);
+  const asksSteps = /^(?:(?:klo|kalau|kalo|gimana|bagaimana|terus|lalu|apa|saja|tolong|jelaskan|urutan) )*(?:[pl]angkah(?:[- ]langkah)?|prosedur|tahapan)(?: ?nya?)?(?: (?:pekerjaan|kerja|pengerjaan|reseal)(?: ?nya?)?)?$/.test(current);
+  const priorJob = /^(?:kyb|hengli)(?: standar)?$/.test(previous[0] ?? '') ? previous[1] : previous[0];
+  const job = asksSteps ? priorJob ?? '' : current;
+  if (/\b(?:reseal(?:ing)?|ganti seal|penggantian seal)\b/.test(job)
+      && /\b(?:(?:cyl|silinder|cylinder) bucket|bucket (?:cyl|silinder|cylinder))\b/.test(job)
+      && !/\b(?:arm|boom|swing|travel|harga|kit|pn|biaya|berapa|gambar|jadwal|lama|waktu)\b/.test(job)
+      && (asksSteps || /\b(?:langkah|prosedur|cara|tahapan)\b/.test(current))) {
+    return { component: 'bucket cylinder', query: 'bucket cylinder disassembly and assembly seal replacement',
+      purpose: 'urai', kategori: 'WORKSHOP MANUAL', bucketReseal: true,
+      heading: 'ARM CYLINDER - DISASSEMBLY', relatedHeading: 'ARM & BUCKET CYLINDER - ASSEMBLY' };
+  }
   const visualFollowup = (s: string) => drawingOnlyRequest(s) || visualOnly(s);
   const retry = repeatingDrawing(current, context);
   const topic = visualFollowup(current) || retry ? previous.find(t => !visualFollowup(t) && !RETRY_REQUEST.test(t)) ?? '' : current;

@@ -642,6 +642,18 @@ export async function resolveNaturalLanguageQuery(
   const preferred = topic?.kategori ?? (UNIT_FEATURE_RE.test(trimmed) ? 'BROSUR MANUAL' : null);
   const doc = requestedDoc ?? (preferred ? { kategori: preferred, available: modelHasSource(model, preferred) } : null);
   const exactTopic = topic && doc?.kategori === topic.kategori ? findManualTopic(topic, model) : null;
+  if (topic?.bucketReseal && !requestedDoc) {
+    const exact = await exactTopic;
+    if (exact?.confidence !== 'high' || !exact.evidence?.length || !/bucket cylinder/i.test(exact.content)) {
+      emit({ type: 'tool_result', tool: 'search_technical_manual', found: false });
+      return { type: 'rag_canned', text: sessionLang(resolved.raw, history, deps().langHint) === 'en'
+        ? 'I could not verify both bucket cylinder disassembly and assembly. Please provide the relevant Workshop Manual pages.'
+        : 'Bagian pembongkaran dan perakitan silinder bucket belum bisa saya verifikasi bersama. Bisa kirim halaman Workshop Manual yang sesuai?' };
+    }
+    emit({ type: 'tool_result', tool: 'search_technical_manual', found: true });
+    const scope = '[Pekerjaan: reseal silinder bucket, bukan daftar harga atau pelepasan unit. Ringkas tahapan menurut urutan nomor di Workshop Manual. Contoh memakai arm; kecualikan tahap khusus arm dan ikuti pengecualian bucket. Teks kolom bercampur: jangan berikan torsi, ukuran atau jumlah dari kolom yang ambigu. Jangan klaim khusus pabrikan bila tidak tertulis. Cantumkan sumber dan batas cakupan.]';
+    return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: scope + '\n\n' + assembleEvidence(exact.evidence), evidence: exact.evidence, confidence: exact.confidence };
+  }
   if (topic?.matchFigureHeading && exactTopic) {
     const exact = await exactTopic;
     if (exact?.confidence === 'high' && exact.evidence?.length) {

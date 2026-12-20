@@ -4,7 +4,7 @@ import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, 
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
 import { m, AnimatePresence, useReducedMotion } from 'motion/react';
-import { Copy, ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic, ArrowUpRight } from 'lucide-react';
+import { Copy, ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Download, ArrowLeft, ArrowRight, MoveHorizontal, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic, ArrowUpRight } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
 import { fieldUI } from '../lib/fieldUI';
@@ -81,15 +81,29 @@ const TableSaveCtx = createContext<((table: HTMLTableElement) => void) | undefin
 function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: string }) {
   const onSave = useContext(TableSaveCtx);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState(false);
+  const [position, setPosition] = useState<'fit' | 'start' | 'middle' | 'end'>('fit');
+  const overflow = position !== 'fit';
+  const Direction = position === 'end' ? ArrowLeft : position === 'middle' ? MoveHorizontal : ArrowRight;
+  const hint = position === 'end' ? 'Geser kembali' : position === 'middle' ? 'Geser dua arah' : 'Geser tabel ke samping';
   useEffect(() => {
     const el = wrapRef.current;
     const table = el?.querySelector('table');
-    if (!el || !table || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setOverflow(el.scrollWidth > el.clientWidth + 2));
-    observer.observe(el);
-    observer.observe(table);
-    return () => observer.disconnect();
+    if (!el || !table) return;
+    const sync = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      const left = el.scrollLeft;
+      el.classList.toggle('scrolled', left > 2);
+      setPosition(max <= 2 ? 'fit' : left <= 2 ? 'start' : left >= max - 2 ? 'end' : 'middle');
+    };
+    sync();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    observer?.observe(el);
+    observer?.observe(table);
+    el.addEventListener('scroll', sync, { passive: true });
+    return () => {
+      observer?.disconnect();
+      el.removeEventListener('scroll', sync);
+    };
   }, []);
   return (
     <div className="table-wrap-outer">
@@ -97,23 +111,27 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
         ref={wrapRef}
         className="markdown-table-wrap"
         tabIndex={overflow ? 0 : undefined}
-        onScroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollLeft > 2)}
+        aria-label={fieldUI && overflow ? 'Tabel, geser untuk melihat kolom lainnya' : undefined}
       >
         <table className={sticky}>{children}</table>
       </div>
       {onSave && (
         <div className="table-tools">
-          {overflow && <span className="table-hint">Geser tabel ke samping ↔</span>}
+          {overflow && (
+            <span className="table-hint">
+              {fieldUI ? <><Direction size={16} aria-hidden="true" />{hint}</> : 'Geser tabel ke samping ↔'}
+            </span>
+          )}
           <button
             className="table-expand-btn"
             onClick={() => {
               const el = wrapRef.current?.querySelector('table');
               if (el) onSave(el as HTMLTableElement);
             }}
-            aria-label="Simpan tabel jadi gambar"
-            title="Simpan gambar"
+            aria-label={fieldUI ? 'Unduh PNG tabel' : 'Simpan tabel jadi gambar'}
+            title={fieldUI ? 'Unduh tabel sebagai gambar PNG' : 'Simpan gambar'}
           >
-            <ImageDown size={18} />
+            {fieldUI ? <><Download size={16} aria-hidden="true" />Unduh PNG</> : <ImageDown size={18} />}
           </button>
         </div>
       )}

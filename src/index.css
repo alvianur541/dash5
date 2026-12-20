@@ -942,6 +942,46 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
 .table-expand-btn:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); color: var(--text-primary); }
 .table-expand-btn:active { transform: scale(0.92); }
 
+[data-field-ui] .table-wrap-outer {
+  border: none;
+  background: transparent;
+  overflow: visible;
+  margin-bottom: 0.5em;
+}
+[data-field-ui] .markdown-table-wrap {
+  border: 1px solid var(--tbl-border);
+  border-radius: 14px;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+[data-field-ui] .table-tools {
+  border: none;
+  background: transparent;
+  padding: 3px 0 0;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+[data-field-ui] .table-hint,
+[data-field-ui] .table-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  word-spacing: normal;
+}
+[data-field-ui] .table-hint { color: var(--text-secondary); padding-left: 2px; }
+[data-field-ui] .table-expand-btn {
+  width: auto;
+  padding: 0 8px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+@media (hover: none) {
+  [data-field-ui] .table-expand-btn:hover { background: transparent; }
+}
+[data-field-ui] .table-expand-btn:active { transform: scale(0.97); }
+
 .table-image-body {
   flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
   display: flex; flex-direction: column; align-items: center; gap: 14px;

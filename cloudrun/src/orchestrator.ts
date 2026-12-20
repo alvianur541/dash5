@@ -323,7 +323,7 @@ export async function generateResponseStream(
     ? [...new Set((trimmed.match(/\b[A-Z0-9-]+\b/gi) ?? []).flatMap(token => extractCatalogCode(token) ?? []))].slice(0, 4)
     : [];
   const assembly = assemblyRequest(q, history, model);
-  const partsPath = (!resolved.manualTopic?.matchFigureHeading && (isPartsQuery(q) || !!assembly || fotoPartZx138 || fotoPn.length > 0)) || hasServiceInterval;
+  const partsPath = (!resolved.manualTopic?.bucketReseal && !resolved.manualTopic?.matchFigureHeading && (isPartsQuery(q) || !!assembly || fotoPartZx138 || fotoPn.length > 0)) || hasServiceInterval;
   const omitFigures = declinesFigures(trimmed);
   const figCfg = omitFigures ? undefined : deps().figures;
   const drawingOnly = drawingOnlyRequest(trimmed);
