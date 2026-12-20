@@ -10,7 +10,7 @@ export function resolveSupabaseUrl(raw: string | undefined, origin = typeof wind
   return new URL(raw, origin).toString().replace(/\/$/, '');
 }
 
-export function adoptAuthToken(storageKey: string, store: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined): void {
+function adoptAuthToken(storageKey: string, store: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined): void {
   try {
     if (!store || store.getItem(storageKey) !== null) return;
     const other = Object.keys(store).find(k => k !== storageKey && /^sb-.+-auth-token$/.test(k));

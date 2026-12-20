@@ -25,7 +25,7 @@ const faktaDari = (kalimat: string): boolean =>
 
 export const adalahLaporan = (teks: string): boolean => potong(teks).some(faktaDari);
 
-export interface CatatanKasus { keluhan: string; fakta: string[] }
+interface CatatanKasus { keluhan: string; fakta: string[] }
 
 export function catatKasus(history: Message[], sekarang: string): CatatanKasus {
   const lalu = history.filter(m => m.role === 'user' && m.content?.trim()).slice(-12).map(m => m.content);

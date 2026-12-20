@@ -215,7 +215,7 @@ async function augmentWithEngineManual(
   }
 }
 
-export async function resolveFaultCodeQuery(
+async function resolveFaultCodeQuery(
   faultQuery: string,
   model: UnitModel,
   emit: AgentEventEmit = () => {},

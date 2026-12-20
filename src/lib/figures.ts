@@ -1,7 +1,7 @@
 import type { ManualFigureRef } from '../types';
 import { supabase } from '../services/supabase';
 
-export const FIGURE_BUCKET = 'manual-figures';
+const FIGURE_BUCKET = 'manual-figures';
 const RECENT_CACHE = 'dash5-figures-v1';
 const POCKET_CACHE = 'dash5-pocket-figures';
 const RECENT_MAX = 60;
@@ -12,7 +12,7 @@ const keyOf = (path: string) => `https://figures.dash5.invalid/${path}`;
 const objectUrls = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 
-export function isFigurePath(p: unknown): p is string {
+function isFigurePath(p: unknown): p is string {
   return typeof p === 'string' && p.length <= 200 && PATH_RE.test(p) && !p.includes('..');
 }
 

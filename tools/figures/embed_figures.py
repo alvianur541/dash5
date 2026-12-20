@@ -80,7 +80,7 @@ def main() -> int:
                         raise
                     time.sleep(min(30, 2 ** attempt))
             vstr = "[" + ",".join(f"{x:.6f}" for x in vec) + "]"
-            stmts.append(f"UPDATE public.manual_figures SET embedding = '{vstr}'::vector WHERE id = '{r['id']}' AND embedding IS NULL;")
+            stmts.append(f"UPDATE public.manual_figures SET embedding = '{vstr}'::halfvec(3072) WHERE id = '{r['id']}' AND embedding IS NULL;")
         sb_query("BEGIN;\n" + "\n".join(stmts) + "\nCOMMIT;")
         done += len(chunk)
         print(f"{done}/{len(rows)}")

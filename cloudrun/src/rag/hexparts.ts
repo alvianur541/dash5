@@ -2,7 +2,7 @@ import { deps } from '../deps';
 import { isPartBulletin } from './terms';
 
 interface WebPart { pn: string; nama: string; harga: string; foto?: string; link?: string }
-export interface FotoWeb { pn: string; nama: string; foto: string; link?: string }
+interface FotoWeb { pn: string; nama: string; foto: string; link?: string }
 
 const FOTO_RE = /^https:\/\/hexindoparts\.com\/storage\/media\/[A-Za-z0-9_-]{8,80}\.(?:jpe?g|png|webp)$/;
 const fotoAman = (v: unknown): string | undefined => (typeof v === 'string' && FOTO_RE.test(v) ? v : undefined);

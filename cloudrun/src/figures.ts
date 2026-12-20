@@ -5,7 +5,7 @@ import { extractCatalogCode, manualAssemblies, manualTestPoints, singleManualAss
 
 export type { ManualFigureRef };
 
-export interface FigureCandidate {
+interface FigureCandidate {
   id: string; kind: string; title: string; fig_code: string | null; doc_name: string; kategori: string;
   page_num: number; storage_path: string; part_numbers: string[]; keywords: string[]; caption: string;
   width: number; height: number; focus: number[][] | null; legend?: string | null;
@@ -24,9 +24,9 @@ export interface FigureResult {
   kandidat?: FigureCandidate[];
 }
 
-export const MAX_FIGURES = 2;
+const MAX_FIGURES = 2;
 export const MAX_PHOTO_FIGURES = 12;
-export const MAX_SUGGESTIONS = 3;
+const MAX_SUGGESTIONS = 3;
 export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 3000;
 
 const hangatSampai = new Map<string, number>();
@@ -487,12 +487,12 @@ export function sesuaikanKonteks(res: FigureResult, konteks: string, model?: str
   return { ...baru, kandidat: res.kandidat };
 }
 
-export const MAX_GAMBAR_KATALOG = 4;
+const MAX_GAMBAR_KATALOG = 4;
 const PN_BARIS_RE = /^[ \t]*[0-9A-Z]{1,5}[ \t]*\|[ \t]*([A-Z0-9][A-Z0-9-]{3,15})[ \t]*\|/gim;
 const PN_JAWABAN_RE = /\b[A-Z0-9][A-Z0-9-]{4,15}\b/gi;
 const pnBersih = (p: string) => p.replace(/-/g, '').toUpperCase();
-export const FOTO_PART = 'FOTO PART';
-export const MAX_FOTO_PART = 3;
+const FOTO_PART = 'FOTO PART';
+const MAX_FOTO_PART = 3;
 const ZX138 = 'ZX138MF-5G';
 const TOKO_BLIBLI_HEXINDO = 'Foto part Blibli — PT Hexindo Adiperkasa Tbk Flagship Store';
 function varianPn(p: string): string[] {
@@ -563,7 +563,7 @@ const kunciJudul = (s: string) => s.toUpperCase().replace(/^MESIN [^:]+:\s*/, ''
 const dasarJudul = (s: string) => kunciJudul(s.toUpperCase().replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '')
   .replace(/\s+-\s+.*$/, '').replace(/(\s*\((?:WITH|W\/|REINFORCEMENT|OPT|FOR|GRAMMER|WITHOUT)[^)]*\))+\s*$/, ''));
 
-export interface PetaKatalog { section: string; pns: string[]; figures: FigureCandidate[] }
+interface PetaKatalog { section: string; pns: string[]; figures: FigureCandidate[] }
 
 interface PotonganKatalog { section: string; pns: string[]; kategori: string }
 

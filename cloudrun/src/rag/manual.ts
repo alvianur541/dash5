@@ -420,7 +420,7 @@ const REPAIR_SYSTEMS = ['swing', 'travel', 'boom', 'arm', 'bucket', 'engine', 'f
 const MOTOR_VALVE_RE = /\b(?:parking brake|brake release|relief|make[- ]?up|counter[- ]?balance|anti[- ]?cavitation)\b/;
 const CAUSE_RE = /\b(?:faulty|stuck|broken|worn|damaged|clogged|abnormal)\s+([a-z0-9][a-z0-9 -]{2,90}?)(?=\s*(?:[,.;:()\n/*`|]|$|\bor\b|\batau\b))/gi;
 
-export function repairPatterns(phrase: string): string[] {
+function repairPatterns(phrase: string): string[] {
   const clause = phrase.toLowerCase().split(/\s+(?:in|of|on|pada|di)\s+(?:the\s+)?/).pop() ?? '';
   const words = clause.replace(/reduction\s+gear/g, 'gearbox').split(/[^a-z0-9]+/).filter(Boolean);
   let noun = -1;

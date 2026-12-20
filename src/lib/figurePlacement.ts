@@ -1,6 +1,6 @@
 import type { ManualFigureRef } from '../types';
 
-export type FigureSegment = { kind: 'md'; text: string } | { kind: 'fig'; figures: ManualFigureRef[] };
+type FigureSegment = { kind: 'md'; text: string } | { kind: 'fig'; figures: ManualFigureRef[] };
 
 const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'onto', 'using', 'used', 'when', 'while', 'during', 'after', 'before',
   'gambar', 'urai', 'hal', 'langkah', 'foto', 'halaman', 'brosur', 'standard', 'optional', 'hidrolik', 'lembar', 'penuh', 'component',
