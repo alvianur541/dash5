@@ -1,5 +1,6 @@
 const KURS_IDR = 17977;
 const { GOOGLE_RANK_MODEL, SUPABASE_ANON_KEY, SUPABASE_URL, USAGE_LOG_ON } = require('./config');
+const { providerInfo } = require('./upstream');
 
 const { namaModel } = require('../dist/orchestrator.cjs');
 
@@ -40,6 +41,9 @@ function registerMetrics(app) {
       intent: namaDaftar(process.env.INTENT_MODEL || 'gemini-3.5-flash-lite'),
       model_id: process.env.VERTEX_MODEL || '-',
       fallback_id: process.env.FALLBACK_MODELS || '-',
+      provider: providerInfo().aktif,
+      provider_diminta: providerInfo().diminta,
+      kunci_gemini_api: providerInfo().kunci,
       reranker: `google ${GOOGLE_RANK_MODEL}`,
       usage_log: USAGE_LOG_ON ? 'on' : 'off',
       uji_model: /^[a-z0-9.-]{3,60}$/.test(process.env.UJI_MODEL || '') ? process.env.UJI_MODEL : '-',
@@ -49,7 +53,7 @@ function registerMetrics(app) {
       web_pelengkap: ['off', 'medium'].includes((process.env.WEB_PELENGKAP || '').toLowerCase()) ? process.env.WEB_PELENGKAP.toLowerCase() : 'low',
     };
     const uptime = Math.round((Date.now() - _stat.mulai) / 1000);
-    if (!operator(req)) return res.json({ status: 'ok', uptime_detik: uptime, config: { model: config.model, fallback: config.fallback } });
+    if (!operator(req)) return res.json({ status: 'ok', uptime_detik: uptime, config: { model: config.model, fallback: config.fallback, provider: config.provider } });
     const batas = Date.now() - JENDELA_MS;
     const r = _stat.req.filter(x => x.t >= batas);
     const e = _stat.err.filter(x => x.t >= batas);

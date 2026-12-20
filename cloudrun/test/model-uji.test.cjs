@@ -27,5 +27,17 @@ module.exports = async function () {
   t(urlUntuk('gemini-4-hydrogen', 'eu').startsWith('https://aiplatform.eu.rep.googleapis.com/v1/projects/p/locations/eu/'), 'GEMINI4_LOCATION=eu → endpoint eu');
   t(urlUntuk('gemini-4-hydrogen', 'global').includes('//aiplatform.googleapis.com/v1beta1/projects/p/locations/global/'), 'GEMINI4_LOCATION=global → endpoint global');
   t(urlUntuk('gemini-3.8-flash').includes('//aiplatform.googleapis.com/v1beta1/projects/p/locations/global/'), 'Gemini 3.x tetap lewat endpoint global');
+  t(urlUntuk('gemini-helium').includes('//aiplatform.googleapis.com/v1beta1/projects/p/locations/global/'), 'model bernama (gemini-helium) di Vertex lewat endpoint global, bukan regional');
+  const lewatKunci = (env, provider = '') => execFileSync(process.execPath, ['-e', `process.env.GOOGLE_CLOUD_PROJECT='p';${env}require('./server/upstream').resolveUpstream('gemini-helium',{stream:true${provider}}).then(r=>console.log(JSON.stringify({url:r.url,k:r.headers['x-goog-api-key']||'',a:r.headers.Authorization?1:0,p:r.provider||'vertex',info:require('./server/upstream').providerInfo()})))`], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8' });
+  const ak = JSON.parse(lewatKunci("process.env.VERTEX_API_KEY='v';process.env.GEMINI_PROVIDER='apikey';process.env.GEMINI_API_KEY='g';"));
+  t(ak.url === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:streamGenerateContent?alt=sse' && ak.k === 'g' && ak.a === 0 && ak.p === 'apikey' && ak.info.aktif === 'apikey', 'GEMINI_PROVIDER=apikey → Gemini API dgn kunci Gemini (bukan kunci Vertex)', ak);
+  const paksaVertex = JSON.parse(lewatKunci("process.env.VERTEX_API_KEY='v';process.env.GEMINI_PROVIDER='apikey';process.env.GEMINI_API_KEY='g';", ",provider:'vertex'"));
+  t(paksaVertex.url.includes('aiplatform.googleapis.com') && paksaVertex.k === 'v', 'cadangan provider vertex tetap memakai Vertex', paksaVertex);
+  const tanpaKunci = JSON.parse(lewatKunci("process.env.VERTEX_API_KEY='v';process.env.GEMINI_PROVIDER='apikey';"));
+  t(tanpaKunci.url.includes('aiplatform.googleapis.com') && tanpaKunci.info.aktif === 'vertex' && tanpaKunci.info.diminta === 'apikey' && tanpaKunci.info.kunci === 'tidak', 'apikey tanpa GEMINI_API_KEY → tetap Vertex', tanpaKunci);
+  const cadangan = execFileSync(process.execPath, ['-e', `process.env.GOOGLE_CLOUD_PROJECT='p';process.env.VERTEX_API_KEY='v';process.env.GEMINI_PROVIDER='apikey';process.env.GEMINI_API_KEY='g';console.warn=()=>{};const u=[];globalThis.fetch=async a=>{u.push(a.split('/')[2]);return new Response('{}',{status:a.includes('generativelanguage')?402:200});};require('./server/upstream').vertexFetch('gemini-3.8-flash',{contents:[]},{stream:false,label:'uji'}).then(r=>console.log(r.status+' '+u.join(',')))`], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8' }).trim();
+  t(cadangan === '200 generativelanguage.googleapis.com,aiplatform.googleapis.com', 'kunci Gemini API ditolak (402 saldo habis) → permintaan yang sama diulang lewat Vertex', cadangan);
+  const bawaan = JSON.parse(lewatKunci("process.env.VERTEX_API_KEY='v';process.env.GEMINI_API_KEY='g';"));
+  t(bawaan.url.includes('aiplatform.googleapis.com') && bawaan.info.aktif === 'vertex', 'tanpa GEMINI_PROVIDER → Vertex (bawaan) walau kunci ada', bawaan);
   return done();
 };

@@ -12,7 +12,26 @@ async function getAccessToken() {
   return token;
 }
 
-const GLOBAL_MODEL_RE = /^gemini-(?:[3-9]|[1-9][0-9])(?:[.-]|$)/;
+const GLOBAL_MODEL_RE = /^gemini-(?:[3-9]|[1-9][0-9])(?:[.-]|$)|^gemini-[a-z]+$/;
+
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const PROVIDER = (process.env.GEMINI_PROVIDER || '').toLowerCase() === 'apikey' && GEMINI_API_KEY ? 'apikey' : 'vertex';
+const PROVIDER_DIMINTA = (process.env.GEMINI_PROVIDER || 'vertex').toLowerCase();
+const APIKEY_TOLAK = new Set([401, 402, 403, 404]);
+
+function apiKeyUpstream(model, { stream }) {
+  const action = stream ? 'streamGenerateContent' : 'generateContent';
+  const query  = stream ? '?alt=sse' : '';
+  return {
+    url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}${query}`,
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
+    provider: 'apikey',
+  };
+}
+
+function providerInfo() {
+  return { aktif: PROVIDER, diminta: PROVIDER_DIMINTA, kunci: GEMINI_API_KEY ? 'ada' : 'tidak' };
+}
 const GEMINI4_RE = /^gemini-4-/;
 const GEMINI4_LOCATION = ['us', 'eu', 'global'].includes(process.env.GEMINI4_LOCATION) ? process.env.GEMINI4_LOCATION : 'us';
 
@@ -23,7 +42,8 @@ function modelBase(model) {
     : `https://aiplatform.${loc}.rep.googleapis.com/v1/projects/${PROJECT_ID}/locations/${loc}`;
 }
 
-async function resolveUpstream(model, { stream }) {
+async function resolveUpstream(model, { stream, provider = PROVIDER } = {}) {
+  if (provider === 'apikey' && GEMINI_API_KEY) return apiKeyUpstream(model, { stream });
   const action = stream ? 'streamGenerateContent' : 'generateContent';
   const query  = stream ? '?alt=sse' : '';
 
@@ -126,7 +146,9 @@ async function fetchAntiMacet(url, opts, signal, label, stallMs = STALL_MS_NONST
 
 async function vertexFetch(model, body, { stream, signal, label }) {
   const tAuth = Date.now();
-  const { url, headers } = await resolveUpstream(model, { stream });
+  const r0 = await resolveUpstream(model, { stream });
+  const { provider } = r0;
+  let { url, headers } = r0;
   const msAuth = Date.now() - tAuth;
   const payload = JSON.stringify(body);
   const tFetch = Date.now();
@@ -137,8 +159,26 @@ async function vertexFetch(model, body, { stream, signal, label }) {
   const stallMs = !stream
     ? (/flash-lite/i.test(model) ? STALL_MS_INTENT : STALL_MS_NONSTREAM)
     : (mikirPanjang ? STALL_MS_STREAM_MIKIR : STALL_MS_STREAM_CEPAT);
-  if (stream && process.env.VERTEX_PRIORITY === 'on' && GLOBAL_MODEL_RE.test(model)) headers['X-Vertex-AI-LLM-Shared-Request-Type'] = 'priority';
-  let upstream = await fetchAntiMacet(url, { method: 'POST', headers, body: payload }, signal, label, stallMs, stream ? 2 : STALL_MAX);
+  const prioritas = h => { if (stream && process.env.VERTEX_PRIORITY === 'on' && GLOBAL_MODEL_RE.test(model)) h['X-Vertex-AI-LLM-Shared-Request-Type'] = 'priority'; };
+  if (provider !== 'apikey') prioritas(headers);
+  let upstream;
+  let gagalKunci = '';
+  try {
+    upstream = await fetchAntiMacet(url, { method: 'POST', headers, body: payload }, signal, label, stallMs, stream ? 2 : STALL_MAX);
+    if (provider === 'apikey' && APIKEY_TOLAK.has(upstream.status)) {
+      const teks = await upstream.text().catch(() => '');
+      gagalKunci = `HTTP ${upstream.status} ${teks.slice(0, 160).replace(/\s+/g, ' ')}`;
+    }
+  } catch (err) {
+    if (provider !== 'apikey' || (signal && signal.aborted)) throw err;
+    gagalKunci = String((err && err.message) || err).slice(0, 160);
+  }
+  if (gagalKunci) {
+    console.warn('[apikey] %s %s ditolak (%s) — pakai Vertex', label, model, gagalKunci);
+    ({ url, headers } = await resolveUpstream(model, { stream, provider: 'vertex' }));
+    prioritas(headers);
+    upstream = await fetchAntiMacet(url, { method: 'POST', headers, body: payload }, signal, label, stallMs, stream ? 2 : STALL_MAX);
+  }
   const msFetch = Date.now() - tFetch;
   if (msAuth > 1000 || msFetch > 3000) {
     console.warn('[upstream] LAMBAT %s auth=%dms fetch=%dms status=%d', label, msAuth, msFetch, upstream.status);
@@ -228,4 +268,4 @@ async function googleRerank(query, documents, topN, signal) {
   });
 }
 
-module.exports = { STALL_MAX, retryRank, embedQuery, fetchAntiMacet, getAccessToken, googleRerank, resolveUpstream, vertexFetch };
+module.exports = { STALL_MAX, providerInfo, retryRank, embedQuery, fetchAntiMacet, getAccessToken, googleRerank, resolveUpstream, vertexFetch };
