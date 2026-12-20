@@ -7,7 +7,7 @@ const KODE_RE = /\b(?:[A-Z]{1,4}\s?:?\s?)?\d{4,6}-\d{1,2}\b/;
 const TANYA_RE = /\?|^\s*(?:berapa|brp|apa|apakah|kenapa|knp|mengapa|bagaimana|gimana|cara|dimana|di\s*mana|letak|fungsi|harga|hrg|cek\s+harga|part\s*number|pn)\b/i;
 const KELUHAN_RE = /\b(?:ngga?k?|nggak|gak|ga|tidak|tdk|tak)\s+(?:bisa|mau|jalan|nyala|hidup|kuat|fungsi|berfungsi)|\b(?:mati|mogok|macet|lambat|lemot|lemah|loyo|ngedrop|drop|bocor|rembes|overheat|panas|bunyi|kasar|getar|asap|error|alarm|warning|trouble|mistrack|drift|stuck|hunting)\b/i;
 
-const KONDISI = /\b(?:saat|ketika|pas|waktu|hanya|cuma|kalau|kalo|klo)\s+(?:(?:oli|mesin|unit|engine|masih|sudah|udah|sdh)\s+){0,3}(?:panas|dingin|maju|mundur|netral|idle|berbeban)\b|\b(?:maju (?:dan|sama) mundur|dua[- ]duanya|kedua arah)\b/i;
+const KONDISI = /\b(?:saat|ketika|pas|waktu|hanya|cuma|kalau|kalo|klo)\s+(?:(?:oli|mesin|unit|engine|masih|dah|sudah|udah|sdh)\s+){0,3}(?:panas|dingin|maju|mundur|netral|idle|berbeban)\b|\b(?:maju (?:dan|sama) mundur|dua[- ]duanya|dua2nya|kedua arah)\b/i;
 const MAKS_FAKTA = 8;
 const MAKS_HURUF = 170;
 
@@ -18,7 +18,7 @@ export const tanyaGejala = (text: string): boolean =>
 const rapikan = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, MAKS_HURUF);
 
 const potong = (teks: string): string[] =>
-  teks.split(/(?<=[.!?;])\s+|\n+/).map(rapikan).filter(k => k.split(' ').length >= 2);
+  teks.split(/(?<=[.!?;])\s+|\n+/).map(rapikan).filter(k => k.split(' ').length >= 2 || /^dua2nya[.!]?$/i.test(k));
 
 const faktaDari = (kalimat: string): boolean =>
   !tanyaGejala(kalimat) && (UKUR_RE.test(kalimat) || TINDAKAN_RE.test(kalimat) || KODE_RE.test(kalimat)

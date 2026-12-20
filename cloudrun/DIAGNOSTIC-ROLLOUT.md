@@ -49,3 +49,8 @@ for allowlisted models and technician accounts, Live Voice can return figure
 references to the chat UI via the existing authenticated lookup. Only answer text
 is forwarded to the voice model. Verify display, asset ACLs, latency, interruption
 and reconnect on staging. The voice model does not see the diagram pixels.
+
+Use category keys fault, symptom, spec, parts, diagram, followup, photo, abstain.
+Append --require-coverage after the filename to fail the run if any of the eight
+minimum counts are missing. Coverage counts rows, not distinct technical scenarios.
+Independence of cases and review of procedures remain human responsibilities.

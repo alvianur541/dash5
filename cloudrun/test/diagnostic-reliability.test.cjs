@@ -9,6 +9,9 @@ module.exports = async () => {
   t(!b.currentCase(history,'ganti unit, cek kode').length, 'explicit reset');
   t(b.currentCase([...history,fresh],'lanjut')[0] === fresh, 'reset persists');
   t(b.adalahLaporan('dua-duanya, cuma saat panas') && !b.adalahLaporan('apa saat panas?'), 'condition vs question');
+  t(b.adalahLaporan('dua2nya') && b.adalahLaporan('klo dah panas'), 'short workshop replies');
+  t(b.mentionsCode('ENG 00436-04: open','ENG:00436-04'), 'allow explicit prefix spacing and punctuation');
+  t(!b.mentionsCode('W:00436-04','ENG:00436-04') && !b.mentionsCode('ENG:00436-04','00436-04'), 'reject conflicting or dropped prefix');
   const meta = b.evidenceDocument({content:'Document: TM\nSection: Pump',metadata:{page:5,revision:'B',serial_range:'010-020'}});
   t(meta.page === '5' && meta.revision==='B' && meta.serialRange==='010-020','traceability fields');
   t(!b.evidenceDocument({content:'Page missing'}).page,'no invented reference');

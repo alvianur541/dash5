@@ -35,10 +35,13 @@ export function faultNotice(batch: ReturnType<typeof classifyFaults>, lang: Lang
 
 // Ignore layout spaces around separators, never drop the prefix, suffix or leading zeroes.
 export function mentionsCode(text: string, code: string): boolean {
-  const clean = (s: string) => s.toUpperCase().replace(/([A-Z0-9])\s*([:/-])\s*(?=[0-9])/g, '$1$2');
-  const needle = clean(code);
+  const clean = (s: string) => s.toUpperCase()
+    .replace(/\b([A-Z]{1,3})[ \t]*:[ \t]*(?=\d)/g, '$1:')
+    .replace(/(\d)[ \t]*-[ \t]*(?=[0-9])/g, '$1-');
+  const needle = clean(code.trim());
   if (!/^[A-Z0-9:/ -]{2,32}$/.test(needle)) return false;
-  return new RegExp('(?:^|[^A-Z0-9/-])' + needle + '(?![A-Z0-9:/-])').test(clean(text));
+  const pattern = needle.replace(/^([A-Z]{1,3})(?:[ \t]+|:)(?=\d)/, '$1(?:[ \\t]+|:)');
+  return new RegExp('(?:^|[^A-Z0-9/:-])' + pattern + '(?![A-Z0-9/-]|:[0-9])').test(clean(text));
 }
 
 export function relatedDiagram(refs: ManualFigureRef[], code: string) {
