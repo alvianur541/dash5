@@ -213,6 +213,13 @@ img {
   letter-spacing: 0;
 }
 
+/* Balance Geist Mono measurements with prose without resizing table cells. */
+[data-field-ui] .markdown-body .md-val:not(table *) {
+  font-size: 0.93em;
+  font-weight: 400;
+  color: inherit;
+}
+
 .markdown-body p:last-child {
   margin-bottom: 0;
 }
