@@ -1610,11 +1610,11 @@ table.sticky-pn thead th { background: var(--tbl-head-bg); }
   & .topbar-native .topbar-center { background: transparent; border: 0; gap: 6px; min-height: 44px; }
   & .sidebar-font .unit-selector-trigger { box-shadow: none; }
   & .sb-new-chat { background: color-mix(in srgb, var(--accent-main) 8%, transparent); }
-  & .sb-new-chat, & .sb-unit, & .sb-account, & .sb-saved .sb-head, & .sb-unit-selector .sb-head {
+  & .sb-new-chat, & .sb-unit, & .sb-account, & .sb-head {
     font-size: 16px;
     font-weight: 650;
   }
-  & .sb-saved .sb-head, & .sb-unit-selector .sb-head {
+  & .sb-head {
     color: var(--text-secondary);
     font-weight: 600;
   }
