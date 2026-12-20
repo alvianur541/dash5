@@ -35,7 +35,7 @@ export function faultNotice(batch: ReturnType<typeof classifyFaults>, lang: Lang
 
 // Ignore layout spaces around separators, never drop the prefix, suffix or leading zeroes.
 export function mentionsCode(text: string, code: string): boolean {
-  const clean = (s: string) => s.toUpperCase().replace(/([A-Z0-9])\s*([:\/-])\s*(?=[0-9])/g, '$1$2');
+  const clean = (s: string) => s.toUpperCase().replace(/([A-Z0-9])\s*([:/-])\s*(?=[0-9])/g, '$1$2');
   const needle = clean(code);
   if (!/^[A-Z0-9:/ -]{2,32}$/.test(needle)) return false;
   return new RegExp('(?:^|[^A-Z0-9/-])' + needle + '(?![A-Z0-9:/-])').test(clean(text));

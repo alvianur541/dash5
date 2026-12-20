@@ -43,3 +43,9 @@ The scorer compares labeled fields only. Independently review extra unsupported
 claims, procedure quality, safety, omissions and whether the diagram actually applies.
 Output is grouped by model/category with p95 TTFT and IDs needing review.
 Exit 1 indicates mismatches. Keep the review queue private. No automatic training.
+
+LIVE_MANUAL_FIGURES defaults to off. When enabled alongside ENABLE_MANUAL_FIGURES
+for allowlisted models and technician accounts, Live Voice can return figure
+references to the chat UI via the existing authenticated lookup. Only answer text
+is forwarded to the voice model. Verify display, asset ACLs, latency, interruption
+and reconnect on staging. The voice model does not see the diagram pixels.

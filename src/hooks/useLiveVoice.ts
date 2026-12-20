@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAuthToken, supabase } from '../services/supabase';
 import { authHeaders, PROXY_URL } from '../services/ai';
 import { pcm16, createMonoResampler, createEchoGate, createBargeIn, rms, liveSocketUrl, louderOutput } from '../lib/liveAudio';
+import { sanitizeFigures } from '../lib/figures';
 import { createLiveTranscript } from '../lib/liveTranscript';
 import { boundLiveHistory } from '../../cloudrun/src/liveContext';
 import type { Message } from '../types';
@@ -90,7 +91,16 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
           const m = JSON.parse(event.data);
           if (m.type === 'error') { stop(m.message); return; }
           if (m.type === 'searching') { transcript.searching(); setPhase('searching'); return; }
-          if (m.type === 'answer' && typeof m.text === 'string') { for (const msg of transcript.answer(m.text)) cb.current.onMessage(msg); setPhase(playing.size ? 'speaking' : 'listening'); return; }
+          if (m.type === 'answer' && typeof m.text === 'string') {
+            const figures = sanitizeFigures(m.figures);
+            const suggestions = sanitizeFigures(m.figureSuggestions);
+            for (const msg of transcript.answer(m.text)) {
+              cb.current.onMessage({ ...msg, ...(figures.length ? { figures } : {}),
+                ...(suggestions.length ? { figureSuggestions: suggestions } : {}) });
+            }
+            setPhase(playing.size ? 'speaking' : 'listening');
+            return;
+          }
           if (m.type === 'ready') {
             clearTimeout(connectTimeout);
             if (stopped) return;

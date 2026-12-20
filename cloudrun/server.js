@@ -174,7 +174,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     langHint: ['id', 'en'].includes(b.lang) ? b.lang : undefined,
     audience: req.authUser.audience === 'technician' ? 'technician' : 'customer',
     figures: { photoFault: FIGURES_ON && process.env.PHOTO_FAULT_FIGURES === 'true' && images.length > 0 && b.source !== 'live' && FIGURES_MODELS.has(unit),
-      unavailable: FIGURES_ON && b.source !== 'live' && !FIGURES_MODELS.has(unit), enabled: FIGURES_ON && b.source !== 'live' && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN, auto: FIGURES_AUTO },
+      unavailable: FIGURES_ON && b.source !== 'live' && !FIGURES_MODELS.has(unit), enabled: FIGURES_ON && (b.source !== 'live' || (process.env.LIVE_MANUAL_FIGURES === 'true' && req.authUser.audience === 'technician')) && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN, auto: FIGURES_AUTO },
     usage: orch.newUsage(),
     meta: {},
     deadlineAt,
@@ -300,7 +300,7 @@ require('./server/live-voice').registerLiveVoice(server, {
     });
     if (!response.ok) throw new Error('Technical agent unavailable');
     const reader = response.body.getReader();
-    let buffer = '', answer = '', bytes = 0;
+    let buffer = '', answer = '', bytes = 0, visual = null;
     const decoder = new TextDecoder();
     try {
       while (true) {
@@ -313,12 +313,16 @@ require('./server/live-voice').registerLiveVoice(server, {
           let event;
           try { event = JSON.parse(line.slice(6)); } catch { continue; }
           if (event.ev === 'error') throw new Error('Technical agent failed');
+          if (event.ev === 'figures' && process.env.LIVE_MANUAL_FIGURES === 'true') {
+            visual = { figures: Array.isArray(event.figures) ? event.figures.slice(0, 4) : [],
+              figureSuggestions: Array.isArray(event.suggestions) ? event.suggestions.slice(0, 3) : [] };
+          }
           if (event.ev === 'meta' && typeof event.full === 'string') answer = event.full;
         }
       }
     } finally { await reader.cancel().catch(() => {}); }
     if (!answer.trim() || answer.length > 24000) throw new Error('No bounded answer');
-    return answer;
+    return visual ? { text: answer, ...visual } : answer;
   },
 });
 server.listen(PORT, () => {

@@ -175,11 +175,13 @@ function registerLiveVoice(server, { verifyToken, units, enabled = process.env.L
                   try {
                     const nama = String(req.authUser?.user_metadata?.display_name || '').split(' ')[0];
                     const lookupStart = Date.now();
-                    const message = await ask(req.authToken, m.unit, question, ctrl.signal, context, nama, bahasa);
+                    const lookup = await ask(req.authToken, m.unit, question, ctrl.signal, context, nama, bahasa);
+                    const message = typeof lookup === 'string' ? lookup : lookup.text;
+                    const visual = typeof lookup === 'string' ? {} : { figures: lookup.figures, figureSuggestions: lookup.figureSuggestions };
                     if (order > lastDelivered && !ctrl.signal.aborted && !stopped) {
                       console.info('[live-tool] lookup_ms=%d order=%d', Date.now() - lookupStart, order);
                       answerSlot.content = message;
-                      send({ type: 'answer', text: message });
+                      send({ type: 'answer', text: message, ...visual });
                     }
                     result = message;
                     panduan = panduanSuara(message);
