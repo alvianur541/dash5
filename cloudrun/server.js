@@ -18,7 +18,7 @@ const registerTranscribe = require('./server/transcribe');
 const ASK_MODELS = new Set(orch.UNIT_MODELS);
 
 const FIGURES_ON = process.env.ENABLE_MANUAL_FIGURES === 'true';
-const FIGURES_MODELS = new Set((process.env.MANUAL_FIGURES_MODELS ?? 'ZX200-5G,ZX48U-5A,ZX138MF-5G,ZX65USB-5A').split(',').map(s => s.trim()).filter(Boolean));
+const FIGURES_MODELS = new Set((process.env.MANUAL_FIGURES_MODELS ?? 'ZX200-5G,ZX48U-5A,ZX138MF-5G,ZX65USB-5A,ZW140').split(',').map(s => s.trim()).filter(Boolean));
 const FIGURES_AUTO_ON_PN = process.env.MANUAL_FIGURES_AUTO_ON_PN === 'true';
 const FIGURES_AUTO = process.env.MANUAL_FIGURES_AUTO !== 'false';
 

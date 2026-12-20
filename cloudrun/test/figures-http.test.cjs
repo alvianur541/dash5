@@ -70,7 +70,7 @@ module.exports = async () => {
     t(seen.at(-1)?.enabled === true, 'ZX138MF aktif dalam konfigurasi bawaan');
     await ask({ model: 'ZX65USB-5A', userInput: 'gambar fuse box' });
     t(seen.at(-1)?.enabled === true, 'ZX65USB aktif dalam konfigurasi bawaan');
-    const other = await ask({ model: 'ZW140', userInput: 'gambar fuse box' });
+    const other = await ask({ model: 'KCM 60ZV', userInput: 'gambar fuse box' });
     t(seen.at(-1)?.enabled === false && !other.some(e => e.ev === 'figures'), 'model di luar canary: figures mati');
   } finally {
     await new Promise(resolve => server.close(resolve));

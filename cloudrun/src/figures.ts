@@ -93,7 +93,7 @@ const PROSEDUR: Partial<Record<FigurePurpose, RegExp>> = {
 };
 
 const TAG_SALAH_MESIN = new Set(['main pump', 'pompa utama', 'pompa hidrolik', 'pompa pilot', 'jok', 'kursi']);
-const POMPA_LAIN_RE = /\b(?:fuel|feed|coolant|water|oil|priming|vacuum|refuell?ing|injection|lube|grease)[\s_-]+pump\b/i;
+const POMPA_LAIN_RE = /\b(?:fuel|feed|coolant|water|oil|priming|vacuum|refuell?ing|injection|lube|grease|fan|emergency steering|charging)[\s_-]+pump\b/i;
 const PERFORMANCE_TEST_RE = /\((?:machine|operational) performance test\)/i;
 const SPEC_FIGURE_RE = /\b(?:dimensions?|working ranges?|specifications?|maintenance standards?|pin and bushing|lifting capacit\w*|refill capacit\w*|component weights?|operating weight|tightening|torque|p-?q diagram)\b/i;
 
