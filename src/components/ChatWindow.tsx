@@ -131,7 +131,7 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
             aria-label={fieldUI ? 'Unduh PNG tabel' : 'Simpan tabel jadi gambar'}
             title={fieldUI ? 'Unduh tabel sebagai gambar PNG' : 'Simpan gambar'}
           >
-            {fieldUI ? <><Download size={16} aria-hidden="true" />Unduh PNG</> : <ImageDown size={18} />}
+            {fieldUI ? <Download size={18} aria-hidden="true" /> : <ImageDown size={18} />}
           </button>
         </div>
       )}

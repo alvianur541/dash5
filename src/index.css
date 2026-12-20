@@ -979,8 +979,7 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   gap: 6px;
   flex-wrap: wrap;
 }
-[data-field-ui] .table-hint,
-[data-field-ui] .table-expand-btn {
+[data-field-ui] .table-hint {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -989,12 +988,10 @@ html[data-keyboard] .message-input-bar { padding-bottom: 10px; }
   word-spacing: normal;
 }
 [data-field-ui] .table-hint { color: var(--text-secondary); padding-left: 2px; }
-[data-field-ui] .table-expand-btn {
-  width: auto;
-  padding: 0 8px;
-  font-weight: 600;
-  color: var(--accent-ink);
+@media (max-width: 767px) {
+  [data-field-ui] .table-hint { display: none; }
 }
+[data-field-ui] .table-expand-btn { color: var(--accent-ink); }
 @media (hover: none) {
   [data-field-ui] .table-expand-btn:hover { background: transparent; }
 }
