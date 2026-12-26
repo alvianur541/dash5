@@ -2,7 +2,7 @@ import type { HasilWeb } from './hexparts';
 import type { Lang } from '../templates';
 import type { Message, UnitModel } from '../types';
 import { evidenceDocument, registerEvidence } from '../evidence';
-import { PROMO_KATEGORI, promoAktif } from '../promo';
+import { PROMO_KATEGORI, promoAktif, tandaiPromo } from '../promo';
 import { sb } from './retrieve';
 import { KATA_HARGA_RE } from './terms';
 
@@ -160,5 +160,5 @@ export function assemblyPriceTable(items: Item[], web: HasilWeb, lang: Lang, sho
   const source = en ? 'Price source: Hexindoparts.com' : 'Sumber harga: Hexindoparts.com';
   const failed = items.filter(item => web.get(item.pn.toUpperCase()) === null && !display.includes(item)).length;
   const pending = !failed ? '' : en ? `\n\nPrice lookup failed for ${failed} other variants.` : `\n\nHarga ${failed} varian lain gagal dicek.`;
-  return lines.join('\n') + '\n\n' + source + pending;
+  return tandaiPromo(lines.join('\n')) + '\n\n' + source + pending;
 }

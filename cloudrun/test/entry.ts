@@ -10,7 +10,7 @@ export { isCasualExact, docKategoriFor, resolvePartsQuery, resolveMultiAspectQue
 export { findRepairSections, findTighteningProcedure, findTestProcedures, testNames, tighteningComponent, repairTargets, exactPartRows, searchPartsCatalog, findCheckAdjustment, findComponentWeight, findSpecLines, weightComponent, findPerformanceStandard, engineSectionRows, searchTechnicalManualMulti, manualTerms } from '../src/rag';
 export { STREAM_LONG_NOTE } from '../src/stream';
 export { decomposeAspects, isMultiAspectQuery } from '../src/intent';
-export { assemblyRequest } from '../src/rag/assembly';
+export { assemblyPriceTable, assemblyRequest } from '../src/rag/assembly';
 export { isShortFollowUp } from '../src/orchestrator';
 export { historyToContents, detectForeignModel } from '../src/routes';
 export { catatKasus, blokKasus, adalahLaporan, lanjutanDiagnosa } from '../src/kasus';
@@ -23,7 +23,7 @@ export { computeConfidence, rerankDocs, mmrSelect } from '../src/rag/rerank';
 export { wantsNumeric, rankAndSelect } from '../src/rag/retrieve';
 export { unitFeatureIntent, serviceIntervalHours, namedManualCategory, resolveFaultCodes } from '../src/routes';
 export { analyzeIntent } from '../src/intent';
-export { promoAktif, tanpaHargaDb, hargaPromo, PROMO_BERAKHIR, PROMO_KATEGORI } from '../src/promo';
+export { promoAktif, tanpaHargaDb, hargaPromo, hargaPromoSaja, tandaiPromo, PROMO_BERAKHIR, PROMO_KATEGORI } from '../src/promo';
 export { fetchHexParts, hargaWeb, blokHargaWeb, resetHargaWebCache, pilihPnHarga, MINTA_HARGA_RE, lengkapiHarga, fotoDiJawaban, situsHargaGangguan } from '../src/rag';
 export { resolveQuestion, lengkapiRiwayatFoto, drawingOnlyRequest } from '../src/question';
 export { SYSTEM_PROMPT, SYSTEM_PROMPT_CASUAL, salamWaktu } from '../src/constants';

@@ -13,7 +13,7 @@ import { evidenceBlocks } from './evidence';
 import { stage } from './telemetry';
 import { kcmDriveComplaint } from './rag/symptom';
 import { blokKasus, adalahLaporan, lanjutanDiagnosa, tanyaGejala } from './kasus';
-import { hargaPromo, promoAktif, tanpaHargaDb } from './promo';
+import { hargaPromo, hargaPromoSaja, promoAktif, tandaiPromo, tanpaHargaDb } from './promo';
 import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, namaModel, resetUsage, toInlineData } from './vertex';
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
@@ -143,7 +143,10 @@ const userTag = (userName: string, history: Message[]) =>
 
 async function lengkapiHargaAman(text: string, data = '', history: Message[] = [], lang: Lang = 'id'): Promise<string> {
   const sebelumnya = history.filter(m => m.role === 'assistant').slice(-2).map(m => m.content).join('\n\n');
-  try { return await lengkapiHarga(text, promoAktif() ? hargaPromo(data) : new Map(), sebelumnya, lang); } catch (err) {
+  try {
+    if (!promoAktif()) return await lengkapiHarga(text, new Map(), sebelumnya, lang);
+    return tandaiPromo(await lengkapiHarga(text, hargaPromo(data), sebelumnya, lang), hargaPromoSaja(data));
+  } catch (err) {
     console.warn('[harga-susulan] gagal: %s', (err as Error)?.message);
     return text;
   }
