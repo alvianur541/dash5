@@ -46,6 +46,13 @@ export function evidenceBlocks(content: string, role: EvidenceRole = 'retrieved'
   if (remainder) return [evidenceFor(content, role)];
   return matches.length ? matches.map(d => ({ ...d, evidence_role: role === 'retrieved' ? d.evidence_role : role })) : [evidenceFor(content, role)];
 }
+export function evidenceDocuments(content: string): EvidenceDocument[] {
+  if (!content) return [];
+  try {
+    return [...(records.get(deps())?.values() ?? [])].filter(d => d.document_id != null && d.content.length > 0
+      && (content.includes(d.content) || (d.content.length > 400 && content.includes(d.content.slice(0, 400)))));
+  } catch { return []; }
+}
 export const assembleEvidence = (docs: readonly EvidenceDocument[]): string => docs.map(d => d.content).join('\n\n---\n\n');
 export function weakestConfidence(values: Array<Confidence | undefined>): Confidence {
   if (!values.length || values.some(v => !v || v === 'unknown')) return 'unknown';

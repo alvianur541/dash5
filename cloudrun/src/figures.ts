@@ -5,7 +5,7 @@ import { extractCatalogCode, manualAssemblies, manualTestPoints, singleManualAss
 
 export type { ManualFigureRef };
 
-interface FigureCandidate {
+export interface FigureCandidate {
   id: string; kind: string; title: string; fig_code: string | null; doc_name: string; kategori: string;
   page_num: number; storage_path: string; part_numbers: string[]; keywords: string[]; caption: string;
   width: number; height: number; focus: number[][] | null; legend?: string | null;
@@ -47,11 +47,11 @@ export const wantsFigure = (text: string): boolean => VISUAL_RE.test(text.replac
 export const declinesFigures = (text: string): boolean =>
   /\b(?:(?:tanpa|tidak perlu|nggak perlu|ga usah|jangan(?:\s+(?:kirim\w*|tampil\w*|pakai))?|without|no)\s+(?:gambar\w*|foto\w*|diagram\w*|pictures?|images?|photos?)|(?:teks|text)\s+(?:saja|aja|only))\b/i.test(text);
 
-const KECIL = new Set(['the', 'of', 'and', 'a', 'an', 'for', 'to', 'in', 'on', 'with', 'unit', 'machine', 'zaxis', 'hitachi',
+export const KECIL = new Set(['the', 'of', 'and', 'a', 'an', 'for', 'to', 'in', 'on', 'with', 'unit', 'machine', 'zaxis', 'hitachi',
   'inner', 'internal', 'parts', 'part', 'cross', 'section', 'sectional', 'detail', 'details', 'diagram', 'drawing', 'picture', 'image',
   'view', 'exploded', 'data', 'function', 'working', 'principle', 'location', 'layout', 'structure', 'overview', 'potongan', 'gambar',
   'dalaman', 'penampang', 'cara', 'kerja', 'fungsi', 'letak', 'posisi', 'procedure', 'prosedur']);
-const GENERIK = new Set(['valve', 'motor', 'sensor', 'switch', 'relay', 'pump', 'cylinder', 'solenoid', 'controller', 'filter', 'oil', 'pressure',
+export const GENERIK = new Set(['valve', 'motor', 'sensor', 'switch', 'relay', 'pump', 'cylinder', 'solenoid', 'controller', 'filter', 'oil', 'pressure',
   'light', 'control', 'pilot', 'main', 'engine', 'circuit', 'system', 'device', 'unit', 'harness', 'connector', 'assembly', 'kit', 'seal']);
 const SINONIM: Record<string, string[]> = {
   clearance: ['celah', 'kerenggangan'], fuse: ['sekring', 'sekering'], adjustment: ['setel', 'stel', 'penyetelan'],
@@ -60,15 +60,15 @@ const SINONIM: Record<string, string[]> = {
   switch: ['saklar', 'sw'], ecf: ['ecu', 'ecm'], ecu: ['ecf', 'ecm'], ecm: ['ecf', 'ecu'], ground: ['gnd', 'earth'], hour: ['hm'],
 };
 
-const norm = (s: string) => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
-const kata = (s: string) => norm(s).trim().split(' ').filter(w => w.length >= 2 && !KECIL.has(w));
-const ada = (w: string, hay: string) => hay.includes(` ${w} `) || (w.length >= 4 && hay.includes(` ${w}s `)) || (SINONIM[w] ?? []).some(s => hay.includes(` ${s} `));
+export const norm = (s: string) => ` ${s.toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim()} `;
+export const kata = (s: string) => norm(s).trim().split(' ').filter(w => w.length >= 2 && !KECIL.has(w));
+export const ada = (w: string, hay: string) => hay.includes(` ${w} `) || (w.length >= 4 && hay.includes(` ${w}s `)) || (SINONIM[w] ?? []).some(s => hay.includes(` ${s} `));
 const judulRingkas = (t: string) => t.replace(/\s+·\s+.*$/, '').replace(/\s+—\s+langkah\s+\d+:.*?(?=\s\([^()]*\)\s*$|$)/i, '').replace(/\s*\[\d+\/\d+\]/g, '');
-const chipKey = (t: string) => norm(judulRingkas(t).split(/\s+—\s+/)[0].replace(/\s*\(\+.*$/, ''));
+export const chipKey = (t: string) => norm(judulRingkas(t).split(/\s+—\s+/)[0].replace(/\s*\(\+.*$/, ''));
 const grupAssy = (c: FigureCandidate) => `${c.kategori}|${c.title.replace(/\s+—\s+gambar urai.*$/, '')}`;
 const katalogParts = (kategori: string) => kategori === 'PARTS CATALOG' || kategori === 'ENGINE PARTS CATALOG';
 
-function cocokUnit(c: FigureCandidate, model?: string): boolean {
+export function cocokUnit(c: FigureCandidate, model?: string): boolean {
   if (!model) return true;
   const folder = c.storage_path?.split('/')[0] ?? '';
   const normalize = (s: string) => s.replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -131,7 +131,7 @@ function bobotShopManual(p: FigurePurpose, title: string): number | null {
   }
 }
 
-function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
+export function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
   const shop = c.kategori === 'WORKSHOP MANUAL' ? bobotShopManual(p, c.title) : null;
   if (shop !== null) return shop;
   const op = /operational principle/i.test(c.kategori), cd = /circuit/i.test(c.kategori);
@@ -350,7 +350,7 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
   };
 }
 
-function toRef(c: FigureCandidate): ManualFigureRef {
+export function toRef(c: FigureCandidate): ManualFigureRef {
   return {
     id: c.id, title: c.title, kind: c.kind as ManualFigureRef['kind'],
     ...(c.fig_code ? { figCode: c.fig_code } : {}),
@@ -777,7 +777,7 @@ const BUKAN_SUBJEK = new Set(['mesin', 'engine', 'troubleshooting', 'disassembly
   'operational', 'standard', 'optional', 'hal', 'not', 'does', 'but', 'over', 'when', 'while', 'into', 'from', 'with', 'used', 'langkah',
   'halaman', 'brosur', 'specification', 'specifications', 'gambar', 'urai', 'konektor']);
 
-function subjekJudul(title: string): string[] {
+export function subjekJudul(title: string): string[] {
   let inti = judulRingkas(title).replace(/^(?:Mesin\s+[^:]{1,40}|Halaman brosur|Foto):\s*/i, '').replace(/\s+—\s+gambar urai.*$/i, '');
   for (let lama = ''; lama !== inti;) { lama = inti; inti = inti.replace(/\([^()]*\)/g, ' '); }
   const bagian = inti.split(/\s+—\s+/);

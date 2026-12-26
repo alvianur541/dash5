@@ -41,3 +41,4 @@ export { componentQuestion, selectedRequest } from '../src/clarification';
 export { readChoices } from '../src/choices';
 export { classifyFaults, faultNotice, currentCase, mentionsCode, relatedDiagram } from '../src/diagnostic';
 export { liveAmbiguous } from '../src/liveContext';
+export { entriGambar, pilihOtomatis, katalogGambar, kosongkanKatalogGambar, batasGambar, tujuanJawaban } from '../src/figure-links';

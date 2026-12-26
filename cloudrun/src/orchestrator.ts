@@ -19,6 +19,7 @@ import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, l
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
 import { RERANK_DEGRADED_NOTE, RAG_LABEL, EXTERNAL_DIRECTIVE, HYBRID_DIRECTIVE, COMPANY_DIRECTIVE, CUSTOMER_DIRECTIVE, barisSumberWeb, FALLBACK_RESPONSE, foreignModelTemplate, sessionLang, langDirective, imageCodesNotFoundTemplate, customerFaultCodeTemplate, customerNoDataTemplate, type Lang } from './templates';
 import { lookupFigures, arahPemasangan, hangatkanGambar, komponenGenerik, konteksGambar, sesuaikanKonteks, figurePromptNote, intentCadangan, intentDariRag, saringDenganJawaban, wantsFigure, declinesFigures, CATATAN_GAMBAR_MENYUSUL, FIGURE_GRACE_MS, petaGambarKatalog, pilihGambarKatalog, catatanKatalog, kodePart, fotoPartUntuk, pilihFotoPart, gabungGambarKatalog, potonganKatalog, CATATAN_KATALOG_MENYUSUL, type FigureResult } from './figures';
+import { batasGambar as batasOtomatis, idBukti, katalogGambar, pilihOtomatis } from './figure-links';
 import { analyzeFigureIntent, type FigureIntent } from './intent';
 import { getEmbedding } from './rag/embed';
 import { isFrontAttachmentPinSpec, manualTestPoints, stripOtherManualAssemblies } from './rag/terms';
@@ -216,6 +217,8 @@ function measurementOutput(guard: ReturnType<typeof answerGuard>, send: (text: s
   };
 }
 
+const GAMBAR_HARGA_MS = 900;
+const GAMBAR_OTOMATIS_MS = 300;
 const KCM_DRIVE_NOTE = '\n[Keluhan gerak 60ZV. Tulis SEMUA pemeriksaan di bawah sekaligus, dari Langkah 1 sampai selesai, baru minta hasilnya. Susunan: (1) satu sampai dua kalimat pendek, langsung menyebut bagian yang paling dicurigai untuk arah yang gagal (bukan "Keluhan … mengarah ke …"), tidak mengulang keluhan dan tidak membahas isi atau keterbatasan manual; satu arah berfungsi hanya pembanding, bukan bukti komponen bersama sehat (pegang sendiri, jangan ditulis). Nadanya seperti: "Kita curigai jalur (arah yang gagal) dulu, dari shift lever sampai spool-nya. Kalau itu beres, baru oli dan tekanan clutch." (2) "### Kemungkinan penyebab": jalur arah yang gagal dulu (shift lever, control cable, spool F/R, clutch arah itu), lalu penyebab di baris "Engine is running but machine does not move"; tiap butir = komponen + apa yang terjadi, satu komponen cukup satu butir. Transmission controller tidak disebut. (3) "### Persiapan": tempat rata, attachment diturunkan, parking brake aktif, roda diganjal, tag larangan mengoperasikan di setir, tidak ada orang di sekitar articulation. (4) Langkah, tiap langkah = heading "### Langkah n. Cek [komponen]", satu kalimat alasan berupa akibatnya di unit bila bagian itu bermasalah (susunannya beda tiap langkah, bukan "Kita cek ini untuk …" atau "Langkah ini memastikan …"), aksi bernomor satu aksi per nomor, lalu **Standar:** (hanya bila nilainya ada di data), **Kalau normal:** dan **Kalau di luar standar:** masing-masing satu paragraf. Urutannya: Langkah 1 shift lever dan control cable, mesin mati dan kunci dicabut, hanya DILIHAT: sambungan, pin, selubung kabel, ujung kabel di control valve; tuas tidak digerakkan oleh siapa pun, jadi hasil normalnya hanya "sambungan terlihat utuh". Langkah 2 transmission oil level, ikuti prosedur "Check Transmission Oil Level" (articulation stopper LOCKED, engine low idle, sisi COLD atau HOT pada dipstick), sekalian pastikan jenis olinya sesuai. Langkah 3 clutch oil pressure, hanya bila langkah 1 dan 2 normal, dengan pengamanan WARNING di tabel "Clutch Oil Pressure"; sebut ukuran port untuk main dan clutch arah yang gagal; **Standar:** wajib menulis kedua putaran: 800 rpm dan 2.300 rpm, dengan nilai persis di tabel. Tulis bahwa letak port dilihat di gambar Shop Manual halaman 33-2. (5) "### Kalau semua langkah normal": penyebab yang tersisa di tabel (suction strainer, clutch transmisi) dan hubungi Technical Support Department dengan hasil semua langkah. (6) Tutup satu kalimat pendek seperti ke rekan kerja: minta nomor langkah dan hasilnya. Langkah, tindakan perbaikan, alat, atau nilai yang tidak tertulis di data tidak ditulis.]';
 
 function systemFor(unit: UnitModel, casual: boolean, need?: PromptNeed, drive = false): Pick<VRequest, 'systemInstruction'> {
@@ -405,6 +408,7 @@ export async function generateResponseStream(
   );
   if (!casualExact && !assembly && !isFaultCode && !extractPartNumber(q) && !hasServiceInterval && !resolved.manualTopic && !resolved.functionComponent) hangatkanDb(model);
   if (figCfg?.enabled && !casualExact && !skipFigureLlm) hangatkanGambar(model);
+  const katalogPromise = figCfg?.enabled && figCfg.auto && !casualExact && !drawingOnly && !fotoPn.length && !isCustomer() ? katalogGambar(model) : null;
   const figureSource = namedSource === 'BROSUR MANUAL' ? 'BROCHURE' : namedSource ?? (resolved.manualTopic?.matchFigureHeading ? resolved.manualTopic.kategori : undefined);
   const fotoLewatKatalog = fotoPartZx138 && !fotoPn.length;
   const figPromise = figCfg?.enabled && !casualExact && !skipFigureLlm && !fotoLewatKatalog ? stage('figures', async () => {
@@ -493,7 +497,9 @@ export async function generateResponseStream(
   }
   if (routeResult.type === 'rag_found' && routeResult.priceTable) {
     deps().meta.route = routeResult.type;
-    return streamCanned(routeResult.priceTable, onChunk);
+    if (figCfg?.enabled && !deps().meta.figures?.length) await gambarTabelHarga(model, routeResult.content, routeResult.priceTable, onChunk);
+    else await streamCanned(routeResult.priceTable, onChunk);
+    return routeResult.priceTable;
   }
   if (routeResult.type === 'rag_canned') {
     deps().meta.route = routeResult.type;
@@ -682,9 +688,19 @@ export async function generateResponseStream(
   const gambarKatalog = fotoPn.length || (fotoLewatKatalog && fotoPart.length)
     ? [] : pilihGambarKatalog(petaKatalog ?? [], jawaban);
   const figFinal = gabungGambarKatalog(figSaring, [...fotoPart, ...gambarKatalog], figSaring?.intent ?? { show: 'helpful', purpose: 'urai', component: '', system: '', partNumbers: [], optional: false, fullSheet: false });
-  if (figFinal?.figures.length) deps().meta.figures = figFinal.figures;
+  const punya = figFinal?.figures ?? [];
+  const bolehOtomatis = !!katalogPromise && !!ragContent && !isCasual && dataLabel !== RAG_LABEL.parts && !gambarKatalog.length && !fotoPart.length
+    && !(punya.length && figFinal?.intent.show === 'explicit');
+  const katalogOto = bolehOtomatis ? await tenggat(katalogPromise, Date.now() + GAMBAR_OTOMATIS_MS) : null;
+  const otomatis = katalogOto?.length
+    ? pilihOtomatis(katalogOto, idBukti(routeResult.type === 'rag_found' ? routeResult.content : ''), jawaban, q, batasOtomatis(jawaban) - punya.length, punya) : [];
+  if (punya.length || otomatis.length) deps().meta.figures = [...punya, ...otomatis];
   if (figFinal?.suggestions?.length) deps().meta.figureSuggestions = figFinal.suggestions;
   if (figFinal) deps().meta.figureTrigger = `${figFinal.intent.show}:${figFinal.intent.purpose}:${figFinal.figures.length}${figFinal.suggestions?.length ? `+s${figFinal.suggestions.length}` : ''}${gambarKatalog.length ? `:katalog${gambarKatalog.length}` : ''}${fotoPart.length ? `:foto${fotoPart.length}` : ''}${figRes ? '' : ':late'}`;
+  if (otomatis.length) {
+    deps().meta.figureTrigger = `${deps().meta.figureTrigger ?? 'auto'}:taut${otomatis.length}`;
+    console.info('[figures] otomatis: %s', otomatis.map(f => f.title.slice(0, 60)).join(' + '));
+  }
   const sumberWeb = pakaiWeb && jawaban ? barisSumberWeb(deps().meta.webSources, lang) : '';
   if (sumberWeb) onChunk(`\n\n${sumberWeb}`);
   const fullText = sumberWeb ? `${jawaban.trimEnd()}\n\n${sumberWeb}` : jawaban;
@@ -706,6 +722,23 @@ export async function generateResponseStream(
   }
 
   return fullText || FALLBACK_RESPONSE;
+}
+
+async function gambarTabelHarga(model: UnitModel, isi: string, tabel: string, onChunk: (text: string) => void): Promise<void> {
+  const potongan = potonganKatalog(isi);
+  const cari = Promise.all([
+    potongan.length ? petaGambarKatalog(model, potongan).catch(() => []) : [],
+    fotoPartUntuk(model, kodePart(tabel)).catch(() => []),
+  ]);
+  await streamCanned(tabel, onChunk);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const hasil = await Promise.race([cari, new Promise<null>(r => { timer = setTimeout(() => r(null), GAMBAR_HARGA_MS); })]);
+  clearTimeout(timer);
+  if (!hasil) return;
+  const gambar = [...pilihFotoPart(hasil[1], tabel), ...pilihGambarKatalog(hasil[0], tabel)];
+  if (!gambar.length) return;
+  deps().meta.figures = gambar;
+  deps().meta.figureTrigger = `helpful:urai:${gambar.length}:harga`;
 }
 
 export async function generateResponse(
