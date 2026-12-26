@@ -157,11 +157,8 @@ export function assemblyPriceTable(items: Item[], web: HasilWeb, lang: Lang, sho
     if (hasPromo) cells.push(item.promo ?? '—');
     lines.push(row(cells));
   }
-  const source = display.some(item => item.promoCylinder)
-    ? (en ? 'Reman: promotional price list. Online check: Hexindoparts.com' : 'Reman: daftar harga promo. Cek harga online: Hexindoparts.com')
-    : en ? 'Price source: Hexindoparts.com' : 'Sumber harga: Hexindoparts.com';
-  const promo = hasPromo ? ' · ' + PROMO_KATEGORI + (en ? ' · Prices exclude VAT.' : ' · Harga belum termasuk PPN.') : '';
+  const source = en ? 'Price source: Hexindoparts.com' : 'Sumber harga: Hexindoparts.com';
   const failed = items.filter(item => web.get(item.pn.toUpperCase()) === null && !display.includes(item)).length;
   const pending = !failed ? '' : en ? `\n\nPrice lookup failed for ${failed} other variants.` : `\n\nHarga ${failed} varian lain gagal dicek.`;
-  return lines.join('\n') + '\n\n' + source + promo + pending;
+  return lines.join('\n') + '\n\n' + source + pending;
 }

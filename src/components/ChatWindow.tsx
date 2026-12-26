@@ -21,18 +21,19 @@ import { tidyStreamingTail } from '../lib/streamPacer';
 import { citedFigure, placeFigures, uniqueFigures } from '../lib/figurePlacement';
 import { messageTime } from '../lib/messageTime';
 import { hasilCek, judulLangkah, rapikanHasilCek } from '../lib/langkahCek';
+import { labelHarga, PRICE_HEAD_RE, PRICE_SRC_RE } from '../lib/labelHarga';
 
 const Markdown = lazy(() => import('./Markdown'));
 const FigureStrip = lazy(() => import('./FigureStrip'));
 const FigureLightbox = lazy(() => import('./FigureStrip').then(mod => ({ default: mod.FigureLightbox })));
 
-export function stripLatex(text: string): string {
+export function stripLatex(text: string, mengalir = false): string {
   const clean = (s: string) =>
     s.replace(/_\{([^}]+)\}/g, '_$1')
      .replace(/\^\{([^}]+)\}/g, '^$1')
      .replace(/\\[a-zA-Z]+\s?/g, '')
      .trim();
-  return rapikanHasilCek(text)
+  return labelHarga(rapikanHasilCek(text), mengalir)
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => clean(inner))
     .replace(/\$([^$\n]+?)\$/g,     (_, inner) => '`' + clean(inner) + '`')
     .replace(/\{?(mm|cm|m)\}?\^([23])\b/g, (_, u: string, d: string) => u + (d === '2' ? '²' : '³'));
@@ -69,18 +70,6 @@ function partNoColumn(children: ReactNode): number {
 function stickyClass(children: ReactNode): string | undefined {
   const c = partNoColumn(children);
   return c ? `sticky-pn sticky-col-${c}` : undefined;
-}
-
-const NOTE_RE = /^[\s*>|-]*((?:periode|masa berlaku|berlaku|promo period|valid)[^\n|]{0,110}|[^\n|]{0,60}(?:belum termasuk|exclude|excl\.?)\s*(?:ppn|vat)[^\n|]{0,40}|[^\n|]{0,60}hexindoparts\.com[^\n|]{0,110}|[^\n|]{0,60}belum tersedia di[^\n|]{0,110})$/gim;
-
-function tableNotes(content: string): string[] {
-  const seen = new Set<string>();
-  for (const m of content.matchAll(NOTE_RE)) {
-    const line = m[1].replace(/[*`]/g, '').replace(/\s+/g, ' ').trim().replace(/[.;,]$/, '');
-    if (line.length > 8) seen.add(line);
-    if (seen.size >= 3) break;
-  }
-  return [...seen];
 }
 
 const TableSaveCtx = createContext<((table: HTMLTableElement) => void) | undefined>(undefined);
@@ -241,12 +230,10 @@ type HNode = { type: string; tagName?: string; value?: string; children?: HNode[
 const nodeText = (n?: HNode): string => (n ? (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(nodeText).join('')) : '');
 const NUM_CELL_RE = /^(rp\s?)?[\d.,±~–-]+\s?(%|[a-zµ°·/³²⁻¹]{1,8})?$/i;
 const SOURCE_RE = /^\([^()]*(manual|catalog|katalog|bulletin|news|brosur|promo|diagram|principle)[^()]*\)\.?$/i;
-const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?(?:\s*·\s*(.+))?\s*$/i;
 const TOTAL_ROW_RE = /^(?:sub-?total|total)\b/i;
 
 const RP_CELL_RE = /^rp\.?\s?[\d.,]+$/i;
 const PRICE_STATUS_RE = /^(belum tersedia|belum dicek|not checked|gagal dicek(, kirim ulang)?|situs harga gangguan|ketik pn untuk cek|not available|check failed(, please resend)?|price site unavailable|type the pn to check)\.?$/i;
-const PRICE_HEAD_RE = /^(harga(?:\s+(?:satuan|total|normal|promo))?|sub-?total|total|(?:(?:unit|normal|promo)\s+)?price)(?:\s*\(?(?:rp|idr)\)?)?$/i;
 const tanpaRp = (c: React.ReactNode): React.ReactNode =>
   typeof c === 'string' ? c.replace(/^\s*rp\.?\s?/i, '')
     : Array.isArray(c) ? c.map((x, i) => (i === 0 ? tanpaRp(x) : x))
@@ -265,8 +252,7 @@ function PriceSource() {
 export const MD_COMPONENTS: Components = {
   p: ({ node, children }) => {
     const t = nodeText(node as HNode).trim();
-    const source = t.match(PRICE_SRC_RE);
-    if (source) return <p className="md-source md-price-source"><PriceSource />{source[2] && <span>{source[2]}</span>}</p>;
+    if (PRICE_SRC_RE.test(t)) return <p className="md-source md-price-source"><PriceSource /></p>;
     if (SOURCE_RE.test(t)) return <p className="md-source"><Cite standalone text={t} /></p>;
     const hasil = (node as HNode | undefined)?.children?.[0]?.tagName === 'strong' ? hasilCek(t) : null;
     return <p className={hasil ? `md-result md-result-${hasil}` : undefined}>{withCites(children)}</p>;
@@ -346,7 +332,7 @@ const MessageItem = memo(function MessageItem({
   feedback: 'up' | 'down' | null;
   onFeedback: (id: string, type: 'up' | 'down') => void;
   isStreaming?: boolean;
-  onSaveTable?: (table: HTMLTableElement, notes: string[]) => void;
+  onSaveTable?: (table: HTMLTableElement) => void;
   inPocket?: boolean;
   onTogglePocket?: (messageId: string) => void;
   resendText?: string;
@@ -360,12 +346,6 @@ const MessageItem = memo(function MessageItem({
   const activeChoice = choices && resendText !== undefined && onResend;
   const commonPrefix = choices?.options[0].match(/^(?:PN dan harga |Part number and price for |Part number for |Part number )/)?.[0];
   const trimPrefix = commonPrefix && choices?.options.every(option => option.startsWith(commonPrefix) && option.length > commonPrefix.length);
-  const contentRef = useRef(message.content);
-  useEffect(() => { contentRef.current = message.content; });
-  const saveTable = useCallback(
-    (el: HTMLTableElement) => onSaveTable?.(el, tableNotes(contentRef.current)),
-    [onSaveTable],
-  );
   const gallery = useMemo(
     () => uniqueFigures(message.figures, message.figureSuggestions),
     [message.figures, message.figureSuggestions],
@@ -423,7 +403,7 @@ const MessageItem = memo(function MessageItem({
             </div>
           ) : segments ? (
             <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
-              <TableSaveCtx.Provider value={onSaveTable ? saveTable : undefined}>
+              <TableSaveCtx.Provider value={onSaveTable}>
                 <FigureSourceCtx.Provider value={{ gallery, openFig }}>
                   {segments.map((seg, i) => seg.kind === 'md'
                     ? <div key={i} className="markdown-body"><Markdown components={MD_COMPONENTS}>{seg.text}</Markdown></div>
@@ -434,9 +414,9 @@ const MessageItem = memo(function MessageItem({
           ) : (
             <div className={isStreaming ? 'markdown-body answer-stream' : 'markdown-body'}>
               <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
-                <TableSaveCtx.Provider value={!isStreaming && onSaveTable ? saveTable : undefined}>
+                <TableSaveCtx.Provider value={isStreaming ? undefined : onSaveTable}>
                   <Markdown components={MD_COMPONENTS}>
-                    {stripLatex(isStreaming ? tidyStreamingTail(message.content) : message.content)}
+                    {stripLatex(isStreaming ? tidyStreamingTail(message.content) : message.content, isStreaming)}
                   </Markdown>
                 </TableSaveCtx.Provider>
               </Suspense>
@@ -507,10 +487,10 @@ export function ChatWindow({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [savedImage, closeImage]);
-  const saveTableImage = useCallback(async (table: HTMLTableElement, notes: string[]) => {
+  const saveTableImage = useCallback(async (table: HTMLTableElement) => {
     try {
       const img = await import('../lib/tableImage');
-      const blob = await img.renderTablePng(table, { unit: selectedModel, notes });
+      const blob = await img.renderTablePng(table, { unit: selectedModel });
       const name = img.tableImageName(selectedModel);
       if (img.isIosLike()) {
         setSavedImage(prev => {

@@ -8,7 +8,6 @@ const MIN_COL_W = 96;
 
 const INK = '#2D2D2D';
 const BODY_INK = '#2D2D2D';
-const MUTED = '#6A6A6A';
 const LINE = '#DDDDDD';
 const HEAD_BG = '#F4F4F4';
 const ACCENT = '#FF6600';
@@ -23,7 +22,6 @@ const NUM_RE = /^(?:rp\.?\s*)?[\d.,%\s-]*\d[\d.,%\s-]*$/i;
 const LOGO_H = 26;
 const COMPANY = 'PT Hexindo Adiperkasa Tbk';
 const SHOP = 'Hexindoparts.com';
-const SHOP_RE = /^(?:sumber harga|price source)\s*:\s*hexindoparts\.com\b[.\s·•|–—-]*/i;
 const SHOP_H = 24;
 const TAG_PATH = 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42zM8 7.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z';
 
@@ -52,7 +50,7 @@ function loadLogo(): Promise<HTMLImageElement | null> {
   });
 }
 
-type TableImageOptions = { unit: string; notes?: string[] };
+type TableImageOptions = { unit: string };
 
 type Grid = { head: string[]; rows: string[][] };
 
@@ -154,14 +152,11 @@ export async function renderTablePng(table: HTMLTableElement, opts: TableImageOp
   grid.rows.forEach(r => measureRow(r, 400));
 
   probe.font = font(400, 13);
-  const notes = (opts.notes ?? []).filter(Boolean);
-  const fromShop = notes.some(n => SHOP_RE.test(n));
-  const noteLines = notes.map(n => n.replace(SHOP_RE, '').trim()).filter(Boolean).flatMap(n => wrap(probe, n, tableW));
+  const fromShop = !!table.querySelector('.md-price-col');
 
   const headerH = 80;
   const tableH = rowH.reduce((a, b) => a + b, 0);
-  const shopH = fromShop ? SHOP_H : 0;
-  const footerH = fromShop || noteLines.length ? 14 + shopH + noteLines.length * 19 : 0;
+  const footerH = fromShop ? 14 + SHOP_H : 0;
   const cardH = headerH + tableH + footerH + PAD;
 
   const canvas = document.createElement('canvas');
@@ -213,12 +208,7 @@ export async function renderTablePng(table: HTMLTableElement, opts: TableImageOp
   grid.rows.forEach((row, i) => drawRow(lineCache[i + 1], rowH[i + 1], false, row));
 
   y += 13;
-  if (fromShop) { drawShop(ctx, PAD, y); y += SHOP_H; }
-  if (noteLines.length) {
-    ctx.fillStyle = MUTED;
-    ctx.font = font(400, 13);
-    noteLines.forEach((line, i) => ctx.fillText(line, PAD, y + i * 19));
-  }
+  if (fromShop) drawShop(ctx, PAD, y);
 
   return await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Gagal membuat gambar'))), 'image/png');

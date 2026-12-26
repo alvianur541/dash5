@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const { transpileModule } = require('typescript');
 const { runInNewContext } = require('node:vm');
 const source = readFileSync(require('node:path').join(__dirname, 'components/ChatWindow.tsx'), 'utf8');
-const detector = source.slice(source.indexOf('function partNoColumn('), source.indexOf('const NOTE_RE'));
+const detector = source.slice(source.indexOf('function partNoColumn('), source.indexOf('const TableSaveCtx'));
 const { partNoColumn } = runInNewContext(transpileModule(detector + '\n({ partNoColumn });', {}).outputText);
 const el = (tag, children, custom = false) => ({ type: custom ? () => null : tag, props: { node: { tagName: tag }, children } });
 const table = (headers, custom = false) => [el('thead', el('tr', headers.map(header => el('th', header, custom)), custom), custom), el('tbody', el('tr', [el('td', 'PN'), el('td', 'ignore body headers')]), custom)];

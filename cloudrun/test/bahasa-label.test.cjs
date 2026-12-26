@@ -5,7 +5,7 @@ module.exports = async () => {
 
   const en = langDirective('en');
   for (const label of ['Part Name', 'Not available', 'Check failed, please resend', 'Type the PN to check', 'Price source: Hexindoparts.com',
-    'Prices exclude VAT.', 'Before you start', 'Standard', 'If normal', 'If out of standard', 'Condition', 'Description', 'Manual action', '## Code X']) {
+    'Before you start', 'Standard', 'If normal', 'If out of standard', 'Condition', 'Description', 'Manual action', '## Code X']) {
     t(en.includes(label), `langDirective EN menyebut label "${label}"`);
   }
   t(!/Nama Part|Belum tersedia|Sumber harga|Langkah Cek|Tindakan Manual/.test(en), 'langDirective EN tidak memuat label Indonesia');
