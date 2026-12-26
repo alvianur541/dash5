@@ -5,6 +5,7 @@ import { m, AnimatePresence } from 'motion/react';
 import { X, Mail, ChevronDown, ExternalLink, Loader2, CheckCircle2 } from 'lucide-react';
 import { fetchDocumentCatalog, CatalogEntry } from '../services/supabase';
 import { useBackClose } from '../hooks/useBackClose';
+import { VideoDemoLink } from './VideoDemoLink';
 
 interface SupportModalProps {
   open: boolean;
@@ -253,11 +254,14 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
               </section>
             </div>
 
-            <a href="mailto:alvianur@dash5.id" className="help-contact">
-              <Mail size={22} aria-hidden="true" />
-              <span><span>Dukungan teknis</span><strong>alvianur@dash5.id</strong></span>
-              <ExternalLink size={18} aria-hidden="true" />
-            </a>
+            <div className="help-foot">
+              <a href="mailto:alvianur@dash5.id" className="help-contact">
+                <Mail size={22} aria-hidden="true" />
+                <span><span>Dukungan teknis</span><strong>alvianur@dash5.id</strong></span>
+                <ExternalLink size={18} aria-hidden="true" />
+              </a>
+              <VideoDemoLink />
+            </div>
           </m.div>
         </m.div>
       )}

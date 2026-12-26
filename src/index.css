@@ -1469,10 +1469,13 @@ html[data-keyboard] .step-jump { display: none; }
 .help-install li + li { margin-top: 10px; }
 .help-install li::marker { color: var(--text-primary); font-weight: 700; }
 .help-note { margin-top: 12px; color: var(--text-muted); font-size: 14px; }
-.help-contact {
-  display: flex; align-items: center; gap: 14px; flex: none;
-  padding: 12px 20px max(12px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--help-line);
+.help-foot {
+  display: flex; align-items: center; flex: none;
+  padding: 0 12px env(safe-area-inset-bottom, 0px) 0; border-top: 1px solid var(--help-line);
 }
+.help-contact { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; padding: 12px 12px 12px 20px; }
+.video-demo { display: grid; place-items: center; flex: none; width: 56px; height: 48px; border-radius: var(--r-m); }
+.video-demo:focus-visible { outline: 2px solid var(--accent-main); outline-offset: 2px; }
 .help-contact > span { display: grid; flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--text-muted); }
 .help-contact strong { overflow-wrap: anywhere; color: var(--text-primary); font-size: 16px; font-weight: 600; }
 .help-contact > svg:first-child { flex: none; color: var(--accent-ink); }
@@ -1489,10 +1492,11 @@ html[data-keyboard] .step-jump { display: none; }
   .help-answer { padding-inline: 20px; }
   .help-install { padding: 16px 20px 20px; }
   .help-tabs button { font-size: 15px; }
-  .help-contact { padding-inline: 28px; }
+  .help-contact { padding-left: 28px; }
+  .help-foot { padding-right: 20px; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .help-head button:hover, .help-dialog summary:hover, .help-contact:hover { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+  .help-head button:hover, .help-dialog summary:hover, .help-contact:hover, .video-demo:hover { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
 }
 
 .unit-picker-header { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding-left: 4px; }

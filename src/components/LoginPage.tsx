@@ -7,6 +7,7 @@ import { setRevealOrigin } from '../lib/revealOrigin';
 import { useBusy } from '../lib/appUpdate';
 import { SESSION_ENDED, textNotice } from '../lib/notice';
 import { NoticeCard } from './StatusNotice';
+import { VideoDemoLink } from './VideoDemoLink';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -184,6 +185,10 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
             </m.button>
           </m.div>
         </form>
+
+        <m.div variants={rise}>
+          <VideoDemoLink />
+        </m.div>
       </m.div>
     </div>
   );
