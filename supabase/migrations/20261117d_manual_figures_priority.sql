@@ -1,9 +1,3 @@
--- Workshop Manual menambah ±640 gambar langkah (bongkar/pasang). Tanpa pengaturan, puluhan langkah "pump device"
--- mendesak skema & prinsip kerja keluar dari batas kandidat. Penanda dari backend (bukan kata pencarian):
---   'gambar urai'       → dahulukan kind='exploded' (Parts Catalog)       [sudah ada di migration c]
---   '#workshop'         → dahulukan kategori WORKSHOP MANUAL (pertanyaan bongkar/pasang/lepas)
---   '#troubleshooting'  → dahulukan kategori TROUBLESHOOTING (tes, ukur, setel, kode error)
--- Tanpa penanda #workshop, baris Workshop Manual ditaruh paling belakang. Signature & tipe tetap.
 
 create or replace function public.match_manual_figures(
   p_model text,

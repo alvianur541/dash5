@@ -26,6 +26,11 @@ module.exports = async function () {
     t(r.type === 'rag_found' && r.confidence === 'high' && r.evidence?.[0]?.document_id === 777,
       'resolveFaultCodes mempertahankan confidence=high dan document_id evidence');
 
+    const calls = [];
+    const duplicated = await runWithDeps(d, () => resolveFaultCodes(['11006-2', '11006-2'], 'ZX200-5G', event => calls.push(event), 'id'));
+    t(calls.filter(e => e.type === 'tool_call' && e.tool === 'search_technical_manual').length === 1 && duplicated.type === 'rag_found' && duplicated.evidence?.length === 1,
+      'fault code identik cukup satu pencarian manual dan satu bukti');
+
     let sentUser = '';
     const origStream = d.stream;
     d.stream = (body, model, cb, opts) => { sentUser = body.contents.at(-1).parts[0].text; return origStream(body, model, cb, opts); };

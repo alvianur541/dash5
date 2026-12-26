@@ -63,7 +63,7 @@ export function usePocket(uid: string | null, mountedRef: MutableRefObject<boole
     const tomb = loadPocketTombstones(uid);
     setPocket(loadPocket(uid).filter(i => !tomb[i.id]));
     sync();
-    return onForeground(sync);
+    return onForeground(sync, 5 * 60_000, 0);
   }, [uid, sync]);
 
   const remove = useCallback((id: string) => {
@@ -83,7 +83,7 @@ export function usePocket(uid: string | null, mountedRef: MutableRefObject<boole
     if (idx < 0) return;
     const asst = msgs[idx];
     if (asst.role !== 'assistant' || !asst.content?.trim()) return;
-    if (loadPocket(uid).some(p => p.id === messageId)) { remove(messageId); return; }
+    if (loadPocket(uid).some(p => p.id === messageId)) { remove(messageId); return 'removed' as const; }
     clearPocketTombstone(uid, messageId);
     let question = '';
     for (let i = idx - 1; i >= 0; i--) {
@@ -97,6 +97,7 @@ export function usePocket(uid: string | null, mountedRef: MutableRefObject<boole
     setPocket(savePocketItem(uid, item));
     void pinFiguresOffline(item.figures);
     push(item);
+    return 'added' as const;
   }, [uid, remove, push]);
 
   return { pocket, pocketIds, pocketView, setPocketView, toggle, remove };

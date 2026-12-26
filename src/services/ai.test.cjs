@@ -12,15 +12,16 @@ async function loadClient(frames, initial = {}, options = {}) {
     define: { 'import.meta.env': '{}' },
     plugins: [{ name: 'auth-stub', setup(b) {
       b.onResolve({ filter: /^\.\/supabase$/ }, () => ({ path: 'auth', namespace: 'stub' }));
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export async function getAuthToken() { return "account-token"; }' }));
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export async function getAuthToken() { return "account-token"; } export async function refreshAuth() { return globalThis.refreshed; }' }));
     } }],
   });
   const context = {
-    module: { exports: {} }, console, setTimeout, clearTimeout, URLSearchParams, AbortController, DOMException, TextDecoder,
+    module: { exports: {} }, refreshed: options.refreshed, console, setTimeout, clearTimeout, URLSearchParams, AbortController, DOMException, TextDecoder,
     localStorage: { getItem: k => entries.get(k), setItem: (k, v) => entries.set(k, v), removeItem: k => entries.delete(k) },
     fetch: async (_url, init) => {
       requests++;
       assert.equal(init.headers.Authorization, 'Bearer account-token');
+      if (options.expired?.includes(requests)) return new Response('{"error":"Invalid or expired token"}', { status: 401 });
       if (options.idleAfterPartial) {
         return new Response(new ReadableStream({ start(controller) {
           controller.enqueue(new TextEncoder().encode('data: {"ev":"text","text":"Partial answer"}\n\n'));
@@ -34,6 +35,19 @@ async function loadClient(frames, initial = {}, options = {}) {
   vm.runInNewContext(result.outputFiles[0].text, context);
   return { client: context.module.exports, entries, requests: () => requests };
 }
+
+test('an expired login is renewed once without bothering the technician', async () => {
+  const frames = [{ ev: 'text', text: 'Jawaban' }, { ev: 'meta', full: 'Jawaban' }, { ev: 'done' }];
+  const ok = await loadClient(frames, {}, { expired: [1], refreshed: true });
+  assert.equal((await send(ok.client)).text, 'Jawaban');
+  assert.equal(ok.requests(), 2);
+  const gone = await loadClient(frames, {}, { expired: [1], refreshed: false });
+  await assert.rejects(send(gone.client), /Ask error 401/);
+  assert.equal(gone.requests(), 1);
+  const stuck = await loadClient(frames, {}, { expired: [1, 2, 3], refreshed: true });
+  await assert.rejects(send(stuck.client), /Ask error 401/);
+  assert.equal(stuck.requests(), 2);
+});
 
 const send = client => client.generateResponseStream('ZX200-5G', 'Technician', [], 'harga starter', () => {});
 

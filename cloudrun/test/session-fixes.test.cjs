@@ -24,7 +24,17 @@ module.exports = async function () {
   const b = docKategoriFor('Cek di broaur manual', 'ZX200-5G');
   t(b && b.kategori === 'BROSUR MANUAL' && b.available, '"broaur manual" (typo) -> BROSUR MANUAL, tersedia di ZX200-5G');
   t(docKategoriFor('Hei bro gabut', 'ZX200-5G') === null, '"Hei bro" bukan permintaan brosur');
-  t(docKategoriFor('cek di operator manual', 'ZX65USB-5A')?.available === false, 'Operator Manual ZX65USB-5A dikenali TIDAK tersedia');
+  t(docKategoriFor('cek di operator manual', 'ZX65USB-5A')?.available === true, 'Operator Manual ZX65USB-5A tersedia');
+  t(docKategoriFor('cek di operator manual', 'ZW140')?.available === true, 'Operator Manual ZW140 tersedia (145 chunk sejak Des 2026)');
+  t(docKategoriFor('cek di engine manual', 'ZW140')?.available === false, 'Engine Manual ZW140 dikenali TIDAK tersedia');
+  t(!/TIDAK tersedia untuk ZW140[^\n]*Operator Manual/.test(require('./helpers.cjs').SYSTEM_PROMPT('ZW140')), 'prompt ZW140 tidak menyebut Operator Manual tidak tersedia');
+  {
+    const om138 = docKategoriFor('cek di operator manual', 'ZX138MF-5G');
+    t(om138?.kategori === 'OPERATOR MANUAL' && om138.available === true, 'Operator Manual ZX138MF-5G tersedia (148 chunk sejak Des 2026)');
+    const { SYSTEM_PROMPT } = require('./helpers.cjs');
+    const p138 = SYSTEM_PROMPT('ZX138MF-5G');
+    t(!/TIDAK tersedia untuk ZX138MF-5G/.test(p138) && /OPERATOR MANUAL/.test(p138), 'prompt ZX138MF-5G mendaftar Operator Manual dan tidak menyebutnya tidak tersedia');
+  }
   t(docKategoriFor('lihat circuit diagram', 'ZX48U-5A')?.kategori === 'Circuit Diagram' && docKategoriFor('lihat circuit diagram', 'ZX48U-5A')?.available, 'circuit diagram ZX48U-5A -> Circuit Diagram (HCD lama diganti 28 Sep)');
   t(docKategoriFor('lihat wiring diagram', 'ZX200-5G')?.kategori === 'Circuit Diagram', 'wiring diagram ZX200-5G -> Circuit Diagram');
 
@@ -119,7 +129,7 @@ module.exports = async function () {
     t(titles.length === 2 && titles.includes(CRANK.content.split('\n')[0]) && titles.includes(INJ.content.split('\n')[0]),
       `piston/conrod/bearing/injection pump -> section 015 + 080 saja (${titles.join(' ; ')})`);
     t(calls.some(c => c[0] === 'filter' && c[2] === 'imatch' && c[3].startsWith('^Section:')), 'dicari lewat judul section (imatch berlabuh di baris Section:)');
-    t((await runWithDeps(d, () => engineSectionRows('piston', 'ZX65USB-5A'))).length === 0, 'model tanpa Engine Parts Catalog -> tidak mencari');
+    t((await runWithDeps(d, () => engineSectionRows('piston', 'ZW140'))).length === 0, 'model tanpa Engine Parts Catalog -> tidak mencari');
     t((await runWithDeps(d, () => engineSectionRows('harga filter oli', 'ZX200-5G'))).length === 0, 'pertanyaan tanpa komponen engine -> tidak ada section dipasang');
 
     const history = [

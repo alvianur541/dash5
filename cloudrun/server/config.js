@@ -30,7 +30,7 @@ const IMAGE_MAGIC = {
 };
 
 function imageMagicMatches(mime, base64) {
-  const head = Buffer.from(base64.replace(/\s/g, '').slice(0, 128), 'base64');
+  const head = Buffer.from(base64.slice(0, 512).replace(/\s/g, '').slice(0, 128), 'base64');
   if (mime === 'image/webp') return head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WEBP';
   if (mime === 'image/heic' || mime === 'image/heif') {
     if (head.length < 16 || head.toString('ascii', 4, 8) !== 'ftyp') return false;
@@ -50,7 +50,7 @@ const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
 const GOOGLE_RANK_MODEL = process.env.GOOGLE_RANK_MODEL || 'semantic-ranker-fast-004';
 
 const ALLOWED_MODELS = new Set(
-  (process.env.ALLOWED_MODELS || 'gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.1-flash-lite-preview,gemini-2.5-flash')
+  (process.env.ALLOWED_MODELS || 'gemini-helium,gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.1-flash-lite-preview,gemini-2.5-flash')
     .split(',').map(s => s.trim()).filter(Boolean)
 );
 
@@ -58,6 +58,9 @@ const RATE_LIMIT_PER_MIN = parseInt(process.env.RATE_LIMIT_PER_MIN || '150', 10)
 
 const AUTH_CACHE_TTL_MS = parseInt(process.env.AUTH_CACHE_TTL_MS || '60000', 10);
 const MAX_INFLIGHT_PER_USER = Math.max(1, parseInt(process.env.MAX_INFLIGHT_PER_USER || "4", 10) || 4);
+
+const MAX_PER_JAM = Math.max(1, parseInt(process.env.MAX_ASK_PER_HOUR || '120', 10) || 120);
+const MAX_PER_HARI = Math.max(1, parseInt(process.env.MAX_ASK_PER_DAY || '400', 10) || 400);
 
 const TRANSCRIBE_MODEL = process.env.TRANSCRIBE_MODEL || 'gemini-3.7-flash';
 
@@ -73,4 +76,4 @@ const HISTORY_MAX_CHARS = 4000;
 
 const USAGE_LOG_ON = process.env.USAGE_LOG !== 'off';
 
-module.exports = { ALLOWED_MODELS, ALLOWED_ORIGINS, AUDIO_MAX_BYTES, AUDIO_MIME_RE, AUTH_CACHE_TTL_MS, MAX_INFLIGHT_PER_USER, BASE64_RE, GOOGLE_RANK_MODEL, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, LOCATION, PROJECT_ID, RATE_LIMIT_PER_MIN, REQUEST_DEADLINE_MS, SUPABASE_ANON_KEY, SUPABASE_URL, TRANSCRIBE_MODEL, UPSTREAM_429_BACKOFF_MS, UPSTREAM_429_RETRIES, UPSTREAM_TIMEOUT_MS, USAGE_LOG_ON, VERTEX_API_KEY, imageMagicMatches };
+module.exports = { ALLOWED_MODELS, ALLOWED_ORIGINS, AUDIO_MAX_BYTES, AUDIO_MIME_RE, AUTH_CACHE_TTL_MS, MAX_INFLIGHT_PER_USER, MAX_PER_HARI, MAX_PER_JAM, BASE64_RE, GOOGLE_RANK_MODEL, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, LOCATION, PROJECT_ID, RATE_LIMIT_PER_MIN, REQUEST_DEADLINE_MS, SUPABASE_ANON_KEY, SUPABASE_URL, TRANSCRIBE_MODEL, UPSTREAM_429_BACKOFF_MS, UPSTREAM_429_RETRIES, UPSTREAM_TIMEOUT_MS, USAGE_LOG_ON, VERTEX_API_KEY, imageMagicMatches };

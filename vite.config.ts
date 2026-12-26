@@ -12,12 +12,13 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        includeManifestIcons: false,
         workbox: {
           cleanupOutdatedCaches: true,
           importScripts: ['/sw-cache-cleanup-v1.js'],
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,html,woff2}', 'unit-families/*.webp', 'unit-models/*.webp', 'hexindo-*-3d-*-v2.webp'],
+          globPatterns: ['**/*.{js,css,html,woff2}', 'unit-models/*.webp', 'landcros-logo-v1.svg'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/(?:api|v1|supabase)(?:\/|$)/],
           runtimeCaching: [
@@ -49,16 +50,16 @@ export default defineConfig(({ mode }) => {
           short_name: 'Hexindo',
           description: 'AI-powered heavy equipment troubleshooting assistant for field technicians',
           lang: 'id',
-          theme_color: '#1A1915',
-          background_color: '#1A1915',
+          theme_color: '#0B0B0D',
+          background_color: '#0B0B0D',
           display: 'standalone',
           start_url: '/',
           orientation: 'any',
           categories: ['productivity', 'utilities'],
           icons: [
-            { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-            { src: '/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            { src: '/icon-hesa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/icon-hesa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/icon-hesa-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ],
         },
       }),
@@ -72,6 +73,8 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+        '@supabase/realtime-js': path.resolve(__dirname, 'src/lib/supabaseRingan.ts'),
+        '@supabase/functions-js': path.resolve(__dirname, 'src/lib/supabaseRingan.ts'),
       },
     },
 

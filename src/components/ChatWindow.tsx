@@ -1,17 +1,26 @@
+import { readChoices } from '@/cloudrun/src/choices';
 
 import { createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, useCallback, Suspense, lazy, memo } from 'react';
 import type { Components } from 'react-markdown';
 import { Message, UnitModel, ManualFigureRef } from '../types';
-import { m, AnimatePresence } from 'motion/react';
-import { ThumbsUp, ThumbsDown, ChevronDown, X, ImageDown, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, Mic } from 'lucide-react';
+import { m, AnimatePresence, useReducedMotion } from 'motion/react';
+import { Copy, ThumbsUp, ThumbsDown, ArrowDown, X, ImageDown, Download, ArrowLeft, ArrowRight, MoveHorizontal, Bookmark, BookmarkCheck, RotateCcw, BookOpen, Tag, ArrowUpRight } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ReactNode } from 'react';
+import { fieldUI } from '../lib/fieldUI';
 import { AnswerStatus } from './AnswerStatus';
+import { StepJump } from './StepJump';
+import { UserBubble } from './UserBubble';
+import { PartBoundary } from './ErrorBoundary';
+import { cn } from '../lib/utils';
+import { useBackClose } from '../hooks/useBackClose';
 import { saveFeedback } from '../services/supabase';
 import { useAuth } from './AuthProvider';
 import type { AgentEvent } from '../types';
 import { tidyStreamingTail } from '../lib/streamPacer';
-import { placeFigures, uniqueFigures } from '../lib/figurePlacement';
+import { citedFigure, placeFigures, uniqueFigures } from '../lib/figurePlacement';
+import { messageTime } from '../lib/messageTime';
+import { hasilCek, judulLangkah, rapikanHasilCek } from '../lib/langkahCek';
 
 const Markdown = lazy(() => import('./Markdown'));
 const FigureStrip = lazy(() => import('./FigureStrip'));
@@ -23,7 +32,7 @@ export function stripLatex(text: string): string {
      .replace(/\^\{([^}]+)\}/g, '^$1')
      .replace(/\\[a-zA-Z]+\s?/g, '')
      .trim();
-  return text
+  return rapikanHasilCek(text)
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => clean(inner))
     .replace(/\$([^$\n]+?)\$/g,     (_, inner) => '`' + clean(inner) + '`')
     .replace(/\{?(mm|cm|m)\}?\^([23])\b/g, (_, u: string, d: string) => u + (d === '2' ? '²' : '³'));
@@ -79,27 +88,57 @@ const TableSaveCtx = createContext<((table: HTMLTableElement) => void) | undefin
 function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: string }) {
   const onSave = useContext(TableSaveCtx);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<'fit' | 'start' | 'middle' | 'end'>('fit');
+  const overflow = position !== 'fit';
+  const Direction = position === 'end' ? ArrowLeft : position === 'middle' ? MoveHorizontal : ArrowRight;
+  const hint = position === 'end' ? 'Geser kembali' : position === 'middle' ? 'Geser dua arah' : 'Geser tabel ke samping';
+  useEffect(() => {
+    const el = wrapRef.current;
+    const table = el?.querySelector('table');
+    if (!el || !table) return;
+    const sync = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      const left = el.scrollLeft;
+      el.classList.toggle('scrolled', left > 2);
+      setPosition(max <= 2 ? 'fit' : left <= 2 ? 'start' : left >= max - 2 ? 'end' : 'middle');
+    };
+    sync();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    observer?.observe(el);
+    observer?.observe(table);
+    el.addEventListener('scroll', sync, { passive: true });
+    return () => {
+      observer?.disconnect();
+      el.removeEventListener('scroll', sync);
+    };
+  }, []);
   return (
     <div className="table-wrap-outer">
       <div
         ref={wrapRef}
         className="markdown-table-wrap"
-        onScroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollLeft > 2)}
+        tabIndex={overflow ? 0 : undefined}
+        aria-label={fieldUI && overflow ? 'Tabel, geser untuk melihat kolom lainnya' : undefined}
       >
         <table className={sticky}>{children}</table>
       </div>
       {onSave && (
         <div className="table-tools">
+          {overflow && (
+            <span className="table-hint">
+              {fieldUI ? <><Direction size={16} aria-hidden="true" />{hint}</> : 'Geser tabel ke samping ↔'}
+            </span>
+          )}
           <button
             className="table-expand-btn"
             onClick={() => {
               const el = wrapRef.current?.querySelector('table');
               if (el) onSave(el as HTMLTableElement);
             }}
-            aria-label="Simpan tabel jadi gambar"
-            title="Simpan gambar"
+            aria-label={fieldUI ? 'Unduh PNG tabel' : 'Simpan tabel jadi gambar'}
+            title={fieldUI ? 'Unduh tabel sebagai gambar PNG' : 'Simpan gambar'}
           >
-            <ImageDown size={15} />
+            {fieldUI ? <Download size={18} aria-hidden="true" /> : <ImageDown size={18} />}
           </button>
         </div>
       )}
@@ -109,39 +148,70 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
 
 const CITE_RE = /\b(manual|catalog|katalog|bulletin|brosur|diagram|principle)\b[^()`]*[—–-]/i;
 const LONG_CODE = 28;
-const VALUE_RE = /^[±~≈<>≤≥]?\s?[\d∞][\d.,]*\s?(?:[±~–-]\s?[\d.,]+\s?)?(?:[a-zµ°·/³²⁻¹Ω%]{1,12}(?:\s\([^()]{1,24}\))?)?$/i;
+const VALUE_RE = /^(?:approx\.?\s?)?[±~≈<>≤≥]?\s?[\d∞][\d.,]*\s?(?:[±~–-]\s?[\d.,]+\s?)?(?:[a-zµ°·/³²⁻¹Ω%]{1,12}(?:\s\([^()]{1,24}\))?)?$/i;
+const TERM_RE = /^[A-Z][A-Za-z]+(?: [A-Za-z0-9&/().-]+){1,7}$/;
 const PN_SUFFIX_RE = /^\d{5,}[A-Z]{1,4}$/;
 const isValue = (t: string) => t.length <= LONG_CODE && !PN_SUFFIX_RE.test(t) && /\s|[a-zµ°Ω%]/i.test(t) && VALUE_RE.test(t);
 const stripParens = (t: string) => t.replace(/^\(\s*/, '').replace(/\s*\)\.?$/, '');
 
-function Cite({ text }: { text: string }) {
+const FigureSourceCtx = createContext<{ gallery: ManualFigureRef[]; openFig: (f: ManualFigureRef) => void } | null>(null);
+
+function Cite({ text, standalone }: { text: string; standalone?: boolean }) {
+  const source = useContext(FigureSourceCtx);
   const label = stripParens(text);
+  const figure = source && citedFigure(label, source.gallery);
   const cut = label.search(/\s/);
   const head = cut < 0 ? label : label.slice(0, cut);
   const rest = cut < 0 ? '' : label.slice(cut);
-  return <span className="md-cite"><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</span>;
+  const content = fieldUI && standalone
+    ? <><BookOpen size={17} aria-hidden="true" /><span>{label}</span></>
+    : <><span className="md-cite-head"><BookOpen size={11.5} strokeWidth={2.2} aria-hidden="true" />{head}</span>{rest}</>;
+  if (!source || !figure) return <span className="md-cite">{content}</span>;
+  return (
+    <button type="button" className="md-cite" aria-haspopup="dialog" onClick={() => source.openFig(figure)}>
+      {content} <ArrowUpRight size={13} aria-hidden="true" />
+    </button>
+  );
 }
 
 const INLINE_CITE_RE = /(\([^()]{0,40}\b(?:Manual|Catalog|Katalog|Bulletin|News|Brosur|Promo|Diagram|Principle|MANUAL|CATALOG|KATALOG|BULLETIN|NEWS|BROSUR|PROMO|DIAGRAM|PRINCIPLE|OH Package|OH PACKAGE|Periodic Maintenance)\b[^()]{0,140}\))/;
 
+const UNIT_RE = /(?<![A-Za-z0-9-])((?:ZX|ZW)\d{2,3}[A-Z]{0,4}(?:-\d[A-Z])?|(?:KCM[\s-]?)?60ZV)(?![A-Za-z0-9])/;
+
+function withUnits(s: string, k: string): ReactNode {
+  if (!UNIT_RE.test(s)) return s;
+  return s.split(UNIT_RE).map((part, i) => (i % 2 ? <strong key={`${k}-u${i}`} className="md-unit">{part}</strong> : part));
+}
+
 function withCites(children: ReactNode): ReactNode {
-  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : part));
-  if (typeof children === 'string') return INLINE_CITE_RE.test(children) ? split(children, 'c') : children;
-  if (Array.isArray(children)) return children.map((c, i) => (typeof c === 'string' && INLINE_CITE_RE.test(c) ? split(c, `c${i}`) : c));
+  const split = (s: string, k: string) => s.split(INLINE_CITE_RE).map((part, i) => (i % 2 ? <Cite key={`${k}-${i}`} text={part} /> : withUnits(part, `${k}-${i}`)));
+  if (typeof children === 'string') return split(children, 'c');
+  if (Array.isArray(children)) return children.map((c, i) => (typeof c === 'string' ? split(c, `c${i}`) : c));
   return children;
 }
 
-function CodeSpan({ children }: { children?: ReactNode }) {
+function useCopyText() {
   const toast = useToast();
+  return async (text: string, confirmation: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(confirmation);
+    } catch {
+      toast('Gagal menyalin. Pilih teks untuk menyalin secara manual.', 'error');
+    }
+  };
+}
+
+function CodeSpan({ children }: { children?: ReactNode }) {
+  const copyText = useCopyText();
   const text = typeof children === 'string' ? children : Array.isArray(children) ? children.join('') : String(children ?? '');
   const t = text.trim();
   if (SOURCE_RE.test(t) || (t.length > LONG_CODE && CITE_RE.test(t))) return <Cite text={t} />;
   if (isValue(t)) return <span className="md-val">{t}</span>;
+  if (TERM_RE.test(t)) return <span className="md-term">{t}</span>;
   const copyable = PN_CODE_RE.test(t) && /\d/.test(text);
   if (!copyable) return <code className={t.length > LONG_CODE ? 'code-long' : undefined}>{children}</code>;
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text.trim()); toast('Disalin: ' + text.trim()); try { navigator.vibrate?.(6); } catch {} } catch {}
-  };
+  const copy = () => copyText(t, 'Disalin: ' + t);
   return (
     <code className="code-copy" onClick={copy} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copy(); } }}
       role="button" tabIndex={0} title="Ketuk untuk salin">{children}</code>
@@ -171,12 +241,12 @@ type HNode = { type: string; tagName?: string; value?: string; children?: HNode[
 const nodeText = (n?: HNode): string => (n ? (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(nodeText).join('')) : '');
 const NUM_CELL_RE = /^(rp\s?)?[\d.,±~–-]+\s?(%|[a-zµ°·/³²⁻¹]{1,8})?$/i;
 const SOURCE_RE = /^\([^()]*(manual|catalog|katalog|bulletin|news|brosur|promo|diagram|principle)[^()]*\)\.?$/i;
-const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?\s*$/i;
+const PRICE_SRC_RE = /^\s*(sumber harga|price source)\s*:\s*hexindoparts\.com\.?(?:\s*·\s*(.+))?\s*$/i;
 const TOTAL_ROW_RE = /^(?:sub-?total|total)\b/i;
 
 const RP_CELL_RE = /^rp\.?\s?[\d.,]+$/i;
-const PRICE_STATUS_RE = /^(belum tersedia|gagal dicek(, kirim ulang)?|ketik pn untuk cek|not available|check failed(, please resend)?|type the pn to check)\.?$/i;
-const PRICE_HEAD_RE = /^(harga(?:\s+satuan|\s+total)?|sub-?total|total|(?:unit\s+)?price)(?:\s*\(?(?:rp|idr)\)?)?$/i;
+const PRICE_STATUS_RE = /^(belum tersedia|belum dicek|not checked|gagal dicek(, kirim ulang)?|situs harga gangguan|ketik pn untuk cek|not available|check failed(, please resend)?|price site unavailable|type the pn to check)\.?$/i;
+const PRICE_HEAD_RE = /^(harga(?:\s+(?:satuan|total|normal|promo))?|sub-?total|total|(?:(?:unit|normal|promo)\s+)?price)(?:\s*\(?(?:rp|idr)\)?)?$/i;
 const tanpaRp = (c: React.ReactNode): React.ReactNode =>
   typeof c === 'string' ? c.replace(/^\s*rp\.?\s?/i, '')
     : Array.isArray(c) ? c.map((x, i) => (i === 0 ? tanpaRp(x) : x))
@@ -195,10 +265,22 @@ function PriceSource() {
 export const MD_COMPONENTS: Components = {
   p: ({ node, children }) => {
     const t = nodeText(node as HNode).trim();
-    if (PRICE_SRC_RE.test(t.replace(/[*_`]/g, ''))) return <p className="md-source"><PriceSource /></p>;
-    return SOURCE_RE.test(t) ? <p className="md-source"><Cite text={t} /></p> : <p>{withCites(children)}</p>;
+    const source = t.match(PRICE_SRC_RE);
+    if (source) return <p className="md-source md-price-source"><PriceSource />{source[2] && <span>{source[2]}</span>}</p>;
+    if (SOURCE_RE.test(t)) return <p className="md-source"><Cite standalone text={t} /></p>;
+    const hasil = (node as HNode | undefined)?.children?.[0]?.tagName === 'strong' ? hasilCek(t) : null;
+    return <p className={hasil ? `md-result md-result-${hasil}` : undefined}>{withCites(children)}</p>;
   },
-  li: ({ node: _node, children, ...rest }) => <li {...rest}>{withCites(children)}</li>,
+  h3: ({ node, children }) => {
+    const langkah = judulLangkah(nodeText(node as HNode));
+    return langkah
+      ? <h3 className="md-step"><span className="md-step-no">{langkah.nomor}</span> <span className="md-step-title">{langkah.judul}</span></h3>
+      : <h3>{children}</h3>;
+  },
+  li: ({ node, children, ...rest }) => {
+    const berisi = (node as HNode | undefined)?.children?.some(c => c.tagName === 'p' || c.tagName === 'ul' || c.tagName === 'ol');
+    return <li {...rest} className={berisi ? rest.className : cn(rest.className, 'li-plain')}>{withCites(children)}</li>;
+  },
   tr: ({ node, children, ...rest }) => {
     const first = (node as HNode | undefined)?.children?.find(c => c.tagName === 'td');
     const isTotal = !!first && TOTAL_ROW_RE.test(nodeText(first).trim());
@@ -220,6 +302,10 @@ export const MD_COMPONENTS: Components = {
   code: ({ children }) => <CodeSpan>{children}</CodeSpan>,
   strong: ({ children }) => <StrongText>{children}</StrongText>,
 };
+
+export function PlainAnswer({ text }: { text: string }) {
+  return <div className="markdown-body whitespace-pre-wrap">{text}</div>;
+}
 
 function SessionSkeleton() {
   return (
@@ -247,9 +333,10 @@ interface ChatWindowProps {
   selectedModel: UnitModel;
   agentEvents?: AgentEvent[];
   pocketIds?: Set<string>;
-  onTogglePocket?: (messageId: string) => void;
+  onTogglePocket?: (messageId: string) => 'added' | 'removed' | undefined;
   onResend?: (text: string) => void;
   loadingSession?: boolean;
+  showSteps?: boolean;
 }
 
 const MessageItem = memo(function MessageItem({
@@ -266,7 +353,13 @@ const MessageItem = memo(function MessageItem({
   onResend?: (text: string) => void;
   onOpenFigure?: (figure: ManualFigureRef, gallery?: ManualFigureRef[]) => void;
 }) {
+  const reduceMotion = useReducedMotion();
+  const copyText = useCopyText();
   const isCut = message.role === 'assistant' && CUT_NOTE_RE.test(message.content);
+  const choices = fieldUI && message.role === 'assistant' && !isStreaming ? readChoices(message.content) : null;
+  const activeChoice = choices && resendText !== undefined && onResend;
+  const commonPrefix = choices?.options[0].match(/^(?:PN dan harga |Part number and price for |Part number for |Part number )/)?.[0];
+  const trimPrefix = commonPrefix && choices?.options.every(option => option.startsWith(commonPrefix) && option.length > commonPrefix.length);
   const contentRef = useRef(message.content);
   useEffect(() => { contentRef.current = message.content; });
   const saveTable = useCallback(
@@ -300,12 +393,7 @@ const MessageItem = memo(function MessageItem({
                 ))}
               </div>
             )}
-            {message.content && (
-              <div className="user-bubble">
-                {message.source === 'voice' && <Mic size={14} strokeWidth={2} className="voice-message-icon" role="img" aria-label="Dikirim lewat suara" />}
-                <span>{message.content}</span>
-              </div>
-            )}
+            {message.content && <UserBubble text={message.content} voice={message.source === 'voice'} />}
           </div>
         </div>
       </m.div>
@@ -313,15 +401,34 @@ const MessageItem = memo(function MessageItem({
   }
 
   return (
-    <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+    <m.div initial={reduceMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}>
       <div className="msg-ai">
         <div className="ai-msg-wrap">
-          {segments ? (
+          {choices && !activeChoice ? (
+            <details className="clarify-history">
+              <summary>{choices.question}</summary>
+              <ol>{choices.options.map(option => <li key={option}>{option}</li>)}</ol>
+            </details>
+          ) : choices ? (
+            <div className="clarify-options" role="group" aria-label={choices.question}>
+              <p>{choices.question}</p>
+              {choices.options.map((option, index) => (
+                <button type="button" key={option} title={option} onClick={() => onResend?.(option)}>
+                  <span aria-hidden="true">{index + 1}</span>
+                  <span>{trimPrefix ? option.slice(commonPrefix.length) : option}</span>
+                  <ArrowUpRight size={16} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          ) : segments ? (
             <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
               <TableSaveCtx.Provider value={onSaveTable ? saveTable : undefined}>
-                {segments.map((seg, i) => seg.kind === 'md'
-                  ? <div key={i} className="markdown-body"><Markdown components={MD_COMPONENTS}>{seg.text}</Markdown></div>
-                  : <Suspense key={i} fallback={null}><FigureStrip figures={seg.figures} onOpen={openFig} /></Suspense>)}
+                <FigureSourceCtx.Provider value={{ gallery, openFig }}>
+                  {segments.map((seg, i) => seg.kind === 'md'
+                    ? <div key={i} className="markdown-body"><Markdown components={MD_COMPONENTS}>{seg.text}</Markdown></div>
+                    : <PartBoundary key={i} fallback={null}><Suspense fallback={null}><FigureStrip figures={seg.figures} onOpen={openFig} /></Suspense></PartBoundary>)}
+                </FigureSourceCtx.Provider>
               </TableSaveCtx.Provider>
             </Suspense>
           ) : (
@@ -343,15 +450,21 @@ const MessageItem = memo(function MessageItem({
             </button>
           )}
 
-          {!isStreaming && <div className="ai-actions">
+          {!isStreaming && !choices && <div className="ai-actions" role="group" aria-label="Tindakan jawaban">
+            {message.content && (
+              <button type="button" className="action-btn" title="Salin jawaban" aria-label="Salin jawaban"
+                onClick={() => copyText(stripLatex(message.content), 'Jawaban disalin')}>
+                <Copy size={16} />
+              </button>
+            )}
             <button className="action-btn" title="Respons bagus" aria-label="Respons bagus" aria-pressed={feedback === 'up'}
               onClick={() => onFeedback(message.id, 'up')}>
-              <ThumbsUp size={14}
+              <ThumbsUp size={16}
                 style={feedback === 'up' ? { fill: 'currentColor', color: 'var(--status-success)' } : {}} />
             </button>
             <button className="action-btn" title="Respons kurang tepat" aria-label="Respons kurang tepat" aria-pressed={feedback === 'down'}
               onClick={() => onFeedback(message.id, 'down')}>
-              <ThumbsDown size={14}
+              <ThumbsDown size={16}
                 style={feedback === 'down' ? { fill: 'currentColor', color: 'var(--status-danger)' } : {}} />
             </button>
             {onTogglePocket && (
@@ -359,10 +472,12 @@ const MessageItem = memo(function MessageItem({
                 aria-label={inPocket ? 'Hapus dari Bookmark' : 'Simpan ke Bookmark'} aria-pressed={inPocket}
                 onClick={() => onTogglePocket(message.id)}>
                 {inPocket
-                  ? <BookmarkCheck size={14} style={{ color: 'var(--accent-main)' }} />
-                  : <Bookmark size={14} />}
+                  ? <BookmarkCheck size={16} style={{ color: 'var(--accent-main)' }} />
+                  : <Bookmark size={16} />}
+
               </button>
             )}
+            {messageTime(message.timestamp) && <time className="ai-time">{messageTime(message.timestamp)}</time>}
           </div>}
         </div>
       </div>
@@ -371,7 +486,7 @@ const MessageItem = memo(function MessageItem({
 });
 
 export function ChatWindow({
-  messages, isTyping, isStreaming, selectedModel, agentEvents = [], pocketIds, onTogglePocket, onResend, loadingSession = false,
+  messages, isTyping, isStreaming, selectedModel, agentEvents = [], pocketIds, onTogglePocket, onResend, loadingSession = false, showSteps = true,
 }: ChatWindowProps) {
   const { user } = useAuth();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -385,6 +500,13 @@ export function ChatWindow({
   const closeImage = useCallback(() => {
     setSavedImage(prev => { if (prev) URL.revokeObjectURL(prev.url); return null; });
   }, []);
+  useBackClose(!!savedImage, closeImage);
+  useEffect(() => {
+    if (!savedImage) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeImage(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [savedImage, closeImage]);
   const saveTableImage = useCallback(async (table: HTMLTableElement, notes: string[]) => {
     try {
       const img = await import('../lib/tableImage');
@@ -400,18 +522,22 @@ export function ChatWindow({
         toast('Gambar tabel tersimpan');
       }
     } catch {
-      toast('Gagal membuat gambar tabel');
+      toast('Gambar tabel gagal dibuat. Coba lagi.', 'error');
     }
   }, [selectedModel, toast]);
 
   const shareSavedImage = useCallback(async () => {
     if (!savedImage) return;
-    const img = await import('../lib/tableImage');
-    const res = await img.shareImage(savedImage.blob, savedImage.name);
-    if (res === 'shared') closeImage();
-    else if (res === 'unsupported') {
-      img.downloadBlob(savedImage.blob, savedImage.name);
-      toast('Gambar diunduh ke Files');
+    try {
+      const img = await import('../lib/tableImage');
+      const res = await img.shareImage(savedImage.blob, savedImage.name);
+      if (res === 'shared') closeImage();
+      else if (res === 'unsupported') {
+        img.downloadBlob(savedImage.blob, savedImage.name);
+        toast('Gambar diunduh ke Files');
+      }
+    } catch {
+      toast('Gambar gagal dibagikan. Coba lagi.', 'error');
     }
   }, [savedImage, closeImage, toast]);
   const pinnedRef = useRef(true);
@@ -434,7 +560,10 @@ export function ChatWindow({
     }
     saveFeedback({ userId: user.uid, messageId: id, rating: next, question, answer, model: selectedModel }).catch(() => {});
   }, []);
-  const togglePocket = useCallback((id: string) => latest.current.onTogglePocket?.(id), []);
+  const togglePocket = useCallback((id: string) => {
+    const result = latest.current.onTogglePocket?.(id);
+    if (fieldUI && result) toast(result === 'added' ? 'Ditambahkan ke Bookmark' : 'Dihapus dari Bookmark');
+  }, [toast]);
   const [openFigure, setOpenFigure] = useState<{ figure: ManualFigureRef; gallery: ManualFigureRef[] } | null>(null);
   const handleOpenFigure = useCallback((figure: ManualFigureRef, gallery?: ManualFigureRef[]) => {
     setOpenFigure({ figure, gallery: gallery?.length ? gallery : [figure] });
@@ -477,13 +606,15 @@ export function ChatWindow({
     const list = el?.querySelector('.chat-messages-list');
     if (!el || !list) return;
     const ro = new ResizeObserver(() => { if (pinnedRef.current) el.scrollTop = el.scrollHeight; });
-    ro.observe(list);
+    ro.observe(list, { box: 'border-box' });
+    ro.observe(el);
     return () => ro.disconnect();
   }, [hasMessages]);
 
   return (
+    <>
     <div
-      className="flex-1 bg-[var(--bg-app)] transition-colors duration-300 overflow-y-auto overflow-x-hidden scrollbar-hide"
+      className="chat-scroll flex-1 bg-[var(--bg-app)] overflow-y-auto overflow-x-hidden scrollbar-hide"
       ref={scrollRef}
       onScroll={handleScroll}
     >
@@ -495,12 +626,13 @@ export function ChatWindow({
             const isLast = idx === messages.length - 1;
             const showCursor = isStreaming && isLast && message.role === 'assistant';
             let prevUser = '';
-            if (message.role === 'assistant') {
+            if (isLast && message.role === 'assistant') {
               for (let i = idx - 1; i >= 0; i--) if (messages[i].role === 'user') { prevUser = messages[i].content; break; }
             }
             return (
+              <PartBoundary key={message.id} resetKey={showCursor}
+                fallback={<div className="msg-ai"><div className="ai-msg-wrap"><PlainAnswer text={message.content} /></div></div>}>
               <MessageItem
-                key={message.id}
                 message={message}
                 feedback={feedback[message.id] ?? null}
                 onFeedback={handleFeedback}
@@ -512,16 +644,19 @@ export function ChatWindow({
                 resendText={isLast ? prevUser : undefined}
                 onResend={onResend ? resend : undefined}
               />
+              </PartBoundary>
             );
           })}
-          {isTyping && <AnswerStatus events={agentEvents} photo={!!messages[messages.length - 1]?.attachments?.length} />}
+          {isTyping && <AnswerStatus timeline={fieldUI} events={agentEvents} photo={!!messages[messages.length - 1]?.attachments?.length} />}
         </div>
       )}
 
       {openFigure && (
-        <Suspense fallback={null}>
-          <FigureLightbox figure={openFigure.figure} figures={openFigure.gallery} onSelect={selectGalleryFigure} onClose={closeFigure} />
-        </Suspense>
+        <PartBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <FigureLightbox figure={openFigure.figure} figures={openFigure.gallery} onSelect={selectGalleryFigure} onClose={closeFigure} />
+          </Suspense>
+        </PartBoundary>
       )}
 
       <AnimatePresence>
@@ -565,9 +700,11 @@ export function ChatWindow({
           }}
           aria-label="Scroll ke bawah"
         >
-          <ChevronDown size={18} />
+          <ArrowDown size={20} aria-hidden="true" />
         </button>
       )}
     </div>
+    {showSteps && hasMessages && !isTyping && !isStreaming && <StepJump scrollRef={scrollRef} />}
+    </>
   );
 }

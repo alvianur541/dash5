@@ -1,8 +1,3 @@
--- Optimasi RPC RAG & Figure (26 Nov 2026) — aman dijalankan berulang di Supabase SQL Editor.
--- 1. match_documents_keyword_ranked mengembalikan id & metadata langsung (hilangkan 1 round-trip
---    lookup .in('content', ...) di retrieve.ts dan cegah HTTP 414 pada chunk panjang).
--- 2. match_manual_figures membatasi kandidat cabang embedding (ORDER BY <=> LIMIT 30) agar saat
---    embedding di-backfill penuh (2.000+ baris/model) tidak mengevaluasi cosine + trigram seluruh tabel.
 
 begin;
 

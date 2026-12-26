@@ -5,11 +5,19 @@ const SWIPE_MAX_DY = 60;
 const SWIPE_MAX_MS = 600;
 const SWIPE_EDGE = 40;
 
+function ownsSwipe(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('[role="dialog"], [role="alertdialog"], dialog, input, textarea')) return true;
+  const table = target.closest('.markdown-table-wrap');
+  return !!table && table.scrollLeft > 2;
+}
+
 export function useSwipeSidebar() {
   const [isCollapsed, setIsCollapsed] = useState(() => window.innerWidth < 768);
   const swipeRef = useRef<{ x: number; y: number; t: number } | null>(null);
 
   const onTouchStart = useCallback((e: React.TouchEvent) => {
+    if (e.touches.length > 1 || ownsSwipe(e.target)) { swipeRef.current = null; return; }
     const t = e.touches[0];
     swipeRef.current = { x: t.clientX, y: t.clientY, t: Date.now() };
   }, []);

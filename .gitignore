@@ -9,7 +9,7 @@ cloudrun/test/.build/
 .claude/
 .vscode/
 CLAUDE.md
-CLAUDE-HISTORY.md
+claude-history.md
 
 secrets/*
 !secrets/.gitkeep
@@ -17,7 +17,8 @@ secrets/*
 promo-backup-*.json
 supabase/data/
 
-# hasil tools/figures (aset manual Hitachi — jangan di-commit)
 /out/
 tools/figures/out/
 __pycache__/
+
+skills-lock.json

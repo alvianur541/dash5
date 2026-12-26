@@ -3,7 +3,7 @@ import { UNIT_MODELS } from './types';
 export type Lang = 'id' | 'en';
 
 const EN_RE = /\b(what|who|whose|how|why|when|where|which|could|would|should|do|does|did|is|are|was|were|please|tell|explain|show|about|the|and|for|i|i[’']m|i[’']ve|i[’']ll|i[’']d|am|it|it[’']s|its|my|this|that|these|have|has|had|been|not|still|so|you|your|we|they|with|to|of|but|if|there|already|using|checked|need|want|will|english)\b/gi;
-const ID_RE = /\b(apa|siapa|kenapa|mengapa|gimana|bagaimana|kapan|dimana|yang|itu|ini|nggak|ngga|tidak|bisa|tolong|kamu|aku|saya|untuk|dari|dengan|kalau|sudah|belum|saat|pakai|pake|ganti|masih|udah|gak|enggak|aja|dong|nih|sih|kok|ada|mau|coba|cek|harus|lagi|juga|atau|kalo|klo|dan|berapa|brp|pada|di|ke|semua|hasil|jika|jadi|terus|tapi|karena|nilai|apakah|mana|nya|kadang|terkadang|sering|selalu|ketika|setelah|sesudah|sebelum|sedang|kabel|mesin|nyala|mati|hidup|putus|bocor|lambat|lemah|tekanan|unitnya|seperti|sama)\b/gi;
+const ID_RE = /\b(cek(?:kan|in)|cari(?:kan|in)?|tampil(?:kan|in)|kirim(?:kan|in)?|harga(?:nya|ny)?|berat(?:nya|ny)?|enggak|apa|siapa|kenapa|mengapa|gimana|bagaimana|kapan|dimana|yang|itu|ini|nggak|ngga|tidak|bisa|tolong|kamu|aku|saya|untuk|dari|dengan|kalau|sudah|belum|saat|pakai|pake|ganti|masih|udah|gak|enggak|aja|dong|nih|sih|kok|ada|mau|coba|cek|harus|lagi|juga|atau|kalo|klo|dan|berapa|brp|pada|di|ke|semua|hasil|jika|jadi|terus|tapi|karena|nilai|apakah|mana|nya|kadang|terkadang|sering|selalu|ketika|setelah|sesudah|sebelum|sedang|kabel|mesin|nyala|mati|hidup|putus|bocor|lambat|lemah|tekanan|unitnya|seperti|sama)\b/gi;
 
 const hitung = (re: RegExp, t: string) => t.match(re)?.length ?? 0;
 
@@ -35,8 +35,8 @@ function pick<T>(lang: Lang, opts: { id: T; en: T }): T {
 
 export function langDirective(lang: Lang): string {
   return pick(lang, {
-    id: '[BAHASA: Teknisi menulis dalam bahasa Indonesia. Tulis SELURUH jawaban dalam bahasa Indonesia, walau jawaban sebelumnya berbahasa lain. Istilah teknis (nama komponen, part, sistem, gejala, besaran ukur, item monitor) TETAP English persis seperti di manual/katalog — jangan diterjemahkan dan jangan diberi padanan Indonesia. Salin part number, kode, angka, dan satuan persis.]',
-    en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English — headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly. Fixed labels from the instructions MUST be in English too: price table `| Part Number | Part Name | Qty | Price | Remarks |`; price status cells `Not available` / `Check failed, please resend` / `Type the PN to check`; note lines `Price source: Hexindoparts.com` and `Prices exclude VAT.`; promo dates in English (e.g. 5 November 2026 – 31 December 2026); check-step labels **Preparation**, **Condition**, **How to check**, **Result and action**; fault code labels **Description** · **Condition** · **Symptom on unit** · **Manual action**, headings `## Code X` and `### Check steps`.]',
+    id: '[BAHASA: Teknisi menulis dalam bahasa Indonesia. Tulis SELURUH jawaban dalam bahasa Indonesia, walau jawaban sebelumnya berbahasa lain. Kalimat, kondisi, cara cek, hasil, penyebab dan tindakan WAJIB diterjemahkan ke bahasa Indonesia walau data manual berbahasa Inggris; yang tetap English HANYA nama komponen/part/item monitor/besaran persis manual (kata benda), tanpa padanan Indonesia. Salin part number, kode, angka, dan satuan persis.]',
+    en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English — headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly. Fixed labels from the instructions MUST be in English too: price table `| Part Number | Part Name | Qty | Price | Remarks |`; price status cells `Not available` / `Check failed, please resend` / `Type the PN to check`; note lines `Price source: Hexindoparts.com` and `Prices exclude VAT.`; promo dates in English (e.g. 5 November 2026 – 31 December 2026); check-step labels **Before you start**, **Standard**, **If normal**, **If out of standard**, heading `### Next: check …`; fault code labels **Description** · **Condition** · **Symptom on unit** · **Manual action**, headings `## Code X` and `### Check steps`.]',
   });
 }
 
@@ -180,6 +180,13 @@ export const EXTERNAL_DIRECTIVE = (model: string): string =>
 - DILARANG menulis angka ukur/spec unit (torque, tekanan, PN, clearance, resistansi, tegangan, fault code); beri metode pembanding komponen kembaran + rujuk Technical Support Department.
 - Fokus: prinsip kerja, diagnosa aman, penyebab probable; sintesiskan ringkas ala rekan teknisi.
 - Cara mencari: kata kunci English komponen persis manual + tipe unit/engine; utamakan situs pabrikan (Hitachi, Isuzu, Yanmar, OEM) & training teknis; abaikan forum/marketplace/video dan merk lain.`;
+
+export const COMPANY_DIRECTIVE =
+  `[INFO PERUSAHAAN — telusuri Google Search] Pertanyaan tentang Hexindo Adiperkasa (cabang, alamat, kontak, jam buka, layanan, program), Hitachi Construction Machinery, LANDCROS, ConSite, atau Global e-Service. Info ini boleh untuk semua penanya, termasuk customer.
+- Utamakan situs resmi: hexindo-tbk.co.id, hitachicm.com dan situs resmi Hitachi lainnya. Media berita besar boleh untuk berita; abaikan forum, marketplace dan media sosial.
+- Alamat, nomor telepon, email dan jam buka ditulis PERSIS seperti di sumber. DILARANG menebak, melengkapi atau mengarang nomor/alamat. Kalau sumber tidak memuatnya, katakan belum ketemu dan arahkan ke hexindo-tbk.co.id atau kantor Hexindo terdekat.
+- Alamat cabang: nama cabang tebal, lalu alamat, telepon dan email sebagai butir pendek. Jawab ringkas, tanpa paragraf pengantar panjang.
+- Jangan memberi data teknis unit (angka spesifikasi, prosedur, fault code) dari web dalam jawaban ini.`;
 
 export const HYBRID_DIRECTIVE = (model: string, lemah: boolean): string =>
   `[SUMBER EKSTERNAL — PELENGKAP] Boleh telusuri web untuk melengkapi data manual di atas. ${lemah

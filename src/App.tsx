@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { fieldUI } from './lib/fieldUI';
 import { Sidebar } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { MessageInput } from './components/MessageInput';
@@ -7,11 +8,10 @@ import { LoginPage } from './components/LoginPage';
 import { PocketModal } from './components/PocketModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ModelSheet } from './components/ModelSheet';
-import { StatusBanner } from './components/StatusBanner';
+import { StatusNotice } from './components/StatusNotice';
 import { UnitModel } from './types';
-import { AlertCircle, Loader2, Menu, SquarePen, Sun, Moon, WifiOff, Wifi, RotateCw, ChevronDown, Camera, MessageCircleMore } from 'lucide-react';
+import { Loader2, Menu, SquarePen, ChevronDown } from 'lucide-react';
 import { m, AnimatePresence, useReducedMotion, type Variants, type TargetAndTransition } from 'motion/react';
-import { getGreeting, splitLastWord } from './lib/greeting';
 import { UnitIcon } from './components/UnitIcons';
 import { revealOrigin, clearRevealOrigin, lingkaran, type RevealOrigin } from './lib/revealOrigin';
 import { useAuth } from './components/AuthProvider';
@@ -21,6 +21,9 @@ import { usePocket } from './hooks/usePocket';
 import { useInputBarHeight } from './hooks/useInputBarHeight';
 import { useSwipeSidebar } from './hooks/useSwipeSidebar';
 import { useAppRefresh } from './hooks/useAppRefresh';
+import { useBackClose } from './hooks/useBackClose';
+import { useBusy } from './lib/appUpdate';
+import { pickNotice, textNotice } from './lib/notice';
 import { useChat } from './hooks/useChat';
 import { useModelSwitch } from './hooks/useModelSwitch';
 import { useLiveVoice } from './hooks/useLiveVoice';
@@ -30,10 +33,10 @@ const REVEAL_EASE = [0.65, 0, 0.35, 1] as const;
 type Arah = RevealOrigin | null;
 
 const appLayer: Variants = {
-  hidden: (o: Arah): TargetAndTransition => o ? { clipPath: lingkaran(o, 0) } : { opacity: 0, scale: 0.985, filter: 'blur(6px)' },
+  hidden: (o: Arah): TargetAndTransition => o ? { clipPath: lingkaran(o, 0) } : { opacity: 0, scale: 0.985 },
   show: (o: Arah): TargetAndTransition => o
     ? { clipPath: lingkaran(o, o.r), transition: { duration: 0.72, ease: REVEAL_EASE }, transitionEnd: { clipPath: 'none' } }
-    : { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.5, ease: SCREEN_EASE }, transitionEnd: { filter: 'none' } },
+    : { opacity: 1, scale: 1, transition: { duration: 0.5, ease: SCREEN_EASE } },
   exit: (o: Arah): TargetAndTransition => o
     ? { clipPath: [lingkaran(o, o.r), lingkaran(o, 0)], transition: { duration: 0.62, ease: REVEAL_EASE } }
     : { opacity: 0, scale: 0.97, filter: 'blur(8px)', transition: { duration: 0.34, ease: SCREEN_EASE } },
@@ -49,7 +52,7 @@ const LIVE_ENABLED = import.meta.env?.VITE_LIVE_VOICE_ENABLED === 'true';
 
 export default function App() {
   const { user, loading: authLoading } = useAuth();
-  const { isOnline, showOffline, showBackOnline } = useNetwork();
+  const { isOnline, drops, back } = useNetwork();
   const { theme, toggle: toggleTheme } = useTheme();
   const {
     selectedModel, setSelectedModel,
@@ -58,12 +61,13 @@ export default function App() {
     deleteConfirmId, setDeleteConfirmId, deleteAllConfirm, setDeleteAllConfirm,
     mountedRef, messagesRef, lastSentRef,
     stopStreaming, startNewSession, handleSelectSession,
-    confirmDelete, confirmDeleteAll, handleSendMessage, retryLast,
+    confirmDelete, confirmDeleteAll, handleSendMessage,
     liveUpsert, livePersist, refreshSessions,
   } = useChat(user, isOnline);
 
-  const onLiveEnd = useCallback((err?: string) => { livePersist(); if (err) setError(err); }, [livePersist, setError]);
-  const { phase: livePhase, active: liveActive, allowed: liveAllowed, start: liveStart, stop: liveStop, interrupt: liveInterrupt } = useLiveVoice(user?.uid, selectedModel, liveUpsert, livePersist, onLiveEnd, () => messagesRef.current);
+  const onLiveEnd = useCallback((err?: string) => { livePersist(); if (err) setError(textNotice(err)); }, [livePersist, setError]);
+  const { phase: livePhase, meterRef, active: liveActive, allowed: liveAllowed, start: liveStart, stop: liveStop } = useLiveVoice(user?.uid, selectedModel, liveUpsert, livePersist, onLiveEnd, () => messagesRef.current);
+  const clearError = useCallback(() => setError(null), [setError]);
   const startLive = useCallback(() => { setError(null); void liveStart(); }, [liveStart, setError]);
   const newChat = useCallback(() => { liveStop(); startNewSession(); }, [liveStop, startNewSession]);
   const selectSession = useCallback((id: string) => { liveStop(); return handleSelectSession(id); }, [liveStop, handleSelectSession]);
@@ -80,14 +84,18 @@ export default function App() {
   const { modelSheet, setModelSheet, switchConfirm, setSwitchConfirm, handleSelectModel, confirmSwitch } =
     useModelSwitch({ selected: selectedModel, hasMessages: messages.length > 0, onSwitch: onSwitchUnit });
 
-  function openModels(button: HTMLButtonElement) {
+  const openModels = useCallback((button: HTMLButtonElement) => {
     unitTrigger.current = button;
     setModelSheet(true);
-  }
+  }, [setModelSheet]);
 
   const { isCollapsed: isSidebarCollapsed, setIsCollapsed: setIsSidebarCollapsed, onTouchStart, onTouchEnd } = useSwipeSidebar();
   useEffect(() => { if (!isSidebarCollapsed) refreshSessions(); }, [isSidebarCollapsed, refreshSessions]);
+  useBackClose(!!user && !isSidebarCollapsed && window.innerWidth < 768, () => setIsSidebarCollapsed(true));
+  const toggleSidebar = useCallback(() => setIsSidebarCollapsed(v => !v), [setIsSidebarCollapsed]);
+  const askDeleteAll = useCallback(() => setDeleteAllConfirm(true), [setDeleteAllConfirm]);
   const { isRefreshing, refresh: handleRefresh } = useAppRefresh();
+  useBusy('chat', !!user && (messages.length > 0 || isTyping || isStreaming || loadingSession || liveActive));
 
   const mainRef = useRef<HTMLElement | null>(null);
   const inputBarRef = useRef<HTMLDivElement | null>(null);
@@ -111,7 +119,7 @@ export default function App() {
         {screen === 'loading' ? (
           <m.div key="loading" className="screen-layer flex items-center justify-center bg-[var(--bg-app)]"
             exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-            <Loader2 className="w-10 h-10 text-[var(--accent-main)] animate-spin" />
+            <Loader2 className="w-10 h-10 text-[var(--accent-ink)] animate-spin" />
           </m.div>
         ) : !user ? (
           <m.div key="login" className="screen-layer is-login bg-[var(--bg-app)]" variants={loginLayer} exit="exit">
@@ -120,7 +128,7 @@ export default function App() {
         ) : (
           <m.div key={`app-${user.uid}`} className="screen-layer is-app screen-app"
             custom={arah} variants={appLayer} initial="hidden" animate="show" exit="exit">
-            {renderApp(user.uid, (user.displayName || 'Operator').split(' ')[0])}
+            {renderApp(user.uid, (user.displayName || '').trim().split(/\s+/)[0] || 'Operator')}
           </m.div>
         )}
       </AnimatePresence>
@@ -129,10 +137,11 @@ export default function App() {
 
   function renderApp(userUid: string, userName: string) {
   const welcome = !messages.length && !isTyping && !loadingSession;
-  const [greetingHead, greetingTail] = splitLastWord(getGreeting({ name: userName || 'Operator' }));
+  const notice = pickNotice({ online: isOnline, drops, back, error });
   return (
     <>
-    <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="relative flex h-full overflow-hidden transition-colors duration-400 bg-[var(--bg-app)] text-[var(--text-primary)]" data-field-ui={fieldUI || undefined}
+      onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <Sidebar
         selectedModel={selectedModel}
         modelsOpen={modelSheet}
@@ -142,18 +151,21 @@ export default function App() {
         currentSessionId={currentSessionId}
         onSelectSession={selectSession}
         onDeleteSession={setDeleteConfirmId}
-        onDeleteAllSessions={() => setDeleteAllConfirm(true)}
+        onDeleteAllSessions={askDeleteAll}
         isCollapsed={isSidebarCollapsed}
-        onToggle={() => setIsSidebarCollapsed(v => !v)}
+        onToggle={toggleSidebar}
         theme={theme}
         onThemeToggle={toggleTheme}
+        onRefresh={handleRefresh}
+        refreshing={isRefreshing}
         pocketItems={pocket.pocket}
         onOpenPocketItem={pocket.setPocketView}
         onDeletePocketItem={pocket.remove}
         isOffline={!isOnline}
       />
 
-      <main ref={mainRef} className="flex-1 flex flex-col overflow-hidden min-w-0 relative" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <main ref={mainRef} className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
+        <div className="welcome-glow" data-on={(welcome && !liveActive) || undefined} aria-hidden="true" />
         <AnimatePresence>
           {isSidebarCollapsed && (
             <m.div
@@ -163,16 +175,10 @@ export default function App() {
               transition={{ duration: 0.2 }}
               className="shrink-0 topbar-native"
             >
-              <div className="flex items-center gap-1">
-                <button onClick={() => setIsSidebarCollapsed(false)} className="topbar-hamburger" aria-label="Buka sidebar">
-                  <Menu size={18} />
-                </button>
-                <button onClick={handleRefresh} className="topbar-hamburger" aria-label="Refresh aplikasi (ambil versi terbaru)" disabled={isRefreshing}>
-                  <RotateCw size={16} className={isRefreshing ? 'animate-spin' : ''} />
-                </button>
-              </div>
-              <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelSheet}>
-                <UnitIcon model={selectedModel} width={26} />
+              <button onClick={() => setIsSidebarCollapsed(false)} className="topbar-hamburger" aria-label="Buka sidebar">
+                <Menu size={21} />
+              </button>
+              <button className="topbar-center" onClick={e => openModels(e.currentTarget)} aria-label={`${selectedModel}, ganti unit`} aria-haspopup="dialog" aria-expanded={modelSheet}>
                 <span className="topbar-model-slot">
                   <AnimatePresence mode="popLayout" initial={false}>
                     <m.span key={selectedModel} className="topbar-model-name"
@@ -184,36 +190,15 @@ export default function App() {
                 </span>
                 <ChevronDown size={14} className="text-[var(--text-muted)]" />
               </button>
-              <div className="flex items-center gap-2">
-                <button onClick={toggleTheme} className="topbar-hamburger" aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}>
-                  {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-                </button>
-                <button onClick={newChat} className="topbar-newchat" aria-label="Chat baru">
-                  <SquarePen size={16} />
-                </button>
-              </div>
+              <button onClick={newChat} className="topbar-newchat" aria-label="Chat baru">
+                <SquarePen size={19} />
+              </button>
             </m.div>
           )}
         </AnimatePresence>
         {isSidebarCollapsed && <div className="topbar-spacer" aria-hidden="true" />}
 
-        <StatusBanner id="offline" show={showOffline} tone="warn" icon={<WifiOff size={13} />}
-          action={<span className="status-pulse w-2 h-2 rounded-full bg-amber-400 shrink-0" />}>
-          <strong className="font-semibold">Sinyal hilang</strong> — Riwayat tersedia. Chat aktif kembali saat sinyal pulih.
-        </StatusBanner>
-        <StatusBanner id="online" show={showBackOnline} tone="ok" icon={<Wifi size={13} />}>
-          <strong className="font-semibold">Sinyal kembali</strong> — Koneksi aktif, siap bertanya lagi.
-        </StatusBanner>
-
-        <StatusBanner id="error" show={!!error} tone="error" icon={<AlertCircle size={15} />}
-          action={<div className="flex items-center gap-3">
-            {lastSentRef.current && !isTyping && !isStreaming && (
-              <button onClick={() => { setError(null); retryLast(); }} className="font-semibold">Kirim ulang</button>
-            )}
-            <button onClick={() => setError(null)} className="opacity-70 hover:opacity-100">Tutup</button>
-          </div>}>
-          {error}
-        </StatusBanner>
+        <StatusNotice notice={notice} onClear={clearError} />
 
         {!welcome && <ChatWindow
           key={`${userUid}:${currentSessionId ?? "new"}`}
@@ -226,35 +211,30 @@ export default function App() {
           agentEvents={agentEvents}
           onResend={text => handleSendMessage(text)}
           loadingSession={loadingSession}
+          showSteps={!liveActive}
         />}
 
         {welcome && (
           <section className="welcome-stage" aria-labelledby="welcome-title">
             <header className="welcome-header">
-              <UnitIcon key={selectedModel} model={selectedModel} width={224} />
-              <h1 id="welcome-title" style={{ '--len': greetingHead.length + greetingTail.length } as CSSProperties}>
-                {greetingHead}
-                <span className="welcome-title-tail">{greetingTail}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore size={18} strokeWidth={2} /></span></span>
-              </h1>
-              <p className="welcome-subtitle">
-                Tanya <em>fault code</em>, <em>part number</em>, <em>spesifikasi teknis</em>,{' '}
-                <span className="welcome-photo-action">atau kirim{' '}
-                  <button type="button" className="welcome-chip" onClick={() => window.dispatchEvent(new Event('dash:pick-photo'))}>
-                    <Camera size={13} strokeWidth={2.2} aria-hidden="true" /> Foto monitor
-                  </button>
-                </span>
-              </p>
+              <button type="button" className="welcome-swap" onClick={e => openModels(e.currentTarget)}
+                aria-label={`Ganti unit, sekarang ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelSheet}>
+                <UnitIcon key={selectedModel} model={selectedModel} width={224} priority />
+              </button>
+              <h1 id="welcome-title"><span>Hai {userName},</span> <span>apa yang perlu kita cek&nbsp;?</span></h1>
             </header>
           </section>
         )}
 
         <div ref={inputBarRef} className="input-bar-float">
           {liveActive ? (
-            <LiveBar phase={livePhase} unit={selectedModel} onStop={liveStop} onInterrupt={liveInterrupt} />
+            <LiveBar meterRef={meterRef} phase={livePhase} onStop={liveStop} />
           ) : (
             <MessageInput
+              welcome={welcome}
               key={userUid}
               onSendMessage={handleSendMessage}
+              restore={error?.retry ? lastSentRef.current : null}
               disabled={isTyping}
               selectedModel={selectedModel}
               isOffline={!isOnline}
@@ -277,7 +257,7 @@ export default function App() {
       <ConfirmDialog
         open={!!switchConfirm}
         title={`Ganti ke ${switchConfirm}?`}
-        body={`Chat ini tetap tersimpan di riwayat. Percakapan baru dimulai untuk unit ${switchConfirm}.`}
+        body="Chat ini tetap tersimpan di riwayat."
         confirmLabel="Ganti unit"
         onConfirm={confirmSwitch}
         onCancel={() => setSwitchConfirm(null)}
@@ -285,7 +265,7 @@ export default function App() {
       <ConfirmDialog
         open={deleteAllConfirm}
         title="Hapus semua riwayat?"
-        body="Seluruh riwayat hilang dari akunmu dan tidak bisa dikembalikan. Data percakapan tetap disimpan Hexindo untuk peningkatan layanan."
+        body="Tidak bisa dikembalikan. Datanya tetap disimpan Hexindo."
         confirmLabel="Hapus Semua"
         danger
         onConfirm={confirmDeleteAll}
@@ -294,7 +274,7 @@ export default function App() {
       <ConfirmDialog
         open={!!deleteConfirmId}
         title="Hapus percakapan?"
-        body="Percakapan hilang dari riwayatmu dan tidak bisa dikembalikan. Datanya tetap disimpan Hexindo untuk peningkatan layanan."
+        body="Tidak bisa dikembalikan. Datanya tetap disimpan Hexindo."
         confirmLabel="Hapus"
         danger
         onConfirm={confirmDelete}

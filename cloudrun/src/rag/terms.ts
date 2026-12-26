@@ -161,6 +161,7 @@ const EXPAND: Record<string, string> = {
   torsi: 'torque', kecepatan: 'speed', tegangan: 'voltage', resistansi: 'resistance',
   hambatan: 'resistance', tahanan: 'resistance', arus: 'current',
   perawatan: 'maintenance', servis: 'service',
+  velg: 'wheel disc', velk: 'wheel disc', pelek: 'wheel disc', peleg: 'wheel disc', ban: 'tire',
   sistem: 'system', kopling: 'clutch', rem: 'brake', rantai: 'track link',
   maju: 'forward transmission', mundur: 'reverse transmission', transmisi: 'transmission clutch',
   cyl: 'cylinder', cyls: 'cylinders', cilinder: 'cylinder',
@@ -209,7 +210,7 @@ const TECH_TERMS = new Set([
   'cycle', 'time', 'working', 'range', 'ranges', 'standard', 'specification', 'specifications',
   'tightening', 'removal', 'installation', 'disassembly', 'reassembly', 'adjustment', 'inspection',
   'service', 'maintenance', 'interval', 'schedule', 'operational', 'performance', 'consumption',
-  'price', 'promo', 'part', 'parts', 'number', 'assembly',
+  'price', 'promo', 'part', 'parts', 'number', 'assembly', 'tire', 'wheel',
 ]);
 
 export const STOP_WORDS = new Set([
@@ -221,7 +222,7 @@ export const STOP_WORDS = new Set([
 ]);
 
 export const SYMPTOM_RE = new RegExp([
-  '\\b(?:ngga?k?|nggak|gak|ga|tidak|tdk|tak|kurang|belum)\\s+(?:bisa|mau|jalan|nyala|hidup|kuat|normal|berfungsi|fungsi|bekerja|kerja|keluar|naik|turun|stabil|respon\\w*)\\b',
+  '\\b(?:e?ngga?k?|nggak|gak|ga|tidak|tdk|tak|kurang|belum)\\s+(?:bisa|mau|(?:ber)?gerak|jalan|nyala|hidup|kuat|normal|berfungsi|fungsi|bekerja|kerja|keluar|naik|turun|stabil|respon\\w*)\\b',
   '\\b(?:mati\\w*|mogok|macet|lambat|lemot|lemah|loyo|bocor|rembes|overheat\\w*|panas|rusak|error|eror|trouble\\w*|alarm|warning|buzzer|indikator|bunyi|berisik|getar\\w*|goyang|tersendat|mbrebet|brebet|selip|slip|n?gedrop|drop(?:s|ped|ping)?|anjlok|ngempos|asap|berasap|ngasep|hunting|melorot|kedip\\w*|blank|restart|gangguan|keluhan)\\b',
   '\\b(?:susah|sulit)\\s+(?:start|hidup|nyala|distarter)\\b|\\bnaik\\s+turun\\b|\\bturun\\s+sendiri\\b|\\bberat\\s+sebelah\\b|\\b(?:stir|setir|steering)\\s+berat\\b',
   '\\bnot\\s+(?:work\\w*|operat\\w*|start\\w*|mov\\w*|rotat\\w*|function\\w*)\\b|\\b(?:slow|weak|low\\s+power|hard\\s+start\\w*|stall\\w*|leak\\w*|nois[ey]|abnormal|faulty|malfunction\\w*|fail\\w*|hunts?|hunting|drifts?|vibrat\\w*|intermittent\\w*|smoke|does\\s*n[o\']t|won\'t)\\b',
@@ -250,6 +251,8 @@ const WORKSHOP_PHRASES: Array<[RegExp, string]> = [
   [/\bkruk\s+as\b/gi, 'crankshaft'],
   [/\bnoken\s+as\b/gi, 'camshaft'],
   [/\broda\s+gila\b/gi, 'flywheel'],
+  [/\bban\s+luar(?:nya|ny)?\b/gi, 'tire'],
+  [/\b(?:velg|velk|pelek|peleg)\s+ban(?:nya|ny)?\b/gi, 'wheel disc'],
   [/\bmetal\s+jalan\b/gi, 'connecting rod bearing'],
   [/\bmetal\s+duduk\b/gi, 'main bearing'],
   [/\bkuku\s+bucket\b|\bgigi\s+bucket\b|\bbucket\s+teeth\b/gi, 'bucket tooth'],
@@ -298,6 +301,7 @@ const WORKSHOP_WORDS: Record<string, string> = {
   spek: 'specification', suhu: 'temperature', temperatur: 'temperature', putaran: 'rpm',
   torsi: 'torque', kecepatan: 'speed', tegangan: 'voltage', resistansi: 'resistance',
   hambatan: 'resistance', tahanan: 'resistance', arus: 'current', rantai: 'track',
+  velg: 'wheel disc', velk: 'wheel disc', pelek: 'wheel disc', peleg: 'wheel disc', ban: 'tire', roda: 'wheel',
   berat: 'weight', bobot: 'weight', panjang: 'length', lebar: 'width', tinggi: 'height',
   tebal: 'thickness', dimensi: 'dimensions', ukuran: 'dimensions',
   depan: 'front', belakang: 'rear', atas: 'upper', bawah: 'lower', kiri: 'left', kanan: 'right',

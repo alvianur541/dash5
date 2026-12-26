@@ -1,14 +1,15 @@
 import { deps } from './deps';
 import type { ManualFigureRef } from './types';
 import type { FigureIntent, FigurePurpose } from './intent';
-import { extractCatalogCode, manualAssemblies, singleManualAssembly } from './rag/terms';
+import { extractCatalogCode, manualAssemblies, manualTestPoints, singleManualAssembly } from './rag/terms';
 
 export type { ManualFigureRef };
 
-export interface FigureCandidate {
+interface FigureCandidate {
   id: string; kind: string; title: string; fig_code: string | null; doc_name: string; kategori: string;
   page_num: number; storage_path: string; part_numbers: string[]; keywords: string[]; caption: string;
   width: number; height: number; focus: number[][] | null; legend?: string | null;
+  exact_photo_pn?: boolean;
   pn_hit: boolean; lex_rank: number; trgm_sim: number; cos_sim: number | null;
 }
 
@@ -23,9 +24,9 @@ export interface FigureResult {
   kandidat?: FigureCandidate[];
 }
 
-export const MAX_FIGURES = 2;
+const MAX_FIGURES = 2;
 export const MAX_PHOTO_FIGURES = 12;
-export const MAX_SUGGESTIONS = 3;
+const MAX_SUGGESTIONS = 3;
 export const FIGURE_TIMEOUT_MS = Number(process.env.MANUAL_FIGURES_TIMEOUT_MS) || 3000;
 
 const hangatSampai = new Map<string, number>();
@@ -67,9 +68,19 @@ const chipKey = (t: string) => norm(judulRingkas(t).split(/\s+—\s+/)[0].replac
 const grupAssy = (c: FigureCandidate) => `${c.kategori}|${c.title.replace(/\s+—\s+gambar urai.*$/, '')}`;
 const katalogParts = (kategori: string) => kategori === 'PARTS CATALOG' || kategori === 'ENGINE PARTS CATALOG';
 
+function cocokUnit(c: FigureCandidate, model?: string): boolean {
+  if (!model) return true;
+  const folder = c.storage_path?.split('/')[0] ?? '';
+  const normalize = (s: string) => s.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  if (/^(?:zx|zw|kcm)[-_ ]?\d/i.test(folder) && c.storage_path.includes('/') && normalize(folder) !== normalize(model)) return false;
+  return !!c.title && !unitLain(c.title, model);
+}
+
 function unitLain(title: string, model?: string): boolean {
-  const asal = /^(?:ZX|ZAXIS)\s*(\d{2,3})/i.exec(model ?? '')?.[1];
-  const disebut = [...title.matchAll(/\b(?:ZX|ZAXIS)\s*(\d{2,3})[A-Z]*/gi)].map(m => m[1]);
+  const families = (s: string) => [...s.matchAll(/\b(ZX|ZAXIS|ZW|KCM)[\s-]*(\d{2,3})[A-Z]*/gi)]
+    .map(m => m[1].toUpperCase().replace('ZAXIS', 'ZX') + m[2]);
+  const asal = families(model ?? '')[0];
+  const disebut = families(title);
   return !!asal && disebut.length > 0 && !disebut.includes(asal);
 }
 
@@ -82,16 +93,18 @@ const PROSEDUR: Partial<Record<FigurePurpose, RegExp>> = {
 };
 
 const TAG_SALAH_MESIN = new Set(['main pump', 'pompa utama', 'pompa hidrolik', 'pompa pilot', 'jok', 'kursi']);
-const SPEC_FIGURE_RE = /\b(?:dimensions?|working ranges?|specifications?|maintenance standards?|pin and bushing|lifting capacit\w*|refill capacit\w*|component weights?|operating weight|tightening|torque)\b/i;
+const POMPA_LAIN_RE = /\b(?:fuel|feed|coolant|water|oil|priming|vacuum|refuell?ing|injection|lube|grease|fan|emergency steering|charging)[\s_-]+pump\b/i;
+const PERFORMANCE_TEST_RE = /\((?:machine|operational) performance test\)/i;
+const SPEC_FIGURE_RE = /\b(?:dimensions?|working ranges?|specifications?|maintenance standards?|pin and bushing|lifting capacit\w*|refill capacit\w*|component weights?|operating weight|tightening|torque|p-?q diagram)\b/i;
 
 function bobotMesin(p: FigurePurpose, t: string): number {
   switch (p) {
-    case 'bongkar': return /disassembl|remov/i.test(t) ? 6 : 3;
-    case 'rakit': return /reassembl|install/i.test(t) ? 6 : 3;
+    case 'bongkar': return /disassembl|remov/i.test(t) ? 6 : /reassembl|install/i.test(t) ? -2 : 3;
+    case 'rakit': return /reassembl|install/i.test(t) ? 6 : /disassembl|remov/i.test(t) ? -2 : 3;
     case 'lepas_pasang': return /troubleshooting/i.test(t) ? -4 : /remov|install|disassembl|reassembl/i.test(t) ? 6 : 0;
     case 'tes': return /measur|adjust|inspect|timing|clearance|test|compression|depression|contact width|correction/i.test(t) ? 5 : 1;
     case 'troubleshooting': return /troubleshooting/i.test(t) ? 6 : 1;
-    case 'spesifikasi': return /standard|specification|torque|fixing nuts and bolts|depression|contact width/i.test(t) ? 5 : 0;
+    case 'spesifikasi': return /standard|specification|torque|tightening|fixing nuts and bolts|depression|contact width/i.test(t) ? 5 : /reassembl|install/i.test(t) ? 3 : /disassembl|remov/i.test(t) ? -1 : 0;
     case 'perawatan': return /clearance|timing|fuel system|strainer|filter/i.test(t) ? 3 : 0;
     case 'letak': return /external view|major components/i.test(t) ? 3 : -2;
     case 'cara_kerja': return /fuel system|lubricat|cooling/i.test(t) ? 2 : -1;
@@ -101,7 +114,26 @@ function bobotMesin(p: FigurePurpose, t: string): number {
   }
 }
 
+const FS_RE = /\s·\s+Function & Structure\b/;
+const CA_RE = /\s·\s+Check & Adjustment\b/;
+const GRUP_SHOP_RE = /\s·\s+(?:Function & Structure|Check & Adjustment)\b.*$/;
+
+function bobotShopManual(p: FigurePurpose, title: string): number | null {
+  const fs = FS_RE.test(title), ca = CA_RE.test(title);
+  if (!fs && !ca) return null;
+  const listrik = /Electrical Group/.test(title);
+  switch (p) {
+    case 'cara_kerja': return fs ? 5 : -4;
+    case 'troubleshooting': return ca ? 4 : 2;
+    case 'tes': return ca ? 5 : 0;
+    case 'wiring': return listrik && fs ? 2 : -4;
+    default: return null;
+  }
+}
+
 function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
+  const shop = c.kategori === 'WORKSHOP MANUAL' ? bobotShopManual(p, c.title) : null;
+  if (shop !== null) return shop;
   const op = /operational principle/i.test(c.kategori), cd = /circuit/i.test(c.kategori);
   const ws = c.kategori === 'WORKSHOP MANUAL', ts = c.kategori === 'TROUBLESHOOTING', pc = katalogParts(c.kategori);
   const om = c.kategori === 'OPERATOR MANUAL';
@@ -113,28 +145,59 @@ function bobotSumber(p: FigurePurpose, c: FigureCandidate): number {
     case 'letak': return layout ? 5 : cd && c.kind === 'component' ? 1 : om ? 1 : ws || pc ? -2 : 0;
     case 'cara_kerja': return op && !layout ? 5 : cd ? 2 : ts ? 0 : layout ? -1 : -4;
     case 'wiring': return cd ? (c.kind === 'connector' ? 2 : 4) : op || ts ? 1 : -4;
-    case 'konektor': return cd ? (c.kind === 'connector' ? 6 : 2) : ts ? 1 : op ? 0 : -4;
-    case 'bongkar': case 'rakit': case 'lepas_pasang': return ws ? (PROSEDUR[p]!.test(c.title) ? 6 : 3) : pc ? 0 : -3;
+    case 'konektor': return cd ? (c.kind === 'connector' ? 6 : 2) : ts ? (/connector|harness|wiring|check/i.test(c.title) ? 1 : -4) : op ? 0 : -4;
+    case 'bongkar': case 'rakit': case 'lepas_pasang': return ws ? (PROSEDUR[p]!.test(c.title) ? 6 : 3) : pc ? 2 : ts ? -4 : -3;
     case 'urai': return (pc || c.kategori === 'TECHNICAL NEWS') && c.kind === 'exploded' ? 6 : -3;
     case 'tes': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 3 : 5) : ws ? 0 : op ? 0 : -3;
     case 'troubleshooting': return ts ? (/\btroubleshooting\b/i.test(c.title) ? 5 : 3) : op && !layout ? 2 : cd ? 1 : -4;
     case 'foto_unit': return -6;
-    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : ws && c.keywords.includes('maintenance standard') ? 5 : ws && /^Removal and Installation\b/i.test(c.title) ? 1 : -4;
+    case 'spesifikasi': return SPEC_FIGURE_RE.test(c.title) ? 6 : ws && c.keywords.includes('maintenance standard') ? 5
+      : ts && PERFORMANCE_TEST_RE.test(c.title) ? 5 : ws && /^Removal and Installation\b/i.test(c.title) ? 1 : -4;
     case 'perawatan': case 'pengoperasian': return om ? 5 : -2;
     default: return op ? 2 : cd ? 1 : ws || pc ? -2 : 0;
   }
 }
 
+function figurePoints(it: FigureIntent): string[] {
+  if (it.fullSheet || it.partNumbers.length || it.purpose === 'foto_unit') return [];
+  return it.points?.length ? it.points : manualTestPoints(it.component);
+}
+
+function matchLabel(component: string, legend?: string | null): string | undefined {
+  if (!legend || component.includes('+')) return;
+  const subject = norm(component);
+  if (kata(component).length < 2) return;
+  return legend.split(/;\s+/).find(item => norm(item.replace(/^\s*[\da-z]+[.:-]\s*/i, '')) === subject);
+}
+
+function sensorLocation(words: string[], purpose: FigurePurpose): boolean {
+  return purpose === 'letak' && words.includes('sensor') && words.some(w => !GENERIK.has(w));
+}
+
+function sameLabel(words: string[], label: string): boolean {
+  const text = norm(label);
+  return words.every(w => ada(w, text));
+}
+
+function sensorLabels(words: string[], legend?: string | null): string[] {
+  return legend?.split(/;\s*|\n/).filter(label => sameLabel(words, label)) ?? [];
+}
+
 interface Nilai { c: FigureCandidate; skor: number }
 
 function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, model?: string): Nilai | null {
-  if (unitLain(c.title, model)) return null;
+  if (!cocokUnit(c, model)) return null;
   if (it.source && c.kategori !== it.source && !(it.source === 'TECHNICAL MANUAL' && ['OPERATIONAL PRINCIPLE', 'TROUBLESHOOTING'].includes(c.kategori))) return null;
-  if (it.detail && !it.detail.test(`${c.title} ${c.caption ?? ''}`)) return null;
+  if (it.detail && !it.detail.test(`${c.title} ${c.fig_code ?? ''} ${c.caption ?? ''}`)) return null;
   if (it.purpose === 'cara_kerja' && !c.pn_hit && /\b(?:adjustment|inspection|test) procedure\b/i.test(c.title)) return null;
+  if (model === ZX138 && c.kategori === 'WORKSHOP MANUAL') {
+    if (it.purpose === 'bongkar' && /^Assembly of\b/i.test(c.title)) return null;
+    if (it.purpose === 'rakit' && /^Disassembly of\b/i.test(c.title)) return null;
+  }
   if (it.purpose === 'cara_kerja' && /\bflow combiner\b/i.test(it.component) && /\bauxiliary flow combiner\b/i.test(c.title)
       && !/\baux(?:iliary)?\b/i.test(it.component) && !it.optional) return null;
   if (it.partNumbers.length && (it.purpose === 'urai' || it.purpose === 'foto_unit') && !c.pn_hit) return null;
+  if (it.purpose === 'urai' && (c.kind === 'connector' || /circuit/i.test(c.kategori) || c.kategori === 'TROUBLESHOOTING')) return null;
   if (c.kategori === FOTO_PART && !c.pn_hit && !words.length) return null;
   if (it.purpose === 'foto_unit' && words.some(w => w === 'kyb' || w === 'hengli')
       && !words.filter(w => w === 'kyb' || w === 'hengli').some(w => ada(w, norm(c.title)))) return null;
@@ -146,13 +209,24 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
   if (c.kind === 'sheet' && /circuit/i.test(c.kategori) && !it.fullSheet) return null;
   if (c.kategori === 'ENGINE MANUAL' && it.system === 'hidrolik') return null;
   if (c.kategori === 'ENGINE PARTS CATALOG' && it.system === 'hidrolik' && !c.pn_hit) return null;
-  if (c.kategori === 'ENGINE MANUAL' && it.purpose === 'tes' && /\bspecial tool:/i.test(c.title)
+  if (c.kategori === 'ENGINE MANUAL' && !c.pn_hit && /\bspecial tool:/i.test(c.title)
     && !/\b(?:special tool|sst|tool number|installer|remover)\b/i.test(it.component)) return null;
   if (it.purpose === 'spesifikasi' && /\bworking range\b/i.test(it.component) && !/\bworking ranges?\b/i.test(c.title)) return null;
+  if (it.purpose === 'spesifikasi' && it.show !== 'explicit' && !it.component.trim() && !c.pn_hit) return null;
   const w = tabelSeri ? 6 : bobotSumber(it.purpose, c);
   if (w <= -4 && !c.pn_hit) return null;
-  const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : '';
-  const kw = c.kategori === 'ENGINE MANUAL' ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
+  const points = figurePoints(it);
+  if (points.length) {
+    const present = manualTestPoints(c.title + '\n' + (c.legend ?? ''));
+    if (!points.every(p => present.includes(p))) return null;
+  }
+  const sensor = c.kind === 'component' && !c.pn_hit && !it.component.includes('+') && sensorLocation(words, it.purpose);
+  const sensorLabel = sensor && sensorLabels(words, c.legend)[0];
+  if (sensor && !sensorLabel && !sameLabel(words, judulRingkas(c.title)) && !c.keywords.some(k => sameLabel(words, k))) return null;
+  const labelMatch = sensorLabel || c.kind === 'component' && (points.length || (it.matchHeading && it.detail) || it.purpose === 'letak')
+    && matchLabel(it.component, c.legend);
+  const legend = c.kind === 'exploded' && c.legend ? ` ${c.legend}` : labelMatch ? ` ${labelMatch}` : '';
+  const kw = c.kategori === 'ENGINE MANUAL' || POMPA_LAIN_RE.test(c.title) ? c.keywords.filter(k => !TAG_SALAH_MESIN.has(k)) : c.keywords;
   const assembly = it.assembly ?? singleManualAssembly(it.component);
   if (assembly && !c.pn_hit) {
     const titleAssemblies = manualAssemblies(c.title);
@@ -160,13 +234,17 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (!titleAssemblies.length && it.purpose === 'cara_kerja' && !manualAssemblies(kw.join(' ')).includes(assembly)) return null;
   }
   if (!c.pn_hit && /\balarm\b/i.test(c.title) && !/\b(?:alarm|buzzer|warning)\b/i.test(it.component)) return null;
-  const hay = norm(`${c.title} ${kw.join(' ')} ${c.fig_code ?? ''}${legend}`);
+  const hay = norm(`${c.title.replace(GRUP_SHOP_RE, '')} ${kw.join(' ')} ${c.fig_code ?? ''}${legend}`);
   const judul = norm(judulRingkas(c.title));
   if (it.purpose === 'troubleshooting' && /\((?:component|machine performance|operational performance) test\)/i.test(c.title)) {
     const subject = kata(c.title.split(/\s+(?:—|\()/)[0]);
     if (!subject.length || !subject.every(word => ada(word, norm(it.component)))) return null;
   }
-  if (it.matchHeading && !it.component.split('+').some(subject => judul.includes(norm(subject)))) return null;
+  if (it.matchHeading && !labelMatch && !it.component.split('+').some(subject => judul.includes(norm(subject)))) return null;
+  if (!c.pn_hit && words.length >= 2 && /—\s*bagian\b/i.test(c.title)) {
+    const potong = [...c.title.split(/[,:—]/), ...kw].map(x => norm(x));
+    if (!potong.some(seg => words.every(x => ada(x, seg)))) return null;
+  }
   const hit = words.filter(x => ada(x, hay));
   const inti = words.filter(x => !GENERIK.has(x));
   if (c.kategori === 'ENGINE MANUAL' && !c.pn_hit && inti.length) {
@@ -174,6 +252,14 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (!inti.some(x => ada(x, subjek))) return null;
     if (it.purpose === 'tes' && /— langkah/i.test(c.title) && !inti.some(x => ada(x, judul))
       && inti.some(x => ada(x, norm(c.title.split(/— langkah/i)[1])))) return null;
+  }
+  const label = /—\s*Figure\s+[\w.-]+:\s*(.+)$/i.exec(c.title)?.[1];
+  if (label && !c.pn_hit && words.length) {
+    const labelWords = [...new Set(kata(label))].filter(x => x.length >= 3);
+    const sama = labelWords.filter(x => words.some(w => ada(w, ` ${x} `) || ada(x, ` ${w} `)));
+    const asing = labelWords.filter(x => !sama.includes(x) && !GENERIK.has(x));
+    const pengikat = (x: string) => /^(?:bolts?|nuts?|screws?|washers?|gaskets?|o ?rings?|clamps?|pins?)$/.test(x);
+    if (sama.length && sama.every(pengikat) && asing.filter(x => !pengikat(x)).length >= 2) return null;
   }
   const cov = words.length ? hit.length / words.length : 0;
   const semanticMatch = (c.cos_sim ?? 0) >= 0.72 && inti.length > 0 && inti.every(x => ada(x, hay));
@@ -187,6 +273,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (/\b(?:foto (?:sampul|pembuka)|tampak (?:depan|samping|belakang)|cover photo)\b/i.test(c.title)) skor += 3;
     if (/\b(?:pabrik|lini perakitan|assembly line|factory)\b/i.test(c.title)) skor -= 3;
   }
+  if (labelMatch) skor += 2;
   if (c.pn_hit) skor += 10;
   const prosedur = JUDUL_PROSEDUR[it.purpose];
   if (prosedur) {
@@ -194,6 +281,7 @@ function nilaiKandidat(it: FigureIntent, words: string[], c: FigureCandidate, mo
     if (it.component.trim() && prosedur.some(v => judul.trim().startsWith(norm(`${v} of ${it.component}`).trim()))) skor += 2;
   }
   if (/optional/i.test(c.title) && !it.optional) skor -= 2;
+  if (/\b(?:auxiliary|only for)\b/i.test(c.title) && !/\b(?:aux\w*|only)\b/i.test(it.component)) skor -= 1.5;
   return { c, skor };
 }
 
@@ -205,15 +293,19 @@ function bonusKonteks(c: FigureCandidate, words: string[], hay: string): number 
 
 export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?: string, konteks = ''): FigureResult {
   const base: FigureResult = { intent: it, figures: [], more: [] };
-  const grupPn = new Set(cands.filter(c => c.pn_hit && !unitLain(c.title, model)).map(grupAssy));
+  const grupPn = new Set(cands.filter(c => c.pn_hit && cocokUnit(c, model)).map(grupAssy));
   const bagian = it.component.split('+').map(kata).filter(b => b.length);
   const words = [...new Set(bagian.flat())];
   if (it.partNumbers.length && !words.length && it.purpose !== 'foto_unit' && grupPn.size > MAX_FIGURES) return { ...base, reason: 'pn_ambiguous', pnAmbiguousCount: grupPn.size };
-  if (it.show === 'helpful' && !it.partNumbers.length && words.length > 0 && words.every(w => GENERIK.has(w))) return { ...base, reason: 'no_match' };
+  if (it.show === 'helpful' && !it.partNumbers.length && words.length > 0 && words.every(w => GENERIK.has(w)) && !figurePoints(it).length) return { ...base, reason: 'no_match' };
   const hay = konteks.trim() ? norm(konteks) : '';
   const nilai = (ws: string[]) => cands.map(c => nilaiKandidat(it, ws, c, model)).filter((n): n is Nilai => !!n)
     .map(n => hay ? { ...n, skor: n.skor + bonusKonteks(n.c, ws, hay) } : n).sort((a, b) => b.skor - a.skor);
   let urut = nilai(words);
+  if (it.matchHeading && bagian.length === 1) {
+    const direct = urut.filter(n => norm(judulRingkas(n.c.title)).includes(norm(it.component)));
+    if (direct.length) urut = direct;
+  }
   if (bagian.length >= 2) {
     const subjects = it.component.split('+').map(norm);
     const perBagian = bagian.map((b, i) => nilai(b).find(n => !it.matchHeading || norm(judulRingkas(n.c.title)).includes(subjects[i]))).filter((n): n is Nilai => !!n);
@@ -244,14 +336,16 @@ export function selectFigures(it: FigureIntent, cands: FigureCandidate[], model?
   }
   const pnKey = it.partNumbers.map(p => ` ${p.toLowerCase()} `);
   const inti = words.filter(x => !GENERIK.has(x));
-  const items = dipilih.flatMap(({ c }) => c.kind === 'exploded' && c.legend
+  const items = dipilih.flatMap(({ c }) => c.kind === 'component' && !it.component.includes('+') && sensorLocation(words, it.purpose)
+    ? sensorLabels(words, c.legend).slice(0, 4)
+    : c.kind === 'exploded' && c.legend
     ? c.legend.split(/;\s+/).filter(e => pnKey.some(k => norm(e).includes(k)) || (inti.length > 0 && inti.every(x => ada(x, norm(e))))).slice(0, 4)
     : []);
   return {
     ...base,
     figures: dipilih.map(n => toRef(n.c)),
     more: usul.map(n => n.c.title),
-    ...(usul.length ? { suggestions: usul.map(n => toRef(n.c)) } : {}),
+    ...(usul.length && it.show !== 'helpful' ? { suggestions: usul.map(n => toRef(n.c)) } : {}),
     ...(items.length ? { items: items.map(e => e.slice(0, 160)) } : {}),
   };
 }
@@ -268,6 +362,7 @@ function toRef(c: FigureCandidate): ManualFigureRef {
   };
 }
 
+const SHOP_PURPOSES: ReadonlySet<FigurePurpose> = new Set<FigurePurpose>(['cara_kerja', 'troubleshooting', 'tes']);
 const RPC_TAG: Partial<Record<FigurePurpose, string[]>> = {
   bongkar: ['#workshop'], rakit: ['#workshop'], lepas_pasang: ['#workshop'],
   tes: ['#troubleshooting'], troubleshooting: ['#troubleshooting'], urai: ['gambar urai'], foto_unit: ['#foto', 'brosur'],
@@ -278,8 +373,17 @@ export function rpcTerms(it: FigureIntent): string[] {
   if (it.purpose === 'spesifikasi' && it.component.toLowerCase() === 'pin and bushing') return ['pin and bushing'];
   const bagian = it.component.split('+').map(kata);
   const words = bagian.flatMap(b => b.some(w => !GENERIK.has(w)) ? b.filter(w => !GENERIK.has(w)) : b);
-  const frasa = bagian.map(b => b.join(' ')).filter(b => b.includes(' '));
-  return [...new Set([...words, ...frasa, ...(it.assembly ? [it.assembly] : []), ...words.flatMap(w => SINONIM[w] ?? []), ...(RPC_TAG[it.purpose] ?? [])])].slice(0, 20);
+  const points = figurePoints(it);
+  const frasa = it.component.split('+').map((s, i) => {
+    const subject = norm(s).trim();
+    const point = points.find(p => subject.includes(p));
+    if (!point) return bagian[i].join(' ');
+    if (subject.length <= 40) return subject;
+    const tail = subject.slice(subject.indexOf(point));
+    return tail.length <= 40 ? tail : tail.slice(0, 41).replace(/\s+\S*$/, '');
+  }).filter(b => b.includes(' ') && b.length <= 40);
+  if (/\bp\s*-?\s*q\b/i.test(it.component)) frasa.unshift('p-q diagram');
+  return [...new Set([...points, ...words, ...frasa, ...(it.assembly ? [it.assembly] : []), ...words.flatMap(w => SINONIM[w] ?? []), ...(RPC_TAG[it.purpose] ?? [])])].slice(0, 20);
 }
 
 async function denganBatas<T>(p: PromiseLike<T>): Promise<T | 'timeout'> {
@@ -300,7 +404,7 @@ async function ambilLembar(model: string, it: FigureIntent): Promise<FigureCandi
     .ilike('title', `%${title}%`).limit(32)).catch(() => null);
   if (res === 'timeout') return res;
   if (!res || (res as { error: unknown }).error) return 'error';
-  const rows = ((res as { data: FigureCandidate[] | null }).data ?? []);
+  const rows = ((res as { data: FigureCandidate[] | null }).data ?? []).filter(c => cocokUnit(c, model));
   const label = (s: string) => norm(s).replace(/\b(?:ac|air conditioning)\b/g, 'air conditioner')
     .replace(/\bshutdown\b/g, 'shut down')
     .replace(/\b(?:diagram|skema|circuit|rangkaian|electrical|electricity|listrik|hydraulic|hidrolik|wiring|standard|standar|optional|opsional|lembar|penuh|full|complete|lengkap|keseluruhan|seluruh|semua)\b/g, '')
@@ -341,6 +445,11 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
     if (lembar === 'timeout' || lembar === 'error') return { ...base, reason: lembar };
     return lembar ? { ...base, figures: [toRef(lembar)] } : { ...base, reason: 'no_match' };
   }
+  if (model === ZX138 && it.show === 'explicit' && it.purpose === 'foto_unit' && !it.source && it.partNumbers.length) {
+    const photos = await fotoPartUntuk(model, it.partNumbers);
+    const figures = pilihFotoPart(photos, it.partNumbers.join(' '));
+    return figures.length ? { ...base, figures } : { ...base, reason: 'no_match' };
+  }
   const terms = rpcTerms(it);
   if (!terms.length && !it.partNumbers.length) return { ...base, reason: 'no_match' };
   const t0 = Date.now();
@@ -349,6 +458,7 @@ export async function lookupFigures(model: string, it: FigureIntent, embedding?:
   const frasa = tanpaTag.filter(t => t.includes(' '));
   const perSubject = it.matchHeading ? it.component.split('+').map(s => [s.trim()]) : [];
   const searches = perSubject.length ? perSubject : [
+    ...(model === 'KCM 60ZV' && SHOP_PURPOSES.has(it.purpose) && tanpaTag.length ? [[...tanpaTag, '#workshop']] : []),
     terms,
     ...(it.purpose === 'spesifikasi' && tanpaTag.length ? [[...tanpaTag, 'maintenance standard', '#workshop']] : []),
     ...(JUDUL_PROSEDUR[it.purpose] && it.component.trim() && !it.component.includes('+')
@@ -399,12 +509,17 @@ export function sesuaikanKonteks(res: FigureResult, konteks: string, model?: str
   return { ...baru, kandidat: res.kandidat };
 }
 
-export const MAX_GAMBAR_KATALOG = 4;
+const MAX_GAMBAR_KATALOG = 4;
 const PN_BARIS_RE = /^[ \t]*[0-9A-Z]{1,5}[ \t]*\|[ \t]*([A-Z0-9][A-Z0-9-]{3,15})[ \t]*\|/gim;
 const PN_JAWABAN_RE = /\b[A-Z0-9][A-Z0-9-]{4,15}\b/gi;
+const PN_KCM_RE = /^[ \t]*\d{1,3}[A-Z][ \t]+(\d{5}-\d{5})(?:-\d+)?[ \t]{2,}/gm;
+const PN_YZ_RE = /^[ \t]*(?:\d{1,3}[A-Z]?[ \t]+)?(YZ\d{9,10})[ \t]{2,}/gm;
+const HALAMAN_KCM_RE = /^[ \t]*((?:NB6|VB4|OB1)-\d{3})[ \t]*\r?$/m;
 const pnBersih = (p: string) => p.replace(/-/g, '').toUpperCase();
-export const FOTO_PART = 'FOTO PART';
-export const MAX_FOTO_PART = 3;
+const FOTO_PART = 'FOTO PART';
+const MAX_FOTO_PART = 3;
+const ZX138 = 'ZX138MF-5G';
+const TOKO_BLIBLI_HEXINDO = 'Foto part Blibli — PT Hexindo Adiperkasa Tbk Flagship Store';
 function varianPn(p: string): string[] {
   const k = pnBersih(p);
   return [...new Set([p, k, k.replace(/(\d)[A-Z]{1,4}$/, '$1'), k.replace(/^Z(\d{6})$/, '$1')])];
@@ -416,13 +531,37 @@ export async function fotoPartUntuk(model: string, pns: string[]): Promise<Figur
   const daftar = [...new Set(pns.flatMap(varianPn))].slice(0, 400);
   if (!daftar.length) return [];
   const t0 = Date.now();
-  const res = await denganBatas(deps().supabase.from('manual_figures').select(KOLOM).eq('model', model).eq('kategori', FOTO_PART)
-    .eq('enabled', true).overlaps('part_numbers', daftar).limit(60)).catch(() => null);
-  if (!res || res === 'timeout' || (res as { error: unknown }).error) {
-    console.warn('[figures] foto part gagal (%s) %dms', res === 'timeout' ? 'timeout' : 'error', Date.now() - t0);
-    return [];
-  }
-  const data = (res as { data: FigureCandidate[] | null }).data ?? [];
+  const sb = deps().supabase;
+  if (!sb) return [];
+  const query = sb.from('manual_figures').select(KOLOM).eq('kategori', FOTO_PART)
+    .eq('kind', 'photo').eq('enabled', true);
+  const photos = query.eq('model', model).overlaps('part_numbers', daftar).limit(60);
+  const literal = [...new Set(pns)].slice(0, 400);
+  const shared = model === ZX138
+    ? Promise.all([
+        sb.from('manual_figures').select('part_numbers').eq('model', model).eq('enabled', true)
+          .eq('kategori', 'PARTS CATALOG').overlaps('part_numbers', literal).limit(300),
+        sb.from('manual_figures').select(KOLOM).eq('kategori', FOTO_PART).eq('kind', 'photo')
+          .eq('doc_name', TOKO_BLIBLI_HEXINDO).eq('enabled', true).neq('model', model)
+          .overlaps('part_numbers', literal).limit(300),
+      ]).then(([catalog, blibli]) => {
+        if (catalog.error || blibli.error) return [];
+        const requested = new Set(literal.map(pnBersih));
+        const catalogRows = (catalog.data ?? []) as Array<Pick<FigureCandidate, 'part_numbers'>>;
+        const confirmed = new Set(catalogRows.flatMap(row => (row.part_numbers ?? []).map(pnBersih))
+          .filter(pn => requested.has(pn)));
+        return ((blibli.data ?? []) as FigureCandidate[]).flatMap(row => {
+          const part_numbers = (row.part_numbers ?? []).filter(pn => confirmed.has(pnBersih(pn)));
+          return part_numbers.length ? [{ ...row, part_numbers, exact_photo_pn: true }] : [];
+        });
+      })
+    : null;
+  const [res, tambahan] = await Promise.all([
+    denganBatas<{ data: FigureCandidate[] | null; error: unknown }>(photos).catch(() => null),
+    shared ? denganBatas(shared).catch(() => null) : null,
+  ]);
+  const native = res && res !== 'timeout' && !res.error ? res.data : null;
+  const data = [...(native ?? []), ...(Array.isArray(tambahan) ? tambahan : [])];
   console.info('[figures] foto part pn=%d ada=%d %dms', daftar.length, data.length, Date.now() - t0);
   return data;
 }
@@ -439,9 +578,9 @@ export function pilihFotoPart(cands: FigureCandidate[], jawaban: string, maks = 
     if (out.length >= maks) break;
     const varian = new Set(varianPn(pn));
     const pnFoto = (c: FigureCandidate) => (c.part_numbers ?? []).map(pnBersih);
-    const persis = cands.find(c => pnFoto(c).includes(pn) && !out.includes(c));
-    const dasar = persis ?? cands.find(c => pnFoto(c).some(x => varian.has(x)) && !out.includes(c));
-    if (dasar) out.push(dasar);
+    const persis = cands.find(c => pnFoto(c).includes(pn));
+    const dasar = persis ?? cands.find(c => !c.exact_photo_pn && pnFoto(c).some(x => varian.has(x)));
+    if (dasar && !out.includes(dasar)) out.push(dasar);
   }
   return out.map(toRef);
 }
@@ -449,35 +588,52 @@ const kunciJudul = (s: string) => s.toUpperCase().replace(/^MESIN [^:]+:\s*/, ''
 const dasarJudul = (s: string) => kunciJudul(s.toUpperCase().replace(/\s+—\s+GAMBAR URAI.*$/, '').replace(/<[^>]*>/g, '')
   .replace(/\s+-\s+.*$/, '').replace(/(\s*\((?:WITH|W\/|REINFORCEMENT|OPT|FOR|GRAMMER|WITHOUT)[^)]*\))+\s*$/, ''));
 
-export interface PetaKatalog { section: string; pns: string[]; figures: FigureCandidate[] }
+interface PetaKatalog { section: string; pns: string[]; figures: FigureCandidate[] }
 
-interface PotonganKatalog { section: string; pns: string[]; kategori: string }
+interface PotonganKatalog { section: string; pns: string[]; kategori: string; kode?: string }
+
+function potonganKcm(section: string, isi: string): PotonganKatalog[] {
+  const judul = new Map([...section.replace(/\s*\(Part \d+\/\d+\)/gi, '').matchAll(/((?:NB6|VB4|OB1)-\d{3})\s+(.+?)(?=\s+\+\s+(?:NB6|VB4|OB1)-\d{3}|$)/g)].map(m => [m[1], m[2].trim()]));
+  const perKode = new Map<string, Set<string>>();
+  const potong = isi.split(new RegExp(HALAMAN_KCM_RE.source, 'm'));
+  for (let i = 1; i < potong.length; i += 2) {
+    const pns = perKode.get(potong[i]) ?? new Set<string>();
+    for (const m of potong[i + 1].matchAll(PN_KCM_RE)) pns.add(pnBersih(m[1]));
+    perKode.set(potong[i], pns);
+  }
+  return [...perKode].filter(([, pns]) => pns.size)
+    .map(([kode, pns]) => ({ section: judul.get(kode) ?? section, pns: [...pns], kategori: 'PARTS CATALOG', kode }));
+}
 
 export function potonganKatalog(rag: string): PotonganKatalog[] {
   return rag.split(/\n(?=Section:)/).flatMap(c => {
     const sumber = [...c.matchAll(/^(?:Catalog|Kategori|Category):[ \t]*((?:ENGINE )?PARTS CATALOG)[ \t]*\r?$/gim)].map(m => m[1].toUpperCase());
     const section = /^Section:[ \t]*([^\n]+)/m.exec(c)?.[1]?.trim();
     if (!sumber.length || !section) return [];
-    const pns = [...new Set([...c.matchAll(PN_BARIS_RE)].map(m => pnBersih(m[1])))];
+    if (HALAMAN_KCM_RE.test(c)) return potonganKcm(section, c);
+    const mesinKcm = /^ENGINE PARTS CATALOG - (\d{3}) - (.+)$/.exec(section);
+    const pns = [...new Set([...c.matchAll(PN_BARIS_RE), ...(mesinKcm ? c.matchAll(PN_YZ_RE) : [])].map(m => pnBersih(m[1])))];
     const kategori = sumber.includes('ENGINE PARTS CATALOG') ? 'ENGINE PARTS CATALOG' : 'PARTS CATALOG';
-    return pns.length ? [{ section, pns, kategori }] : [];
+    return pns.length ? [{ section: mesinKcm?.[2] ?? section, pns, kategori, ...(mesinKcm ? { kode: mesinKcm[1] } : {}) }] : [];
   });
 }
 
-export function cocokKatalog(section: string, pns: string[], f: Pick<FigureCandidate, 'title' | 'part_numbers'>): number {
+export function cocokKatalog(section: string, pns: string[], f: Pick<FigureCandidate, 'title' | 'part_numbers'> & { fig_code?: string | null }, kode?: string): number {
   const set = new Set(pns);
   const fp = (f.part_numbers ?? []).map(pnBersih);
   const sama = fp.filter(p => set.has(p)).length;
   const rasio = pns.length ? sama / pns.length : 0;
   const k1 = kunciJudul(section), k2 = kunciJudul(f.title), d1 = dasarJudul(section), d2 = dasarJudul(f.title);
-  const judul = k1 === k2 ? 3 : d1 === d2 ? 2 : d1.length >= 6 && (k2.startsWith(d1) || k1.startsWith(d2)) ? 1 : 0;
+  const sekode = !!kode && !!f.fig_code && (f.fig_code === kode || f.fig_code.startsWith(`${kode}-`));
+  if (kode && f.fig_code && !sekode && (kode.includes('-') || sama < 5)) return 0;
+  const judul = k1 === k2 || (sekode && sama >= 1) ? 3 : d1 === d2 ? 2 : d1.length >= 6 && (k2.startsWith(d1) || k1.startsWith(d2)) ? 1 : 0;
   const ok = (judul >= 2 && (sama >= 1 || !fp.length)) || (judul === 1 && sama >= 2) || (sama >= 5 && rasio >= 0.6);
   return ok ? judul * 10 + rasio * 10 + sama / 100 : 0;
 }
 
 export function petakanKatalog(potongan: PotonganKatalog[], cands: FigureCandidate[]): PetaKatalog[] {
   return potongan.map(p => {
-    const nilai = cands.filter(c => c.kind === 'exploded' && c.kategori === p.kategori).map(c => ({ c, s: cocokKatalog(p.section, p.pns, c) })).filter(x => x.s > 0);
+    const nilai = cands.filter(c => c.kind === 'exploded' && c.kategori === p.kategori).map(c => ({ c, s: cocokKatalog(p.section, p.pns, c, p.kode) })).filter(x => x.s > 0);
     const top = Math.max(0, ...nilai.map(x => x.s));
     const figures = nilai.filter(x => x.s >= top - 10).sort((a, b) => b.s - a.s || a.c.page_num - b.c.page_num).map(x => x.c);
     return { ...p, figures };
@@ -494,7 +650,7 @@ export async function petaGambarKatalog(model: string, potongan: PotonganKatalog
     console.warn('[figures] katalog gagal (%s) %dms', res === 'timeout' ? 'timeout' : 'error', Date.now() - t0);
     return [];
   }
-  const peta = petakanKatalog(potongan, ((res as { data: FigureCandidate[] | null }).data ?? []));
+  const peta = petakanKatalog(potongan, ((res as { data: FigureCandidate[] | null }).data ?? []).filter(c => cocokUnit(c, model)));
   console.info('[figures] katalog section=%d bergambar=%d %dms', potongan.length, peta.length, Date.now() - t0);
   return peta;
 }
@@ -560,12 +716,25 @@ const TUJUAN_RE: Array<[RegExp, FigurePurpose]> = [
 ];
 const BUANG_RE = /\b(?:lanjutan\s+teknisi|gambar\w*|g[a-z]{0,3}b[a-z]{0,2}[rt](?:ny|nya)?|gbr|foto\w*|pictures?|images?|drawings?|schematics?|photos?|send|show|give|please|the|of|me|skema\w*|diagram\w*|wiring|circuit\w*|rangkaian|konektor\w*|pinout|letak\w*|posisi\w*|lokasi\w*|dimana|dmn|tolong|coba|kirim\w*|tampilkan|lihat|minta|cek|cara|kerja|fungsi\w*|detail(?:ed)?|dong|ya|nya|di|ke|dan|yang|yg|untuk|utk|ada?|ngga?k?|gak|ga|mana|mna|saya|sy|berat|weight|berapa|brp)\b/gi;
 
+const KATA_PASANG_RE = /\b(?:pasang\w*|masang\w*|install\w*|reassembl\w*)\b/i;
+const KATA_LEPAS_RE = /\b(?:lepas\w*|bongkar\w*|copot\w*|turun\w*|remov\w*|ganti\w*|replac\w*)\b/i;
+const KATA_DALAM_RE = /\b(?:inner|innernya|isi\s+dalam\w*|komponen\s+dalam\w*|bagian\s+dalam\w*|dalaman\w*|internal\s+parts?)\b/i;
+
+export function arahPemasangan(it: FigureIntent, text: string): FigureIntent {
+  if (it.purpose === 'lepas_pasang' && KATA_PASANG_RE.test(text) && !KATA_LEPAS_RE.test(text)) return { ...it, purpose: 'rakit' };
+  if ((it.purpose === 'bongkar' || it.purpose === 'umum') && KATA_DALAM_RE.test(text) && !KATA_LEPAS_RE.test(text)) return { ...it, purpose: 'urai' };
+  return it;
+}
+
 export function intentCadangan(text: string): FigureIntent | null {
   if (!wantsFigure(text)) return null;
-  const purpose = TUJUAN_RE.find(([re]) => re.test(text))?.[1] ?? 'umum';
+  const paket = /\bpart\s*number\b/i.test(text) && /\bpaket\s+overhaul\b/i.test(text);
+  const request = paket ? text.replace(/\b(?:assy\s+)?(?:atau\s+)?paket\s+overhaul\b/gi, ' ') : text;
+  const purpose = TUJUAN_RE.find(([re]) => re.test(request))?.[1] ?? 'umum';
+  const subject = paket ? request.replace(/\b(?:part\s*number|muncul)\b/gi, ' ') : request;
   return {
     show: 'explicit', purpose,
-    component: text.replace(BUANG_RE, ' ').replace(/[:;,?!]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' '),
+    component: subject.replace(BUANG_RE, ' ').replace(/[:;,?!]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' '),
     system: /\b(?:harness|air conditioner|ac)\b/i.test(text) ? 'listrik'
       : /\b(?:injection|injeksi|yanmar|4tnv88)\b/i.test(text) ? ''
       : /\b(?:hidrolik|hydraulic|pompa|pump|valve|cylinder|silinder|swing|travel)\b/i.test(text) ? 'hidrolik'
@@ -592,7 +761,7 @@ export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | nul
   for (const [, judul] of rag.matchAll(/^Section:\s*([^\n]+)/gim)) {
     const assemblies = manualAssemblies(judul);
     if (it.assembly && assemblies.length && !assemblies.includes(it.assembly)) continue;
-    const segmen = judul.split(/\s+-\s+/).map(s => s.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
+    const segmen = judul.split(/\s*→/)[0].split(/\s+-\s+/).map(s => s.replace(/\(.*?\)/g, '').replace(/^Group\s+\d+\s+/i, '').trim()).filter(Boolean);
     const pokok = bebas && segmen.length > 1 && !JUDUL_KATEGORI_RE.test(segmen[0]) ? segmen[0] : segmen.at(-1) ?? '';
     const komponen = pokok.split(/\s*(?:,|&|\band\b)\s*/i)[0].split(/\s+/).slice(0, 5).join(' ');
     if (!komponen || komponen.toLowerCase() === it.component.toLowerCase()) continue;
@@ -622,7 +791,19 @@ export function saringDenganJawaban(res: FigureResult, jawaban: string): FigureR
   if (res.intent.show !== 'helpful' || !res.figures.length) return res;
   const teks = norm(jawaban);
   const nyambung = (f: ManualFigureRef) => {
+    const points = figurePoints(res.intent);
+    if (points.length && !points.every(point => manualTestPoints(jawaban).includes(point))) return false;
+    const words = kata(res.intent.component);
+    if (f.kind === 'component' && !res.intent.component.includes('+') && sensorLocation(words, res.intent.purpose)
+      && sensorLabels(words, f.legend).length) {
+      return jawaban.split(/[.!?;\n]/).some(line => sameLabel(words, line))
+        && (!res.intent.assembly || manualAssemblies(jawaban).includes(res.intent.assembly));
+    }
+    if (f.kind === 'component' && (points.length || res.intent.detail || res.intent.purpose === 'letak') && matchLabel(res.intent.component, f.legend) && teks.includes(norm(res.intent.component))) {
+      return !res.intent.assembly || manualAssemblies(jawaban).includes(res.intent.assembly);
+    }
     const subjek = subjekJudul(f.title);
+    if (points.length && teks.includes(norm(res.intent.component))) return true;
     return subjek.length > 0 && subjek.filter(w => adaDiJawaban(w, teks)).length / subjek.length >= 0.75;
   };
   const figures = res.figures.filter(nyambung);
@@ -644,13 +825,14 @@ export function figurePromptNote(r: FigureResult | null): string {
     const legends = semua.filter(f => f.legend?.trim()).map(f => {
       const potong = f.legend!.slice(0, Math.min(f.kind === 'exploded' ? 1400 : 750, sisa));
       sisa -= potong.length;
-      return potong.length > 100 ? `\nLegenda resmi ${f.kind === 'exploded' ? f.kategori : 'gambar'} (${f.title}): ${potong}` : '';
+      return potong.trim() ? `\nLegenda resmi ${f.kind === 'exploded' ? f.kategori : 'gambar'} (${f.title}): ${potong}` : '';
     }).join('');
     const foto = semua.every(f => f.kind === 'photo' && (f.kategori === 'BROCHURE' || f.kategori === FOTO_PART));
     return `\n\n[GAMBAR MANUAL TERLAMPIR DI DALAM JAWABAN (ditampilkan aplikasi, bukan olehmu)]\n${lines.join('\n')}`
       + (r.items?.length ? `\nBaris legenda yang cocok (kutip apa adanya, sebut nomor item agar teknisi bisa mencarinya di gambar): ${r.items.join(' | ')}` : '')
       + legends
       + '\nAplikasi meletakkan tiap gambar tepat sesudah paragraf/langkah yang menyebut nama komponennya — jadi sebut nama komponen pada gambar (istilah Inggris manual) di kalimat yang membahasnya, dan pisahkan paragraf/langkah dengan baris kosong. Boleh merujuk "lihat gambar" satu kali. JANGAN menulis link, URL, atau sintaks gambar markdown.'
+      + (semua.some(f => f.kind === 'exploded') ? ' Gambar urai hanya menunjukkan susunan dan identitas part. Ambil prosedur dan nilai teknis dari teks manual yang relevan.' : '')
       + (foto ? ' Semua foto sudah tampil dalam galeri — cukup 1–2 kalimat pengantar, tanpa mengulang keterangan tiap foto.' : '')
       + (semua.some(f => /circuit/i.test(f.kategori)) ? ' Gambar circuit diagram menunjukkan posisi di skema, BUKAN letak fisik di unit — katakan begitu kalau teknisi menanyakan letak.' : '');
   }

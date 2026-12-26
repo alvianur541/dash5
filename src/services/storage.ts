@@ -1,10 +1,37 @@
 import { UnitModel, Message, SessionMeta, ChatSession, ManualFigureRef } from '../types';
+import { isUnitModel, normalizeMessages, normalizeModel } from '../lib/normalizeSession';
 
 const MAX_SESSIONS = 25;
 
 export const listKey    = (uid: string) => `dash-session-list-${uid}`;
 const dataKey           = (uid: string, id: string) => `dash-session-${uid}-${id}`;
 const clearedKey        = (uid: string) => `dash-cleared-${uid}`;
+
+export function markSessionSynced(uid: string, id: string, messages: Message[]): void {
+  try {
+    const session = loadSessionData(uid, id);
+    if (session && JSON.stringify(session.messages) === JSON.stringify(normalizeMessages(messages))) {
+      localStorage.setItem(dataKey(uid, id), JSON.stringify({ ...session, synced: true }));
+    }
+  } catch {}
+}
+
+export function clearSyncedHistory(uid: string): void {
+  try {
+    const prefix = 'dash-session-' + uid + '-';
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      const session = loadSessionData(uid, key.slice(prefix.length));
+      if (session?.synced) localStorage.removeItem(key);
+    }
+    const pending = loadSessionList(uid).filter(s => localStorage.getItem(dataKey(uid, s.id)));
+    if (pending.length) localStorage.setItem(listKey(uid), JSON.stringify(pending));
+    else localStorage.removeItem(listKey(uid));
+    const bookmarks = loadPocket(uid).filter(p => !p.synced);
+    if (bookmarks.length) localStorage.setItem(pocketKey(uid), JSON.stringify(bookmarks));
+    else localStorage.removeItem(pocketKey(uid));
+  } catch {}
+}
 
 const MAX_EVICTION_ATTEMPTS = 5;
 
@@ -28,7 +55,8 @@ function safeSetItem(key: string, value: string): void {
           const list: { id: string; updatedAt?: number }[] = JSON.parse(localStorage.getItem(lk) || '[]');
           if (!Array.isArray(list) || list.length === 0) continue;
           const uid = lk.replace('dash-session-list-', '');
-          const oldest = [...list].reverse().find(s => s?.id && localStorage.getItem(`dash-session-${uid}-${s.id}`) !== null);
+          const stored = [...list].reverse().filter(s => s?.id && localStorage.getItem(dataKey(uid, s.id)) !== null);
+          const oldest = stored.find(s => loadSessionData(uid, s.id)?.synced) ?? stored[0];
           if (!oldest) continue;
           localStorage.removeItem(`dash-session-${uid}-${oldest.id}`);
           evicted = true;
@@ -37,7 +65,7 @@ function safeSetItem(key: string, value: string): void {
       }
       if (!evicted) {
         const fallback = Object.keys(localStorage)
-          .find(k => k.startsWith('dash-session-') && !k.includes('-list-'));
+          .find(k => k.startsWith('dash-session-') && !k.startsWith('dash-session-list-') && !k.startsWith('dash-session-del-'));
         if (fallback) localStorage.removeItem(fallback);
       }
     }
@@ -47,10 +75,15 @@ function safeSetItem(key: string, value: string): void {
 export function loadSessionList(uid: string): SessionMeta[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(listKey(uid)) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.filter(s => s && typeof s.id === 'string' && typeof s.title === 'string') : [];
   } catch {
     return [];
   }
+}
+
+export function loadUnsyncedSession(uid: string, id: string): ChatSession | null {
+  const session = loadSessionData(uid, id);
+  return session && !session.synced && session.messages.length ? session : null;
 }
 
 export function loadSessionData(uid: string, id: string): ChatSession | null {
@@ -61,7 +94,7 @@ export function loadSessionData(uid: string, id: string): ChatSession | null {
     if (!parsed || typeof parsed !== 'object') return null;
     if (typeof parsed.id !== 'string' || typeof parsed.model !== 'string') return null;
     if (!Array.isArray(parsed.messages)) return null;
-    return parsed as ChatSession;
+    return { id: parsed.id, model: normalizeModel(parsed.model), messages: normalizeMessages(parsed.messages), ...(parsed.synced === true ? { synced: true } : {}) };
   } catch {
     return null;
   }
@@ -86,7 +119,7 @@ export function saveSession(uid: string, id: string, model: UnitModel, messages:
 }
 
 export function deleteSessionData(uid: string, id: string): SessionMeta[] {
-  localStorage.removeItem(dataKey(uid, id));
+  try { localStorage.removeItem(dataKey(uid, id)); } catch {}
   const list = loadSessionList(uid);
   const updated = list.filter(s => s.id !== id);
   safeSetItem(listKey(uid), JSON.stringify(updated));
@@ -180,12 +213,33 @@ export const loadSessionTombstones = (uid: string) => loadTomb(sessionTombKey(ui
 export const addSessionTombstones = (uid: string, ids: string[]) => addTomb(sessionTombKey(uid), ids);
 
 export function pendingClearAt(uid: string): number {
-  const ts = parseInt(localStorage.getItem(clearedKey(uid)) || '', 10);
-  return Number.isFinite(ts) ? ts : 0;
+  try {
+    const ts = parseInt(localStorage.getItem(clearedKey(uid)) || '', 10);
+    return Number.isFinite(ts) ? ts : 0;
+  } catch {
+    return 0;
+  }
 }
 
-export const setPendingClear = (uid: string, at: number) => localStorage.setItem(clearedKey(uid), String(at));
-export const clearPendingClear = (uid: string) => localStorage.removeItem(clearedKey(uid));
+export const setPendingClear = (uid: string, at: number) => safeSetItem(clearedKey(uid), String(at));
+export function clearPendingClear(uid: string): void {
+  try { localStorage.removeItem(clearedKey(uid)); } catch {}
+}
+
+const LAST_UNIT_KEY = 'dash-last-unit';
+
+export function loadLastUnit(): UnitModel | null {
+  try {
+    const raw = localStorage.getItem(LAST_UNIT_KEY);
+    return isUnitModel(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastUnit(model: UnitModel): void {
+  try { localStorage.setItem(LAST_UNIT_KEY, model); } catch {}
+}
 
 function pruneSessionData(uid: string, keep: Set<string>): void {
   const prefix = `dash-session-${uid}-`;

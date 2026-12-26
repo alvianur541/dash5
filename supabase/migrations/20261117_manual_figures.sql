@@ -1,11 +1,3 @@
--- Manual figures: gambar resmi manual (crop PDF asli, WebP) yang bisa ditampilkan di bawah jawaban.
--- Tidak pernah dibuat oleh model generatif. Aset di bucket privat `manual-figures`, baris di sini hanya
--- referensi + metadata pencarian. Lihat docs/manual-figures.md.
---
--- Aman dijalankan ulang. Tidak mengubah public.documents.
--- Batas baca mengikuti public.documents: kalau dash5_private.is_document_reader() sudah ada (migration
--- 20261009 diterapkan), policy memakai fungsi itu; kalau belum, memakai syarat yang sama dengan documents
--- hari ini (auth.email() is not null). Jalankan ulang migration ini setelah 20261009 diterapkan.
 
 create extension if not exists vector;
 create extension if not exists pg_trgm;
@@ -40,7 +32,6 @@ create table if not exists public.manual_figures (
 comment on table public.manual_figures is
   'Gambar manual resmi (crop PDF, WebP di bucket manual-figures). Nonaktifkan dengan enabled=false, jangan hapus: riwayat chat menyimpan id/storage_path.';
 
--- fts & search_text diisi trigger (array_to_string tidak IMMUTABLE, jadi tidak bisa generated column).
 create or replace function public.manual_figures_search_fields()
 returns trigger
 language plpgsql
@@ -67,8 +58,6 @@ create index if not exists manual_figures_model_kategori_idx on public.manual_fi
 create index if not exists manual_figures_part_numbers_idx on public.manual_figures using gin (part_numbers);
 create index if not exists manual_figures_fts_idx on public.manual_figures using gin (fts);
 create index if not exists manual_figures_search_trgm_idx on public.manual_figures using gin (search_text gin_trgm_ops);
--- Tanpa index ANN untuk embedding: sama dengan public.documents (HNSW tidak bisa untuk vector(3072),
--- dan exact scan setelah filter model hanya ratusan baris).
 
 alter table public.manual_figures enable row level security;
 revoke all on public.manual_figures from anon, authenticated;
@@ -87,7 +76,6 @@ begin
   execute 'drop policy if exists manual_figures_service_role on public.manual_figures';
   execute 'create policy manual_figures_service_role on public.manual_figures for all to service_role using (true) with check (true)';
 
-  -- Bucket privat. Upload hanya lewat service_role (dashboard / skrip ingest); user login hanya baca.
   insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
   values ('manual-figures', 'manual-figures', false, 1048576, array['image/webp'])
   on conflict (id) do update set public = false, file_size_limit = 1048576, allowed_mime_types = array['image/webp'];
@@ -99,8 +87,6 @@ begin
 end;
 $$;
 
--- Pencarian kandidat. Keputusan tampil/tidak ada di backend (cloudrun/src/figures.ts) supaya bisa diuji.
--- SECURITY INVOKER: RLS di atas tetap berlaku untuk pemanggil.
 create or replace function public.match_manual_figures(
   p_model text,
   p_terms text[],

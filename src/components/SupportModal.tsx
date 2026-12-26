@@ -1,9 +1,10 @@
 
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { isStandalone } from '../lib/standalone';
 import { m, AnimatePresence } from 'motion/react';
-import { X, Mail, MessageCircleQuestion, Download, Wrench, ExternalLink, Database, Loader2, CheckCircle2 } from 'lucide-react';
+import { X, Mail, ChevronDown, ExternalLink, Loader2, CheckCircle2 } from 'lucide-react';
 import { fetchDocumentCatalog, CatalogEntry } from '../services/supabase';
-import { cn } from '../lib/utils';
+import { useBackClose } from '../hooks/useBackClose';
 
 interface SupportModalProps {
   open: boolean;
@@ -12,38 +13,30 @@ interface SupportModalProps {
 
 type Platform = 'ios' | 'android' | 'desktop';
 
-const HOST = typeof window !== 'undefined' ? window.location.host : 'dash5.my.id';
-
 const INSTALL_STEPS: Record<Platform, { label: string; steps: string[]; note: string }> = {
   ios: {
     label: 'iPhone / iPad',
     steps: [
-      `Buka ${HOST} menggunakan Safari.`,
-      'Ketuk tombol Bagikan (ikon kotak dengan panah ke atas) di bar bawah.',
-      'Gulir ke bawah, lalu pilih "Tambah ke Layar Utama" (Add to Home Screen).',
-      'Ketuk "Tambah". Ikon aplikasi akan muncul di layar utama.',
+      'Buka aplikasi ini di Safari.',
+      'Pilih “Bagikan”, lalu “Tambah ke Layar Utama”. Konfirmasi dengan memilih “Tambah”.',
     ],
-    note: 'Aplikasi di layar utama memiliki penyimpanan terpisah dari Safari, sehingga Anda perlu login satu kali lagi di dalam aplikasi.',
+    note: 'Saat pertama kali membuka aplikasi, Anda mungkin perlu masuk kembali.',
   },
   android: {
     label: 'Android',
     steps: [
-      `Buka ${HOST} menggunakan Google Chrome.`,
-      'Ketuk menu ⋮ di pojok kanan atas.',
-      'Pilih "Instal aplikasi" atau "Tambahkan ke layar utama".',
-      'Ketuk "Instal". Ikon aplikasi akan muncul di layar utama dan daftar aplikasi.',
+      'Buka aplikasi ini di Chrome.',
+      'Buka menu Chrome (⋮), lalu pilih “Instal aplikasi” atau “Tambahkan ke layar utama”.',
     ],
-    note: 'Jika opsi instal belum muncul, muat ulang halaman lalu tunggu beberapa detik sebelum membuka menu.',
+    note: 'Jika pilihan tersebut tidak tersedia, muat ulang halaman.',
   },
   desktop: {
     label: 'Laptop / PC',
     steps: [
-      `Buka ${HOST} menggunakan Google Chrome atau Microsoft Edge.`,
-      'Klik ikon Instal di ujung kanan kolom alamat (ikon monitor dengan tanda panah).',
-      'Jika ikon tidak terlihat, buka menu browser lalu pilih "Instal Hexindo Technical Assistant" atau "Aplikasi → Instal situs ini sebagai aplikasi".',
-      'Klik "Instal". Aplikasi terbuka di jendela sendiri dan dapat disematkan ke taskbar.',
+      'Buka aplikasi ini di Chrome atau Edge.',
+      'Pilih “Instal” di bilah alamat atau melalui menu browser.',
     ],
-    note: 'Aplikasi yang terpasang tetap memperbarui diri secara otomatis setiap kali dibuka.',
+    note: '',
   },
 };
 
@@ -55,179 +48,161 @@ function detectPlatform(): Platform {
   return 'desktop';
 }
 
-function isInstalled(): boolean {
-  try {
-    return window.matchMedia('(display-mode: standalone)').matches
-      || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  } catch {
-    return false;
-  }
-}
+const isInstalled = isStandalone;
 
-const FAQS = [
+const HELP_TOPICS = [
   {
-    q: 'Apa itu Hexindo Technical Assistant?',
-    a: 'Hexindo Technical Assistant adalah asisten teknis digital untuk tim service PT Hexindo Adiperkasa. Setiap jawaban disusun dari manual dan katalog resmi Hitachi dan KCM untuk model unit yang sedang dipilih, bukan dari pengetahuan umum internet.',
+    title: 'Diagnosis dan referensi teknis',
+    catalog: true,
+    items: [
+      {
+        q: 'Bagaimana cara menelusuri gangguan pada unit?',
+        a: 'Pilih model unit yang sesuai. Jelaskan gejala, kondisi saat gangguan muncul, dan fungsi lain yang masih bekerja normal.',
+        detail: 'Contoh: “ZX200-5G, gerakan swing lambat setelah oli hidrolik panas. Boom dan travel normal. Pemeriksaan apa yang perlu saya lakukan lebih dulu?”',
+      },
+      {
+        q: 'Apa yang perlu disertakan saat mengirim foto?',
+        a: 'Lampirkan satu foto per pesan. Pastikan seluruh kode gangguan di monitor atau nomor pada label komponen terlihat jelas.',
+        detail: 'Tambahkan keterangan singkat, misalnya kapan kode muncul. Sebelum melanjutkan, cocokkan kode yang terbaca di jawaban dengan foto asli.',
+      },
+      {
+        q: 'Bagaimana cara melanjutkan diagnosis setelah pengukuran?',
+        a: 'Kirim hasil pengukuran di percakapan yang sama. Cantumkan titik ukur, nilai, satuan, dan kondisi pengujian agar hasilnya dapat dibandingkan dengan standar yang sesuai.',
+        detail: 'Jika ada koreksi, sebutkan data yang berubah. Mulai percakapan baru saat beralih ke unit lain.',
+      },
+      {
+        q: 'Apakah jawabannya bisa dijadikan acuan perbaikan?',
+        a: 'Gunakan jawaban AI sebagai referensi awal. Sebelum melakukan penyetelan atau penggantian komponen, verifikasi prosedur, nilai torsi, dan tekanan pada manual yang sesuai dengan model dan nomor seri unit.',
+        detail: 'Jika informasi berbeda, ikuti manual yang berlaku dan konfirmasikan perbedaan tersebut kepada tim teknis.',
+      },
+    ],
   },
   {
-    q: 'Jenis pertanyaan apa yang dapat diajukan?',
-    a: 'Arti dan penanganan fault code, analisa gejala kerusakan, langkah troubleshooting sistem hydraulic, electrical, dan engine, spesifikasi komponen, kapasitas fluida, prosedur pembongkaran dan pemasangan, part number, harga parts, serta daftar parts Periodic Maintenance per interval jam kerja.',
+    title: 'Suku cadang dan harga',
+    items: [
+      {
+        q: 'Bagaimana cara mencari nomor suku cadang?',
+        a: 'Sebutkan nama komponen dan posisi pemasangannya. Jika sudah memiliki nomor suku cadang (PN), masukkan nomor lengkap sesuai katalog atau label.',
+        detail: 'Contoh: “Saya mencari pin sambungan arm ke bucket, bukan pin pengunci gigi bucket.” Jika ada beberapa pilihan, cocokkan nomor seri unit dengan katalog sebelum memesan.',
+      },
+      {
+        q: 'Dari mana informasi harga diperoleh?',
+        a: 'Harga katalog mengacu pada Hexindoparts.com. Jika harga tidak tercantum, periksa kembali PN. Harga yang tidak tersedia tidak berarti stok habis.',
+        detail: 'Konfirmasikan harga akhir, ketentuan promo, dan ketersediaan stok kepada dealer sebelum memesan.',
+      },
+    ],
   },
   {
-    q: 'Bagaimana cara bertanya agar jawabannya tepat?',
-    a: 'Pastikan model unit yang dipilih sesuai dengan unit yang ditangani, lalu sebutkan komponen, gejala, kondisi saat gangguan muncul, atau fault code secara spesifik. Contoh: "boom turun sendiri saat engine mati", "fault code 11006-2", "berat travel device", atau "part untuk service 2000 jam".',
-  },
-  {
-    q: 'Apakah foto dapat dianalisa?',
-    a: 'Ya. Kirim foto layar monitor untuk membaca fault code, atau foto label dan daftar part untuk mencari part number beserta harganya. Satu foto per pesan, dan Anda dapat menambahkan keterangan agar analisanya lebih terarah.',
-  },
-  {
-    q: 'Seberapa akurat jawabannya?',
-    a: 'Hexindo Technical Assistant hanya menyampaikan angka, part number, dan prosedur yang tercantum di dokumen resmi. Jika informasi tidak ditemukan, keterbatasan tersebut disampaikan secara terbuka tanpa perkiraan. Untuk pekerjaan kritis seperti torsi, tekanan, dan setting, cocokkan kembali dengan manual fisik atau plat unit sebelum dikerjakan.',
-  },
-  {
-    q: 'Apa yang berada di luar cakupan?',
-    a: 'Unit di luar daftar model yang tersedia, topik non-teknis, pemesanan parts, klaim warranty, dan keputusan komersial. Harga parts bersumber dari Hexindoparts.com.',
-  },
-  {
-    q: 'Apakah riwayat percakapan tersimpan?',
-    a: 'Ya. Percakapan tersimpan otomatis dan dapat dibuka kembali dari panel History di sidebar, termasuk dari perangkat lain yang login dengan akun yang sama. Percakapan yang dihapus tidak lagi tampil di aplikasi.',
-  },
-  {
-    q: 'Bagaimana jika tidak dapat login?',
-    a: 'Password dapat diganti sendiri melalui menu akun di bagian bawah sidebar. Jika lupa password atau akun belum terdaftar, hubungi admin melalui email di bawah.',
+    title: 'Percakapan dan akun',
+    items: [
+      {
+        q: 'Apa perbedaan Riwayat dan Bookmark?',
+        a: 'Riwayat menampilkan percakapan yang dapat Anda lanjutkan. Bookmark menyimpan jawaban tertentu agar Anda tidak perlu menelusuri seluruh percakapan.',
+        detail: 'Pilih ikon Bookmark di bawah jawaban, lalu buka menu Bookmark untuk melihatnya kembali.',
+      },
+      {
+        q: 'Bagaimana cara melaporkan jawaban yang kurang tepat?',
+        a: 'Pilih ikon jempol ke bawah pada jawaban yang bermasalah. Untuk meminta peninjauan, kirim email ke Dukungan Teknis dengan menyertakan model unit, pertanyaan, dan bagian jawaban yang perlu dikoreksi.',
+      },
+      {
+        q: 'Bagaimana cara mengganti atau memulihkan kata sandi?',
+        a: 'Jika masih dapat masuk, buka menu akun dan pilih Ganti Password. Jika lupa kata sandi atau akun belum terdaftar, hubungi Dukungan Teknis melalui email di bawah.',
+        detail: 'Jangan sertakan kata sandi atau kode verifikasi dalam email.',
+      },
+    ],
   },
 ];
 
+function Row({ q, onOpen, children }: { q: string; onOpen?: () => void; children: ReactNode }) {
+  return (
+    <details className="help-item" onToggle={e => { if (e.target === e.currentTarget && e.currentTarget.open) onOpen?.(); }}>
+      <summary>
+        <span>{q}</span>
+        <ChevronDown aria-hidden="true" size={20} />
+      </summary>
+      <div className="help-answer">{children}</div>
+    </details>
+  );
+}
+
 function InstallGuide() {
   const [platform, setPlatform] = useState<Platform>(detectPlatform);
-  const installed = isInstalled();
   const { steps, note } = INSTALL_STEPS[platform];
 
   return (
-    <div className="space-y-2.5">
-      {installed && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-          <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
-          <span className="text-[12px] text-[var(--text-secondary)]">Aplikasi sudah terpasang di perangkat ini.</span>
-        </div>
+    <div className="help-box help-install">
+      {isInstalled() && (
+        <p className="help-ok"><CheckCircle2 size={20} aria-hidden="true" />Aplikasi sudah terpasang.</p>
       )}
-
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--bg-app)] border border-[var(--border-main)]">
+      <div className="help-tabs">
         {(Object.keys(INSTALL_STEPS) as Platform[]).map(p => (
-          <button
-            key={p}
-            onClick={() => setPlatform(p)}
-            className={cn(
-              'py-1.5 rounded-lg text-[11.5px] font-medium transition-colors',
-              p === platform
-                ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            )}
-          >
+          <button key={p} type="button" aria-pressed={p === platform} onClick={() => setPlatform(p)}>
             {INSTALL_STEPS[p].label}
           </button>
         ))}
       </div>
-
-      <ol className="space-y-1.5">
-        {steps.map((text, i) => (
-          <li key={i} className="flex items-start gap-3 px-3 py-2 rounded-xl bg-[var(--bg-app)] border border-[var(--border-main)]">
-            <span className="w-5 h-5 rounded-full bg-[var(--accent-main)]/12 text-[var(--accent-main)] text-[11px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
-            <span className="text-[12.5px] text-[var(--text-secondary)] leading-snug">{text}</span>
-          </li>
-        ))}
-      </ol>
-
-      <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed px-1">
-        {note} Jika ikon atau tampilan tidak berubah setelah pembaruan, hapus aplikasi dari layar utama lalu pasang ulang.
-      </p>
+      <ol>{steps.map(text => <li key={text}>{text}</li>)}</ol>
+      {note && <p className="help-note">{note}</p>}
     </div>
   );
 }
+
+const modelNumber = (model: string) => parseInt(model.match(/\d+/)?.[0] ?? '0', 10);
+const kategoriLabel = (kategori: string) => kategori === 'CPM'
+  ? 'Periodic Maintenance'
+  : kategori.toLowerCase().replace(/\b\w/g, ch => ch.toUpperCase());
 
 function CatalogPanel() {
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = async () => {
-    if (catalog !== null) return;
+    if (loading || catalog?.length) return;
     setLoading(true);
     try {
-      const data = await fetchDocumentCatalog();
-      setCatalog(data);
+      setCatalog(await fetchDocumentCatalog());
     } finally {
       setLoading(false);
     }
   };
 
-  const grouped = catalog
-    ? catalog.reduce<Record<string, CatalogEntry[]>>((acc, entry) => {
-        if (!acc[entry.model]) acc[entry.model] = [];
-        acc[entry.model].push(entry);
-        return acc;
-      }, {})
-    : null;
+  const grouped = (catalog ?? []).reduce<Record<string, string[]>>((acc, { model, kategori }) => {
+    (acc[model] ??= []).push(kategori);
+    return acc;
+  }, {});
 
   return (
-    <details
-      className="group rounded-xl border border-[var(--border-main)] bg-[var(--bg-app)] overflow-hidden"
-      onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) load(); }}
-    >
-      <summary className="flex items-center justify-between px-3 py-2.5 cursor-pointer list-none select-none">
-        <span className="text-[12.5px] font-medium text-[var(--text-primary)] pr-2 leading-snug">
-          Dokumen apa saja yang menjadi sumber jawaban?
-        </span>
-        <span className="text-[var(--text-muted)] text-[11px] shrink-0 group-open:rotate-180 transition-transform duration-200">▾</span>
-      </summary>
-      <div className="px-3 pb-3 border-t border-[var(--border-main)] pt-2.5">
-        <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed mb-2.5">
-          Setiap model unit memiliki kumpulan dokumen resmi tersendiri. Pilih model untuk melihat dokumen yang tersedia.
-        </p>
-
-        {loading && (
-          <div className="flex items-center gap-2 py-2">
-            <Loader2 size={13} className="animate-spin text-[var(--accent-main)]" />
-            <span className="text-[12px] text-[var(--text-muted)]">Memuat daftar dokumen...</span>
-          </div>
-        )}
-
-        {grouped && (
-          <div className="space-y-1.5 mt-1">
-            {Object.entries(grouped)
-              .sort(([a], [b]) => {
-                const num = (s: string) => parseInt(s.match(/\d+/)?.[0] ?? '0', 10);
-                return num(a) - num(b);
-              })
-              .map(([model, entries]) => (
-              <details key={model} className="group/model rounded-lg border border-[var(--border-main)] overflow-hidden">
-                <summary className="flex items-center justify-between px-3 py-1.5 bg-[var(--accent-main)]/6 cursor-pointer list-none select-none">
-                  <div className="flex items-center gap-2">
-                    <Database size={10} className="text-[var(--accent-main)] shrink-0" />
-                    <span className="text-[11.5px] font-bold text-[var(--accent-main)] tracking-wide">{model}</span>
-                  </div>
-                  <span className="text-[var(--accent-main)]/60 text-[10px] group-open/model:rotate-180 transition-transform duration-200">▾</span>
-                </summary>
-                <div className="divide-y divide-[var(--border-main)]">
-                  {entries.sort((a, b) => a.kategori.localeCompare(b.kategori)).map(({ kategori }) => (
-                    <div key={kategori} className="px-3 py-1.5 flex items-center gap-2">
-                      <span className="w-1 h-1 rounded-full bg-[var(--text-muted)] shrink-0" />
-                      <span className="text-[11.5px] text-[var(--text-secondary)] flex-1 min-w-0 truncate">
-                        {kategori === 'CPM' ? 'Periodic Maintenance' : kategori.toLowerCase().replace(/\b\w/g, c => c.toUpperCase())}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            ))}
-          </div>
-        )}
-      </div>
-    </details>
+    <Row q="Dokumen apa saja yang tersedia untuk unit saya?" onOpen={load}>
+      <p>Pilih model unit untuk melihat daftar dokumen.</p>
+      {loading && (
+        <p className="help-loading"><Loader2 size={18} className="animate-spin" aria-hidden="true" />Memuat daftar dokumen...</p>
+      )}
+      {catalog && !loading && !catalog.length && <p role="status">Daftar dokumen gagal dimuat. Tutup lalu buka lagi bagian ini.</p>}
+      {!!catalog?.length && (
+        <div className="help-models">
+          {Object.entries(grouped).sort(([a], [b]) => modelNumber(a) - modelNumber(b)).map(([model, list]) => (
+            <details key={model} className="help-model">
+              <summary>
+                <span>{model}</span>
+                <ChevronDown aria-hidden="true" size={18} />
+              </summary>
+              <ul>{list.sort((a, b) => a.localeCompare(b)).map(kategori => <li key={kategori}>{kategoriLabel(kategori)}</li>)}</ul>
+            </details>
+          ))}
+        </div>
+      )}
+    </Row>
   );
 }
 
 export function SupportModal({ open, onClose }: SupportModalProps) {
+  useBackClose(open, onClose);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
   return (
     <AnimatePresence>
       {open && (
@@ -236,7 +211,7 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="vv-fill z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm"
+          className="vv-fill z-50 flex items-end sm:items-center justify-center bg-black/60"
           onClick={onClose}
         >
           <m.div
@@ -244,79 +219,45 @@ export function SupportModal({ open, onClose }: SupportModalProps) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
-            className="w-full sm:max-w-md bg-[var(--bg-card)] border border-[var(--border-main)]
-                       rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden
-                       sm:mx-4"
-            style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pusat Bantuan"
+            className="help-dialog"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex justify-center pt-3 pb-1 sm:hidden">
-              <div className="w-9 h-1 rounded-full bg-[var(--border-main)]" />
-            </div>
-
-            <div className="flex items-center justify-between px-5 pt-3 sm:pt-5 pb-4 border-b border-[var(--border-main)]">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[var(--accent-main)]/12 flex items-center justify-center shrink-0">
-                  <MessageCircleQuestion size={16} className="text-[var(--accent-main)]" />
-                </div>
-                <p className="text-[17px] font-heading font-semibold text-[var(--text-primary)]">Bantuan & Support</p>
-              </div>
-              <button
-                onClick={onClose}
-                className="p-1.5 rounded-lg hover:bg-white/8 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-              >
-                <X size={15} />
+            <div className="help-head">
+              <h2>Pusat Bantuan</h2>
+              <button type="button" onClick={onClose} aria-label="Tutup Pusat Bantuan">
+                <X size={22} />
               </button>
             </div>
 
-            <div className="px-4 sm:px-5 py-4 space-y-4 max-h-[72dvh] sm:max-h-[65vh] overflow-y-auto scrollbar-hide">
-
-              <div>
-                <div className="flex items-center gap-2 mb-2.5">
-                  <Download size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">Instalasi Aplikasi</p>
-                </div>
+            <div className="help-body scrollbar-hide">
+              {HELP_TOPICS.map(({ title, items, catalog }) => (
+                <section key={title}>
+                  <h3>{title}</h3>
+                  <div className="help-box">
+                    {items.map(({ q, a, detail }) => (
+                      <Row key={q} q={q}>
+                        <p>{a}</p>
+                        {detail && <p>{detail}</p>}
+                      </Row>
+                    ))}
+                    {catalog && <CatalogPanel />}
+                  </div>
+                </section>
+              ))}
+              <section>
+                <h3>Instalasi aplikasi</h3>
                 <InstallGuide />
-              </div>
-
-              <div>
-                <div className="flex items-center gap-2 mb-2.5">
-                  <Wrench size={12} className="text-[var(--text-muted)]" />
-                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[var(--text-muted)]">FAQ</p>
-                </div>
-                <div className="space-y-1.5">
-                  {FAQS.map(({ q, a }) => (
-                    <details
-                      key={q}
-                      className="group rounded-xl border border-[var(--border-main)] bg-[var(--bg-app)] overflow-hidden"
-                    >
-                      <summary className="flex items-center justify-between px-3 py-2.5 cursor-pointer list-none select-none">
-                        <span className="text-[12.5px] font-medium text-[var(--text-primary)] pr-2 leading-snug">{q}</span>
-                        <span className="text-[var(--text-muted)] text-[11px] shrink-0 group-open:rotate-180 transition-transform duration-200">▾</span>
-                      </summary>
-                      <div className="px-3 pb-3">
-                        <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed border-t border-[var(--border-main)] pt-2.5">{a}</p>
-                      </div>
-                    </details>
-                  ))}
-                  <CatalogPanel />
-                </div>
-              </div>
+              </section>
             </div>
 
-            <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--border-main)] bg-[var(--bg-app)]">
-              <p className="text-[11.5px] text-[var(--text-muted)] mb-2">Hubungi kami untuk saran dan support lainnya:</p>
-              <a
-                href="mailto:alvianur@dash5.id"
-                className="flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-[var(--accent-main)]/8 border border-[var(--accent-main)]/20 hover:bg-[var(--accent-main)]/14 active:scale-[0.98] transition-all group"
-              >
-                <div className="flex items-center gap-3">
-                  <Mail size={14} className="text-[var(--accent-main)]" />
-                  <span className="text-[12.5px] font-medium text-[var(--accent-main)]">alvianur@dash5.id</span>
-                </div>
-                <ExternalLink size={12} className="text-[var(--accent-main)]/60 group-hover:text-[var(--accent-main)] transition-colors" />
-              </a>
-            </div>
+            <a href="mailto:alvianur@dash5.id" className="help-contact">
+              <Mail size={22} aria-hidden="true" />
+              <span><span>Dukungan teknis</span><strong>alvianur@dash5.id</strong></span>
+              <ExternalLink size={18} aria-hidden="true" />
+            </a>
           </m.div>
         </m.div>
       )}

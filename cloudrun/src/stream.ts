@@ -31,14 +31,17 @@ interface UsageMeta {
 
 const SAKIT_MS = 5 * 60_000;
 const sakitSampai = new Map<string, number>();
-export function resetPemutus(): void { sakitSampai.clear(); }
+const kuotaPenuh = new Set<string>();
+export function resetPemutus(): void { sakitSampai.clear(); kuotaPenuh.clear(); }
 function tandaiSakit(model: string, sebab: string): void {
   if (!sakitSampai.has(model)) console.warn('[pemutus] %s ditandai sakit %d mnt (%s)', model, SAKIT_MS / 60_000, sebab);
   sakitSampai.set(model, Date.now() + SAKIT_MS);
+  if (sebab === '429') kuotaPenuh.add(model);
+  else kuotaPenuh.delete(model);
 }
 function urutanModel(): string[] {
   const now = Date.now();
-  for (const [m, t] of sakitSampai) if (t <= now) sakitSampai.delete(m);
+  for (const [m, t] of sakitSampai) if (t <= now) { sakitSampai.delete(m); kuotaPenuh.delete(m); }
   const sehat = MODEL_CHAIN.filter(m => !sakitSampai.has(m));
   if (sehat.length === MODEL_CHAIN.length || !sehat.length) return [...MODEL_CHAIN];
   console.warn('[pemutus] lewati dulu %s → %s', MODEL_CHAIN.filter(m => sakitSampai.has(m)).join(','), sehat[0]);
@@ -120,6 +123,7 @@ export async function callProxyStream(
     const ambil = (lane: Lane) => {
       if (winner) return;
       winner = lane;
+      sakitSampai.delete(lane.model);
       for (const l of lanes) if (l !== lane) l.ctrl.abort();
       if (lane.model !== modelUsed) {
         console.warn('[hedge] %s lebih dulu menjawab dari %s', lane.model, modelUsed);
@@ -128,18 +132,19 @@ export async function callProxyStream(
         catatSebab('hedge');
       }
     };
-    const masihAdaLain = (lane: Lane) => !winner && lanes.some(l => l !== lane && !l.done);
+    const masihAdaLain = (lane: Lane) => !winner && lanes.some(l => l !== lane && !l.done && !l.ctrl.signal.aborted);
     const startLane = (m: string) => {
       const lane: Lane = { model: m, ctrl: new AbortController(), done: false };
       lanes.push(lane);
       if (ctrl.signal.aborted) lane.ctrl.abort();
       ctrl.signal.addEventListener('abort', () => lane.ctrl.abort());
-      running.push(deps().stream(clampThinking(body, m), m, c => {
+      const stopped = new Promise<void>(resolve => lane.ctrl.signal.addEventListener('abort', () => resolve(), { once: true }));
+      const task = deps().stream(clampThinking(body, m), m, c => {
         if (lane.ctrl.signal.aborted || (winner && winner !== lane)) return;
         if (c.error && masihAdaLain(lane)) { lane.ctrl.abort(); return; }
 
         if (c.error) {
-          if (c.code === 429) { quotaFull = true; ctrl.abort(); return; }
+          if (c.code === 429 && !firstTokenSeen) { quotaFull = true; ctrl.abort(); return; }
           upstreamError = String(c.error);
           ctrl.abort();
           return;
@@ -167,14 +172,19 @@ export async function callProxyStream(
           if (lane.ctrl.signal.aborted || masihAdaLain(lane)) return;
           if (!ctrl.signal.aborted) upstreamError = (err as Error)?.message ?? 'Stream gagal';
         },
-      ));
+      );
+      running.push(Promise.race([task, stopped]));
     };
-    const cadangan = chain.find(m => m !== modelUsed);
+    const cadangan = chain.find(m => m !== modelUsed && !sakitSampai.has(m))
+      ?? chain.find(m => m !== modelUsed && !kuotaPenuh.has(m));
     const lvl = clampThinking(body, modelUsed).generationConfig?.thinkingConfig?.thinkingLevel;
-    const hedgeMs = Number(process.env.HEDGE_MS) || (lvl === 'low' || lvl === 'minimal' ? 10_000 : 20_000);
+    const fast = lvl === 'low' || lvl === 'minimal';
+    const hedgeMs = Number(process.env.HEDGE_MS) || (!fast ? 20_000 : enableGoogleSearch ? 10_000 : 7_500);
     const hedgeTimer = cadangan ? setTimeout(() => {
       if (!winner && !ctrl.signal.aborted && !lanes[0]?.done && !pastDeadline()) {
         console.warn('[hedge] %s belum menjawab %d dtk — kirim %s paralel', modelUsed, hedgeMs / 1000, cadangan);
+        const meta = deps().meta;
+        meta.hedgesStarted = (meta.hedgesStarted ?? 0) + 1;
         startLane(cadangan);
       }
     }, hedgeMs) : null;

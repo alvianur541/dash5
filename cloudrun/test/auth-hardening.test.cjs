@@ -4,11 +4,11 @@ const vm = require('vm');
 const { EventEmitter } = require('events');
 const { suite } = require('./helpers.cjs');
 
-function muat(fetchImpl) {
+function muat(fetchImpl, jam = Date) {
   const module = { exports: {} };
-  const config = { ...require('../server/config'), SUPABASE_URL: 'https://fixture.test', SUPABASE_ANON_KEY: 'fixture', AUTH_CACHE_TTL_MS: 60000, RATE_LIMIT_PER_MIN: 150, MAX_INFLIGHT_PER_USER: 3 };
+  const config = { ...require('../server/config'), SUPABASE_URL: 'https://fixture.test', SUPABASE_ANON_KEY: 'fixture', AUTH_CACHE_TTL_MS: 60000, RATE_LIMIT_PER_MIN: 150, MAX_INFLIGHT_PER_USER: 3, MAX_PER_JAM: 5, MAX_PER_HARI: 7 };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../server/auth.js'), 'utf8'), {
-    module, require: () => config, console, AbortSignal, Buffer, Date, fetch: fetchImpl,
+    module, require: () => config, console: { ...console, warn() {} }, AbortSignal, Buffer, Date: jam, fetch: fetchImpl,
   });
   return module.exports;
 }
@@ -52,6 +52,26 @@ module.exports = async () => {
   let lainLanjut = false;
   auth.rateLimit({ authUser: { id: 'u2' } }, resPalsu(), () => { lainLanjut = true; });
   t(lainLanjut, 'akun lain tidak terdampak');
+
+  let kini = 1_000_000;
+  const kuota = muat(async () => ({ ok: false, status: 401 }), { now: () => kini });
+  const minta = (id, method = 'POST') => {
+    const res = resPalsu();
+    let lanjut = false;
+    kuota.rateLimit({ method, authUser: { id } }, res, () => { lanjut = true; });
+    if (lanjut) res.emit('close');
+    return lanjut;
+  };
+  const jam1 = Array.from({ length: 6 }, () => minta('boros'));
+  t(jam1.filter(Boolean).length === 5 && !jam1[5], 'jatah per jam: permintaan ke-6 ditolak');
+  t(minta('boros', 'GET') && minta('lain'), 'GET dan akun lain tidak kena jatah');
+  kini += 3_600_001;
+  const jam2 = Array.from({ length: 4 }, () => minta('boros'));
+  t(jam2.filter(Boolean).length === 2, 'jam berikutnya terbuka lagi sampai jatah harian habis');
+  kini += 86_400_000;
+  t(minta('boros'), 'hari berikutnya terbuka lagi');
+  const asli = require('../server/config');
+  t(asli.MAX_PER_JAM >= 100 && asli.MAX_PER_HARI >= 300, 'jatah bawaan jauh di atas pemakaian teknisi tersibuk (58/jam, 74/hari)');
 
   const app = { disable() {}, use(fn) { this.fn = fn; } };
   auth.securityHeaders(app);

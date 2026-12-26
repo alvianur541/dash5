@@ -1,11 +1,13 @@
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { useCallback, createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
+import { clearSyncedHistory } from '../services/storage';
 import { clearFigureCaches } from '../lib/figures';
 import { watchIdle, idleExpired, markActive, clearActivity } from '../lib/idleLogout';
 
-async function endSession(): Promise<void> {
+async function endSession(uid?: string): Promise<void> {
+  if (uid) clearSyncedHistory(uid);
   await supabase?.auth.signOut().catch(() => null);
   await clearFigureCaches().catch(() => null);
   try {
@@ -28,6 +30,7 @@ interface AuthContextType {
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   authError: string | null;
+  sessionEnded: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -56,10 +59,14 @@ async function resolveAuthEmail(input: string): Promise<string> {
   }
 }
 
+const keepSame = (next: AuthUser) => (prev: AuthUser | null) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const leaving = useRef(false);
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
@@ -69,7 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       clearTimeout(timeout);
       if (session?.user && idleExpired()) {
-        await endSession();
+        await endSession(session.user.id);
       } else if (session?.user) {
         setUser(toAuthUser(session.user));
       }
@@ -77,8 +84,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => { clearTimeout(timeout); setLoading(false); });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') setUser(null);
-      if (event === 'SIGNED_IN' && session?.user) setUser(toAuthUser(session.user));
+      if (event === 'SIGNED_OUT') {
+        if (!leaving.current && !idleExpired()) setSessionEnded(true);
+        setUser(null);
+      }
+      if (event === 'SIGNED_IN' && session?.user) setUser(keepSame(toAuthUser(session.user)));
     });
 
     return () => { clearTimeout(timeout); subscription.unsubscribe(); };
@@ -98,35 +108,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const msg = error?.message ?? '';
       if (msg.includes('invalid_credentials') || msg.includes('Invalid login')) {
         setAuthError('Username atau password salah.');
-      } else if (msg.includes('network') || msg.includes('fetch')) {
-        setAuthError('Gagal terhubung ke server. Cek koneksi kamu.');
+      } else if (!navigator.onLine || error?.name === 'AuthRetryableFetchError' || /network|fetch|load failed/i.test(msg)) {
+        setAuthError(navigator.onLine ? 'Gagal terhubung ke server' : 'Tidak ada sinyal');
       } else if (/rate limit|too many/i.test(msg)) {
-        setAuthError('Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi.');
+        setAuthError('Terlalu banyak percobaan, tunggu beberapa menit');
       } else {
         console.warn('[auth] login gagal:', msg);
-        setAuthError('Login gagal. Coba lagi.');
+        setAuthError('Login gagal, coba lagi');
       }
       return;
     }
 
     markActive();
-    setUser(toAuthUser(data.user));
+    leaving.current = false;
+    setSessionEnded(false);
+    setUser(keepSame(toAuthUser(data.user)));
   };
 
-  const logout = async () => {
-    await endSession();
+  const logout = useCallback(async () => {
+    leaving.current = true;
+    await endSession(user?.uid);
     setAuthError(null);
     setUser(null);
-  };
+  }, [user?.uid]);
 
   const uid = user?.uid;
   useEffect(() => {
     if (!uid) return;
     return watchIdle(() => { void logout(); });
-  }, [uid]);
+  }, [uid, logout]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, authError }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, authError, sessionEnded }}>
       {children}
     </AuthContext.Provider>
   );

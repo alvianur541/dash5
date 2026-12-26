@@ -1,17 +1,20 @@
 
-import { useState, useEffect, useRef } from 'react';
+import { memo, useState, useEffect, useMemo, useRef } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { UnitModel, SessionMeta } from '../types';
 import { cn } from '../lib/utils';
-import { PanelLeft, Plus, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Layers3, Sun, Moon, Bookmark, History as HistoryIcon, Search, WifiOff } from 'lucide-react';
+import { PanelLeft, SquarePen, RotateCw, LogOut, ChevronsUpDown, ChevronRight, Trash2, X, KeyRound, HelpCircle, Sun, Moon, Bookmark, History, Layers, Search, WifiOff } from 'lucide-react';
 import { setRevealOrigin } from '../lib/revealOrigin';
 import { unitFamily, UnitIcon } from './UnitIcons';
-import { relativeTime } from '../lib/relativeTime';
+import { isStandalone } from '../lib/standalone';
+import { cariRiwayat, kelompokRiwayat } from '../lib/riwayat';
 import { PocketItem } from '../services/storage';
 import { SupportModal } from './SupportModal';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 
 import { m, AnimatePresence } from 'motion/react';
 import { useAuth } from './AuthProvider';
+
 
 function pocketPreview(answer: string): string {
   return answer
@@ -39,13 +42,15 @@ interface SidebarProps {
   onToggle: () => void;
   theme?: 'dark' | 'light';
   onThemeToggle?: () => void;
+  onRefresh: () => void;
+  refreshing: boolean;
   pocketItems?: PocketItem[];
   onOpenPocketItem?: (item: PocketItem) => void;
   onDeletePocketItem?: (id: string) => void;
   isOffline?: boolean;
 }
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   selectedModel,
   onOpenModels,
   modelsOpen,
@@ -59,23 +64,28 @@ export function Sidebar({
   onToggle,
   theme,
   onThemeToggle,
+  onRefresh,
+  refreshing,
   pocketItems = [],
   onOpenPocketItem,
   onDeletePocketItem,
   isOffline = false,
 }: SidebarProps) {
-  const [historyQuery, setHistoryQuery] = useState('');
-  const filteredSessions = historyQuery.trim()
-    ? sessions.filter(s => (s.title + ' ' + s.model).toLowerCase().includes(historyQuery.trim().toLowerCase()))
-    : sessions;
-  const { user, logout } = useAuth();
+  const { user: authUser, logout } = useAuth();
+  const lastUser = useRef(authUser);
+  if (authUser) lastUser.current = authUser;
+  const user = authUser ?? lastUser.current;
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showChangePw, setShowChangePw] = useState(false);
-  const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   const [showHistory, setShowHistory] = useState(true);
+  const [query, setQuery] = useState('');
+  const groups = useMemo(() => kelompokRiwayat(cariRiwayat(sessions, query)), [sessions, query]);
   const [showBookmarks, setShowBookmarks] = useState(false);
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const press = useRef<{ x: number; y: number; timer: number; fired: boolean } | null>(null);
   const [showSupport, setShowSupport] = useState(false);
+  const [installed] = useState(isStandalone);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -96,7 +106,66 @@ export function Sidebar({
     return () => window.removeEventListener('resize', check);
   }, []);
 
-  const SIDEBAR_W = isMobile ? 300 : 260;
+  useEffect(() => {
+    if (isCollapsed) { setRevealed(null); setQuery(''); }
+  }, [isCollapsed]);
+
+  function endPress() {
+    if (press.current && !press.current.fired) {
+      clearTimeout(press.current.timer);
+      press.current = null;
+    }
+  }
+
+  function longPress(key: string) {
+    return {
+      onPointerDown: (e: ReactPointerEvent) => {
+        if (e.pointerType === 'mouse') return;
+        endPress();
+        const timer = window.setTimeout(() => {
+          if (press.current) press.current.fired = true;
+          setRevealed(key);
+          navigator.vibrate?.(10);
+        }, 450);
+        press.current = { x: e.clientX, y: e.clientY, timer, fired: false };
+      },
+      onPointerMove: (e: ReactPointerEvent) => {
+        const p = press.current;
+        if (p && !p.fired && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) endPress();
+      },
+      onPointerUp: endPress,
+      onPointerCancel: endPress,
+      onContextMenu: (e: { preventDefault: () => void }) => { if (press.current) e.preventDefault(); },
+    };
+  }
+
+  function pressed() {
+    if (!press.current?.fired) return false;
+    press.current = null;
+    return true;
+  }
+
+  function listHeading(label: 'Riwayat' | 'Bookmark') {
+    const saved = label === 'Bookmark';
+    const Icon = saved ? Bookmark : History;
+    const expanded = saved ? showBookmarks : showHistory;
+    const toggle = saved ? setShowBookmarks : setShowHistory;
+    return (
+      <button
+        type="button"
+        onClick={() => { setRevealed(null); toggle(v => !v); }}
+        aria-expanded={expanded}
+        className="sb-head is-button"
+      >
+        <Icon size={18} aria-hidden="true" />
+        <span>{label}</span>
+        {saved && isOffline && <span className="offline-pill"><WifiOff size={12} /> offline</span>}
+        <ChevronRight size={18} aria-hidden="true" className={cn("sb-chevron", expanded && "rotate-90")} />
+      </button>
+    );
+  }
+
+  const SIDEBAR_W = isMobile ? 300 : 276;
   const family = unitFamily(selectedModel);
 
   return (
@@ -110,17 +179,28 @@ export function Sidebar({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             className="absolute inset-0 sidebar-scrim z-10 md:hidden"
+            role="button"
+            aria-label="Tutup sidebar"
             onClick={onToggle}
           />
         )}
       </AnimatePresence>
 
       <m.div
+        role="navigation"
+        inert={isCollapsed}
+        aria-label="Menu samping"
+        onKeyDown={e => {
+          if (e.key === 'Escape' && revealed) {
+            e.stopPropagation();
+            setRevealed(null);
+          }
+        }}
         initial={false}
         animate={
           isMobile
             ? { x: isCollapsed ? -SIDEBAR_W : 0, width: SIDEBAR_W }
-            : { width: isCollapsed ? 0 : SIDEBAR_W }
+            : { x: 0, width: isCollapsed ? 0 : SIDEBAR_W }
         }
         transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
         className={cn(
@@ -130,217 +210,171 @@ export function Sidebar({
       >
         <div style={{ width: SIDEBAR_W }} className="flex flex-col h-full">
 
-          <div className="sidebar-header flex items-center justify-between pl-[18px] pr-3 pb-3 shrink-0">
+          <div className="sidebar-header shrink-0">
             <img
-              src={theme === 'dark' ? '/hexindo-wordmark-3d-dark-v2.webp' : '/hexindo-wordmark-3d-light-v2.webp'}
-              alt="Hexindo"
-              width={458}
-              height={88}
+              src="/landcros-logo-v1.svg"
+              alt="LANDCROS"
+              width={1167}
+              height={259}
               className="sidebar-wordmark"
             />
-            <div className="flex items-center gap-1">
-              {!isMobile && onThemeToggle && (
-                <button
-                  onClick={onThemeToggle}
-                  className="p-1.5 hover:bg-white/8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-                  aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}
-                >
-                  {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+            <div className="sb-header-actions">
+              {installed && (
+                <button type="button" onClick={onRefresh} aria-label="Muat ulang aplikasi" title="Muat ulang aplikasi" disabled={refreshing}>
+                  <RotateCw size={18} className={refreshing ? 'animate-spin' : ''} />
                 </button>
               )}
-              <button
-                onClick={onToggle}
-                className="p-1.5 hover:bg-white/8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-                aria-label="Tutup sidebar"
-              >
-                {isMobile ? <X size={15} /> : <PanelLeft size={15} />}
-              </button>
-            </div>
-          </div>
-
-          <div className="px-2 pt-1 shrink-0">
-            <button onClick={() => { onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat">
-              <span className="sb-new-icon"><Plus size={15} strokeWidth={2.25} /></span>
-              <span>New chat</span>
-            </button>
-          </div>
-
-          <div className="sb-unit-selector">
-            <p className="sb-head"><Layers3 size={17} aria-hidden="true" /><span>Model unit</span></p>
-            <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
-              aria-label={`Ganti unit, ${selectedModel}`} aria-haspopup="dialog" aria-expanded={modelsOpen}>
-              {family && <UnitIcon family={family.kind} width={48} />}
-              <span className="unit-selector-name">
-                <strong className="sb-unit truncate">{selectedModel}</strong>
-                <span>{family?.type}</span>
-              </span>
-              <ChevronsUpDown size={15} aria-hidden="true" />
-            </button>
-          </div>
-
-          {pocketItems.length > 0 && (
-            <div className="shrink-0 px-2">
-              <div className="border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
-              <button
-                type="button"
-                onClick={() => setShowBookmarks(v => !v)}
-                aria-expanded={showBookmarks}
-                className="sb-head is-button"
-              >
-                <Bookmark size={17} />
-                <span>Bookmark</span>
-                {isOffline && <span className="offline-pill"><WifiOff size={9} /> tersimpan offline</span>}
-                <ChevronRight size={14} className={cn("sb-chevron ml-auto transition-transform duration-200", showBookmarks && "rotate-90")} />
-              </button>
-              <AnimatePresence initial={false}>
-                {showBookmarks && (
-                  <m.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.18 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="space-y-0.5 pb-1">
-                      {pocketItems.map(item => (
-                        <div key={item.id} className="relative group/pocket">
-                          <button
-                            onClick={() => { onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
-                            className="w-full text-left pl-[37px] py-2 rounded-[9px] transition-colors duration-100 pr-10 hover:bg-white/5 active:bg-white/8 group/pbtn"
-                          >
-                            <span className="block truncate text-[13.5px] text-[var(--text-secondary)] group-hover/pbtn:text-[var(--text-primary)] transition-colors">
-                              {pocketPreview(item.answer) || '(kosong)'}
-                            </span>
-                          </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); onDeletePocketItem?.(item.id); }}
-                            className={cn(
-                              "absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-all flex items-center justify-center",
-                              isMobile ? "w-9 h-9 opacity-100" : "w-7 h-7 opacity-0 group-hover/pocket:opacity-100 focus-visible:opacity-100"
-                            )}
-                            title="Hapus dari Bookmark"
-                            aria-label="Hapus dari Bookmark"
-                          >
-                            <Trash2 size={isMobile ? 14 : 12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </m.div>
-                )}
-              </AnimatePresence>
-            </div>
-          )}
-
-          <div className="shrink-0 px-2">
-            <div className="border-t border-[var(--border-main)] mx-2 mt-3 mb-1" />
-            <button
-              type="button"
-              onClick={() => setShowHistory(v => !v)}
-              aria-expanded={showHistory}
-              className="sb-head is-button"
-            >
-              <HistoryIcon size={17} />
-              <span>History</span>
-              <ChevronRight size={14} className={cn("sb-chevron ml-auto transition-transform duration-200", showHistory && "rotate-90")} />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto scrollbar-hide px-2 pb-2">
-            <AnimatePresence initial={false}>
-              {showHistory && (
-                <m.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="overflow-hidden"
+              {onThemeToggle && (
+                <button
+                  onClick={onThemeToggle}
+                  aria-label={theme === 'dark' ? 'Tema terang' : 'Tema gelap'}
                 >
-                  {sessions.length > 4 && (
-                    <div className="history-search">
-                      <Search size={12} className="shrink-0 text-[var(--text-muted)]" />
-                      <input
-                        style={{ fontSize: '16px' }}
-                        value={historyQuery}
-                        onChange={e => setHistoryQuery(e.target.value)}
-                        placeholder="Cari riwayat…"
-                        aria-label="Cari riwayat"
-                      />
-                      {historyQuery && (
-                        <button onClick={() => setHistoryQuery('')} aria-label="Hapus pencarian" className="text-[var(--text-muted)]"><X size={12} /></button>
-                      )}
-                    </div>
-                  )}
-                  {sessions.length === 0 ? (
-                    <div className="px-2 py-3 text-center">
-                      <p className="text-[12.5px] text-[var(--text-muted)]">Belum ada history chat</p>
-                    </div>
-                  ) : filteredSessions.length === 0 ? (
-                    <div className="px-2 py-3 text-center">
-                      <p className="text-[12.5px] text-[var(--text-muted)]">Tidak ada yang cocok</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-0.5">
-                      {filteredSessions.map((session) => {
-                        const isActive = session.id === currentSessionId;
-                        return (
-                          <div
-                            key={session.id}
-                            className="relative group/item"
-                            onMouseEnter={() => setHoveredSession(session.id)}
-                            onMouseLeave={() => setHoveredSession(null)}
-                          >
+                  {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+                </button>
+              )}
+              {!isMobile && (
+                <button onClick={onToggle} aria-label="Tutup sidebar">
+                  <PanelLeft size={18} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="sb-content flex-1 min-h-0">
+            <div className="sb-group shrink-0">
+              <button type="button" onClick={() => { setRevealed(null); onNewChat(); if (isMobile) onToggle(); }} className="sb-row sb-new-chat" aria-label="Chat baru">
+                <SquarePen className="sb-new-icon" size={18} aria-hidden="true" />
+                <span>Chat baru</span>
+              </button>
+            </div>
+            <div className="sb-group sb-unit-selector shrink-0">
+              <p className="sb-head"><Layers size={18} aria-hidden="true" /><span>Model unit</span></p>
+              <button type="button" className="sb-row unit-selector-trigger" onClick={e => onOpenModels(e.currentTarget)}
+                aria-haspopup="dialog" aria-expanded={modelsOpen}>
+                <UnitIcon model={selectedModel} width={40} />
+                <span className="unit-selector-name">
+                  <strong className="sb-unit truncate">{selectedModel}</strong>{' '}
+                  <span>{family?.type}</span>
+                  <span className="sr-only">, ganti unit</span>
+                </span>
+                <ChevronsUpDown size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            {pocketItems.length > 0 && (
+              <div className="sb-group sb-saved shrink-0">
+                {listHeading('Bookmark')}
+                <AnimatePresence initial={false}>
+                  {showBookmarks && (
+                    <m.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0, transition: { duration: 0.15, ease: [0.32, 0.72, 0, 1] } }}
+                      transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="sb-bookmarks overflow-y-auto overscroll-contain scrollbar-hide">
+                        {pocketItems.map(item => (
+                          <div key={item.id} className={cn("sb-list-row", revealed === 'b:' + item.id && "is-revealed")}>
                             <button
-                              onClick={() => { onSelectSession(session.id); if (isMobile) onToggle(); }}
-                              className={cn(
-                                "w-full flex items-start gap-[10px] text-left pl-[10px] py-2 rounded-[9px] text-[13.5px] transition-colors duration-100 pr-10 active:bg-white/8",
-                                isActive
-                                  ? "bg-[var(--accent-active)]/20 text-[var(--text-primary)] font-medium"
-                                  : "text-[var(--text-secondary)] hover:bg-white/5 hover:text-[var(--text-primary)]"
-                              )}
+                              {...longPress('b:' + item.id)}
+                              onClick={() => { if (pressed()) return; setRevealed(null); onOpenPocketItem?.(item); if (isMobile) onToggle(); }}
+                              className="sb-bookmark-row"
                             >
-                              <span className="w-[17px] h-[20px] shrink-0 flex items-center justify-center">
-                                <span className={cn("sb-dot", isActive && "is-on")} />
-                              </span>
-                              <span className="flex flex-col min-w-0 gap-[3px]">
-                                <span className="block truncate">{session.title}</span>
-                                <span className="history-meta">
-                                  <span className="history-model">{session.model}</span>
-                                  <span>·</span>
-                                  <span>{relativeTime(session.updatedAt)}</span>
-                                </span>
+                              <span className="history-title">
+                                {pocketPreview(item.answer) || '(kosong)'}
                               </span>
                             </button>
-                            <AnimatePresence>
-                              {(isMobile || hoveredSession === session.id) && (
-                                <m.button
-                                  initial={{ opacity: 0, scale: 0.8 }}
-                                  animate={{ opacity: 1, scale: 1 }}
-                                  exit={{ opacity: 0, scale: 0.8 }}
-                                  transition={{ duration: 0.1 }}
-                                  onClick={(e) => { e.stopPropagation(); onDeleteSession(session.id); }}
-                                  className={cn(
-                                    "absolute right-0.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-colors flex items-center justify-center",
-                                    isMobile ? "w-9 h-9" : "w-7 h-7"
-                                  )}
-                                  title="Hapus sesi"
-                                  aria-label="Hapus percakapan"
-                                >
-                                  <Trash2 size={isMobile ? 14 : 12} />
-                                </m.button>
-                              )}
-                            </AnimatePresence>
+                            {onDeletePocketItem && (
+                              <button type="button" className="history-delete"
+                                onClick={() => { setRevealed(null); onDeletePocketItem(item.id); }}
+                                aria-label={'Hapus dari Bookmark ' + pocketPreview(item.answer)}
+                                title="Hapus"
+                              >
+                                <Trash2 size={18} />
+                              </button>
+                            )}
                           </div>
-                        );
-                      })}
-                    </div>
+                        ))}
+                      </div>
+                    </m.div>
                   )}
-                </m.div>
-              )}
-            </AnimatePresence>
+                </AnimatePresence>
+              </div>
+            )}
+
+            <div className="sb-group sb-history flex-1 min-h-0">
+              {listHeading('Riwayat')}
+              <div className="flex-1 min-h-0">
+                <AnimatePresence initial={false}>
+                  {showHistory && (
+                    <m.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                      transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+                      className="flex h-full flex-col"
+                    >
+                      {sessions.length === 0 ? (
+                        <p className="sb-empty">Belum ada percakapan</p>
+                      ) : (
+                        <>
+                        <div className="sb-search" role="search">
+                          <Search size={18} aria-hidden="true" />
+                          <input type="text" inputMode="search" enterKeyHint="search" autoComplete="off" spellCheck={false}
+                            value={query} onChange={e => { setRevealed(null); setQuery(e.target.value); }}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') e.currentTarget.blur();
+                              if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); }
+                            }}
+                            placeholder="Cari riwayat" aria-label="Cari riwayat" />
+                          {query && (
+                            <button type="button" onClick={() => setQuery('')} aria-label="Hapus pencarian"><X size={16} /></button>
+                          )}
+                        </div>
+                        <div className="sb-history-list flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide" role="region" aria-label="Daftar riwayat">
+                          {groups.length === 0 && <p className="sb-empty" role="status">Tidak ada riwayat yang cocok. Coba kata lain atau nama unit.</p>}
+                          {groups.map(group => (
+                          <section key={group.label} aria-label={group.label}>
+                          <h3 className="sb-day">{group.label}</h3>
+                          {group.items.map(session => {
+                            const isActive = session.id === currentSessionId;
+                            return (
+                              <div key={session.id} className={cn("sb-list-row", revealed === 's:' + session.id && "is-revealed")}>
+                                <button
+                                  {...longPress('s:' + session.id)}
+                                  aria-current={isActive ? "page" : undefined}
+                                  onClick={() => { if (pressed()) return; setRevealed(null); onSelectSession(session.id); if (isMobile) onToggle(); }}
+                                  className="history-entry"
+                                >
+                                  <span className="history-copy">
+                                    <span className="history-title" title={session.title}>{session.title}</span>
+                                    <span className="history-unit">{session.model}</span>
+                                  </span>
+                                </button>
+                                <button type="button" className="history-delete"
+                                  onClick={() => { setRevealed(null); onDeleteSession(session.id); }}
+                                  aria-label={"Hapus percakapan " + session.title}
+                                  title="Hapus"
+                                >
+                                  <Trash2 size={18} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                          </section>
+                          ))}
+                        </div>
+                        </>
+                      )}
+                    </m.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
           </div>
 
-          <div className="shrink-0 px-2 pt-2 pb-3 border-t border-[var(--border-main)] sidebar-footer-safe">
+          <div className="sidebar-footer shrink-0 sidebar-footer-safe">
             <div className="relative" ref={userMenuRef}>
               <button
                 onClick={() => setShowUserMenu(v => !v)}
@@ -351,54 +385,59 @@ export function Sidebar({
                 <div className="sb-avatar">
                   {(user?.displayName || 'U')[0]}
                 </div>
-                <span className="flex-1 min-w-0 truncate text-left">
+                <span className="sb-account flex-1 min-w-0 truncate text-left">
                   {user?.displayName || 'Operator'}
-                  <span className="text-[var(--text-muted)]"> · {user?.role || 'Field Technician'}</span>
+                  <span className="block truncate text-[var(--text-muted)]">{user?.role || 'Field Technician'}</span>
                 </span>
-                <ChevronsUpDown size={14} className="sb-chevron" />
+                <ChevronsUpDown size={18} className="sb-chevron" />
               </button>
 
               <AnimatePresence>
                 {showUserMenu && (
                   <m.div
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 4 }}
+                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                    transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
                     role="menu"
-                    className="absolute bottom-full left-0 right-0 mb-1 bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl shadow-lg overflow-hidden"
+                    className="sb-menu"
                   >
                     <button
+                      role="menuitem"
                       onClick={() => { setShowUserMenu(false); setShowChangePw(true); }}
                       disabled={user?.isDemoAccount}
                       title={user?.isDemoAccount ? 'Akun demo tidak bisa ubah password.' : undefined}
-                      className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors border-b border-[var(--border-main)]"
+                      className="sb-row"
                     >
-                      <KeyRound size={14} className="text-[var(--text-muted)]" />
+                      <KeyRound size={18} />
                       <span>Ganti Password</span>
                     </button>
                     {user?.isDemoAccount && (
-                      <p className="px-4 py-2 text-[12px] text-[var(--text-muted)]">Akun demo tidak bisa ubah password.</p>
+                      <p className="sb-menu-note">Akun demo tidak bisa ubah password.</p>
                     )}
                     <button
+                      role="menuitem"
                       onClick={() => { setShowUserMenu(false); setShowSupport(true); }}
-                      className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors border-b border-[var(--border-main)]"
+                      className="sb-row"
                     >
-                      <HelpCircle size={14} className="text-[var(--text-muted)]" />
-                      <span>Bantuan & Support</span>
+                      <HelpCircle size={18} />
+                      <span>Pusat Bantuan</span>
                     </button>
                     <button
+                      role="menuitem"
                       onClick={() => { setShowUserMenu(false); onDeleteAllSessions(); }}
-                      className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-red-400 hover:bg-red-500/8 transition-colors border-b border-[var(--border-main)]"
+                      className="sb-row sb-danger"
                     >
-                      <Trash2 size={14} />
+                      <Trash2 size={18} />
                       <span>Hapus Semua Riwayat</span>
                     </button>
                     <button
+                      role="menuitem"
                       onClick={e => { setRevealOrigin(e.currentTarget); setShowUserMenu(false); logout(); }}
-                      className="w-full flex items-center gap-3 px-4 py-2.5 text-[13px] text-[var(--text-primary)] hover:bg-white/5 transition-colors"
+                      className="sb-row"
                     >
-                      <LogOut size={14} className="text-[var(--text-muted)]" />
-                      <span>Log out</span>
+                      <LogOut size={18} />
+                      <span>Keluar</span>
                     </button>
                   </m.div>
                 )}
@@ -413,4 +452,4 @@ export function Sidebar({
       <ChangePasswordDialog open={showChangePw} onClose={() => setShowChangePw(false)} />
     </>
   );
-}
+});

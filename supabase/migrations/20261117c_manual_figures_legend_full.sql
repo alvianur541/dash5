@@ -1,7 +1,3 @@
--- Legenda gambar urai Parts Catalog bisa sampai ±1400 karakter (53 baris part); potongan 900 memotong
--- baris yang dicari teknisi. RPC kini mengembalikan legenda utuh (batas kolom 2000). Signature & tipe sama.
--- Istilah 'gambar urai' (dikirim backend saat konteksnya sparepart) mendahulukan baris kind='exploded':
--- tanpa ini puluhan gambar prinsip kerja "control valve" mendesak gambar urai keluar dari batas kandidat.
 
 create or replace function public.match_manual_figures(
   p_model text,

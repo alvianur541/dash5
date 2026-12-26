@@ -18,4 +18,5 @@ export interface ChatSession {
   id: string;
   model: UnitModel;
   messages: Message[];
+  synced?: boolean;
 }

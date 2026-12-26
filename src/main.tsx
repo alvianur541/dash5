@@ -8,7 +8,8 @@ import { LazyMotion, MotionConfig, domAnimation } from 'motion/react';
 import './index.css';
 
 import { registerSW } from 'virtual:pwa-register';
-registerSW({ immediate: true });
+import { preloadChunks, reloadWhenIdle } from './lib/appUpdate';
+registerSW({ immediate: true, onNeedReload: () => reloadWhenIdle() });
 
 import { purgeStaleAnswerCaches } from './services/cacheGen';
 purgeStaleAnswerCaches();
@@ -31,3 +32,4 @@ createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </StrictMode>,
 );
+preloadChunks();

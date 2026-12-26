@@ -66,6 +66,7 @@ module.exports = async function () {
     const { d } = mockDeps([[]], {
       supabase: fakeSupabase([E10, NGEDROP, KORELASI, INDEKS], calls),
       rerank: rankerBy({ 'E-10': 0.41, 'Engine Ngedrop': 0.18 }, seen),
+      audience: 'technician',
       generate: judge('[2]', asked),
     });
     const r = await run(d, 'ZX200-5G', ['engine speed drops when traveling', 'Rpm engine drop saat handle travel digerakkn'], 'Rpm engine drop saat handle travel digerakkn', 'Rpm engine drop');

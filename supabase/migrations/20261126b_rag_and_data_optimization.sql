@@ -1,20 +1,3 @@
--- Optimasi RPC RAG & perbaikan data dokumen (26 Nov 2026) — aman dijalankan berulang di Supabase SQL Editor.
--- Mencakup:
--- 1. Upgrade match_documents_keyword_ranked: mengembalikan id & metadata langsung (menggantikan
---    20261126_rag_rpc_optimization.sql), menghilangkan penalti -4 pada BROSUR MANUAL / SALES MANUAL
---    saat pertanyaan meminta spesifikasi umum/dimensi/berat operasi unit, serta memberi boost pada
---    chunk SPECIFICATIONS dan menurunkan boilerplate GENERAL INFORMATION Engine Manual.
--- 2. ZX48U-5A Parts Catalog (id 11321-11323): beri label TRAVEL pada MOTOR;OIL (1/4)-(4/4) agar
---    tidak tertukar dengan MOTOR;OIL (SWING) dan seal kit-nya (risiko salah order Rp 14,95 jt).
--- 3. PROMO Q3 FY2026 (6 model): koreksi label LLC CST50D dari 20L menjadi 200L (Drum).
--- 4. ZX200-5G Workshop Manual (id 7560-7561): koreksi header DISASSEMBLY -> ASSEMBLY.
--- 5. ZX200-5G Operator Manual (id 7508-7515): tandai varian ZX210K-5G & ZX330-5G/350H-5G di baris Topic.
--- 6. ZX200-5G Engine Manual (id 8377): tambahkan catatan bahwa angka torsi mengikuti diagram hal. 22-25.
--- 7. KCM 60ZV Parts Catalog (id 8560-8684, 125 chunk): perbaiki seluruh header Section yang bergeser.
---
--- Catatan opsional: setelah migrasi ini dijalankan, jalankan ulang script embedding untuk chunk
--- dokumen yang teks header-nya diperbarui (id 11321-11323, 7560-7561, 7508-7515, 8560-8684) agar
--- pencarian vektor ikut mencerminkan judul Section baru (pencarian keyword/ilike langsung aktif).
 
 begin;
 
@@ -77,7 +60,6 @@ $function$;
 revoke all on function public.match_documents_keyword_ranked(text[], jsonb, boolean, integer) from public, anon;
 grant execute on function public.match_documents_keyword_ranked(text[], jsonb, boolean, integer) to authenticated, service_role;
 
--- 2. ZX48U-5A Travel Motor (MOTOR;OIL 1/4 - 4/4, assy 4671390)
 update public.documents
 set content = replace(
   replace(
@@ -117,7 +99,6 @@ where id = 11323
   and metadata @> '{"Model":"ZX48U-5A","Kategori":"PARTS CATALOG"}'
   and content like 'Section: MOTOR;OIL (4/4)%';
 
--- 3. PROMO Q3 FY2026: LLC CST50D = 200L (Drum), bukan 20L
 update public.documents
 set content = replace(
   content,
@@ -127,7 +108,6 @@ set content = replace(
 where id in (11206, 11223, 11232, 11241, 11257, 11262)
   and content like '%LLC CST50D             | ConSite Coolant L415-50% 20L%';
 
--- 4. ZX200-5G Workshop Manual: koreksi header DISASSEMBLY -> ASSEMBLY
 update public.documents
 set content = replace(
   content,
@@ -146,7 +126,6 @@ set content = replace(
 where id = 7561
   and content like 'Section: PUMP DEVICE - DISASSEMBLY Steps 14-38 (Plungers & Casing) (Part 3)%';
 
--- 5. ZX200-5G Operator Manual: tandai jelas varian ZX210K-5G & ZX330-5G/350H-5G di baris Topic
 update public.documents
 set content = regexp_replace(content, E'\nTopic: ([^\n]+)', E'\nTopic: \\1 (ZX210K-5G, 210LCK-5G)')
 where id between 7508 and 7511
@@ -159,7 +138,6 @@ where id between 7512 and 7515
   and metadata @> '{"Model":"ZX200-5G","Kategori":"OPERATOR MANUAL"}'
   and content !~ E'\nTopic: [^\n]*ZX330';
 
--- 6. ZX200-5G Engine Manual id 8377: catatan tabel torsi tanpa label ukuran baut
 update public.documents
 set content = replace(
   content,
@@ -169,7 +147,6 @@ set content = replace(
 where id = 8377
   and content not like '%CATATAN DIAGRAM TORSI%';
 
--- 7. KCM 60ZV Parts Catalog (id 8560-8684): perbaiki seluruh 125 header Section yang bergeser
 with kcm_fix(id, new_section) as (
   values
     (8560, 'INDEX - Serial Number & How To Use Catalog'),

@@ -86,7 +86,7 @@ module.exports = async function () {
       { id: 8362, content: 'Section: TRAVEL DEVICE - OVERLOAD RELIEF VALVE\nTravel make-up valve operation.' },
       { id: 8334, content: 'Section: SWING DEVICE - VALVE UNIT\nMake-up valve opens during swing stopping.' },
     ].map(r => ({ ...r, similarity: 0.8, metadata: { Model: 'ZX200-5G', Kategori: 'OPERATIONAL PRINCIPLE' } }));
-    const run = async (optimizedQuery, available = rows, question = 'Bagaimana make up valve melindungi swing saat berhenti?') => {
+    const run = async (optimizedQuery, available = rows, question = 'Bagaimana make up valve melindungi swing saat berhenti?', unit = 'ZX200-5G', history = []) => {
       let terms, prompt;
       const { d } = mockDeps([[]], {
         supabase: { ...emptySupabase(), rpc: async (fn, args) => {
@@ -101,8 +101,8 @@ module.exports = async function () {
           onChunk({ text: 'Make-up valve berfungsi saat swing berhenti.', finishReason: 'STOP' });
         },
       });
-      await runWithDeps(d, () => generateResponseStream('ZX200-5G', 'Teknisi', [], question, () => {}));
-      return { terms, prompt, confidence: d.meta.confidence, classified: d.meta.stages.some(s => s.stage === 'intent') };
+      await runWithDeps(d, () => generateResponseStream(unit, 'Teknisi', history, question, () => {}));
+      return { terms, prompt, route: d.meta.route, confidence: d.meta.confidence, classified: d.meta.stages?.some(s => s.stage === 'intent') };
     };
     const direct = await run('', rows, 'Fungsi make up valve di swing');
     const wrongPort = await run('pump 1 port B pressure', rows, 'berapa tekanan pompa 2 di port A');
@@ -131,6 +131,21 @@ module.exports = async function () {
       { id: 9003, content: 'Section: SIGNAL CONTROL VALVE - SHUTTLE VALVE (Highest Pressure Selection)\nSwing pilot signal is selected by the shuttle valve.' },
     ].map(r => ({ ...r, similarity: 0.8, metadata: { Model: 'ZX200-5G', Kategori: 'OPERATIONAL PRINCIPLE' } }));
     const complaint = await run('swing speed slow', complaintRows, 'swing lambat');
+    const travel = 'ngga mau maju unitnya mundur bisa';
+    const zw = [{ ...complaintRows[0], metadata: { Model: 'ZW140', Kategori: 'TROUBLESHOOTING' }, content: 'Section: Travel System Troubleshooting T-1\nForward and reverse lever.' }];
+    const forward = await run('travel forward failure', zw, travel, 'ZW140');
+    t(forward.prompt?.includes('satu arah berfungsi'), 'ZW140: mundur bisa tidak membuktikan komponen sehat');
+    const hist = [{ role: 'user', content: travel }, { role: 'assistant', content: 'Apa hasil pemeriksaan?' }];
+    const ack = await run('travel', zw, 'oke saya coba dlu\\', 'ZW140', hist);
+    t(!ack.prompt && ack.route === 'acknowledgement', 'niat mencoba bukan hasil tes atau permintaan prosedur');
+    const result = await run('travel forward failure', zw, 'sudah saya coba masih ngga mau maju', 'ZW140', hist);
+    t(!!result.prompt, 'laporan hasil tetap diproses');
+    const { catatKasus } = require('./helpers.cjs');
+    const facts = catatKasus(['Gejala pada unit: boom lambat', 'boom lambat naik', 'Terasa sepanjang langkah', 'Turun aja?']
+      .map(content => ({ role: 'user', content })).concat({ role: 'assistant', content: 'Travel normal' }), 'Lanjut').fakta;
+    t(facts.join('|') === 'boom lambat naik|Terasa sepanjang langkah', 'arah dan fase dari teknisi saja');
+    const boom = await run('boom slow', [{ ...complaintRows[0], content: 'Section: TROUBLESHOOTING F-3 - Some cylinders are slow.\nWhen travel and swing are normal, primary pilot pressure is considered normal.' }], 'Gejala pada unit: boom lambat');
+    t(boom.prompt?.includes('bukan bukti main pump normal') && boom.prompt.includes('jangan ulang pertanyaan'), 'syarat F-3 dan batas kesimpulan ikut ke prompt');
     t(complaint.prompt.includes('CONTROL VALVE - PILOT OPERATION') && complaint.prompt.includes('SIGNAL CONTROL VALVE -') && complaint.confidence !== 'low',
       'keluhan swing tetap membawa section control valve & signal control valve (saringan rakitan hanya untuk sub-komponen kembar)');
   }

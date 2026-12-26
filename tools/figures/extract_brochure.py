@@ -108,7 +108,7 @@ def raw_photo(doc: pymupdf.Document, xref: int) -> Image.Image | None:
     hsv = im.resize((60, 40)).convert("HSV").tobytes()
     px = [(hsv[i], hsv[i + 1]) for i in range(0, len(hsv), 3)]
     gray = sum(1 for _, sat in px if sat < 25) / len(px)
-    other_hue = sum(1 for h, sat in px if sat > 50 and not 6 <= h <= 39) / len(px)   # di luar jingga-kuning
+    other_hue = sum(1 for h, sat in px if sat > 50 and not 6 <= h <= 39) / len(px)
     if gray < 0.1 and other_hue < 0.02:
         return None
     return im
@@ -186,10 +186,7 @@ def main() -> int:
             ps = [x for x in body if abs(x["r"].x0 - hd["r"].x0) < 25 and hd["r"].y1 - 2 <= x["r"].y0 < nxt and x["r"].y0 - hd["r"].y1 < 400]
             return " ".join(x["t"] for x in sorted(ps, key=lambda x: x["r"].y0))
 
-        # --- foto ---
         photos = photos_of(page, seen_xref)
-        # label foto (teks bold kecil di dalam foto atau tepat di bawahnya) milik foto TERKECIL yang memuatnya,
-        # bukan foto latar besar di belakang kolase
         owner: dict[int, int] = {}
         for li, x in enumerate(labels):
             if len(x["t"]) > 60 or re.fullmatch(r"[\d\s.,%:/-]+", x["t"]):
@@ -201,7 +198,6 @@ def main() -> int:
         for pi, (clip, xref) in enumerate(photos):
             h = half_of(clip, W)
             labs = [x for li, x in enumerate(labels) if owner.get(li) == pi]
-            # judul fitur: di atas foto & kolomnya bertumpuk; kalau tidak ada, judul fitur terdekat di setengah halaman yang sama
             above = [x for x in heads if x["r"].y1 <= clip.y0 + 12 and min(x["r"].x1, clip.x1) - max(x["r"].x0, clip.x0) > 10]
             same_half = [x for x in heads if half_of(x["r"], W) == h]
             hd = (max(above, key=lambda x: x["r"].y1) if above else
@@ -224,21 +220,18 @@ def main() -> int:
             if ov.get("skip"):
                 continue
             if ov.get("title"):
-                # judul kurasi (bahasa teknisi) + konteks brosur tetap di caption
                 title = f"Foto: {ov['title']}"
                 caption = f"{ov.get('desc', '')} {caption}".strip()
                 kws = ov.get("keywords", []) + aliases_for(ov["title"]) + kws
             emit(pno, "photo", title, clip, data, w, hgt, caption, kws, None)
             rows[-1]["_xref"] = xref
 
-        # --- setengah spread = satu halaman brosur ---
         for h in range(n_half):
             clip = pymupdf.Rect(0, 0, W, page.rect.height) if n_half == 1 else pymupdf.Rect(h * W / 2, 0, (h + 1) * W / 2, page.rect.height)
             txt = [x for x in ls if half_of(x["r"], W) == h]
             if len(txt) < 3 and not any(half_of(r, W) == h for r, _ in photos):
                 continue
             ttl = half_title(h) if any(half_of(t["r"], W) == h for t in titles) else ""
-            # sub-judul tabel spesifikasi: huruf kapital tebal kecil ("WORKING RANGES", "DIMENSIONS")
             subs = [x["t"].strip() for x in sorted(labels + heads, key=lambda x: (x["r"].y0, x["r"].x0))
                     if half_of(x["r"], W) == h and x["t"].isupper() and len(x["t"]) > 4 and not re.search(r"\d", x["t"])]
             subs = list(dict.fromkeys(subs))[:6]

@@ -23,70 +23,113 @@ test('neutral dark surfaces preserve readable primary, secondary and muted copy'
   assert.equal(dark['--border-main'], '#28282C');
 });
 
-test('user bubbles have dedicated neutral surfaces and AA body text in both themes', () => {
-  for (const [theme, fill, border] of [[dark, '#2A2A2E', '#3B3B40'], [light, '#E5E1D8', '#D3CEC3']]) {
-    assert.equal(theme['--bg-user-bubble'], fill);
-    assert.equal(theme['--border-user-bubble'], border);
-    const values = [luminance(theme['--text-primary']), luminance(fill)].sort((a, b) => b - a);
-    assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 4.5);
-    assert.notEqual(fill, theme['--bg-card-hover']);
+test('user bubbles use the LANDCROS orange with white text in both themes', () => {
+  for (const theme of [dark, light]) {
+    assert.equal(theme['--bg-user-bubble'], '#FF6600');
+    assert.equal(theme['--text-user-bubble'], '#FFFFFF');
   }
+  for (const theme of [dark, light]) for (const k of ['main', 'active', 'solid', 'ink']) assert.equal(theme['--accent-' + k], '#FF6600');
+  assert.doesNotMatch(css, /#(?:E55C00|C24E00|B84A00|AD4400|FF9955)/i);
+  assert.match(css, /\.theme-fading \{ transition: (?:--[\w-]+ var\(--theme-fade\), )+--[\w-]+ var\(--theme-fade\) !important; \}/);
   const bubble = css.match(/\.user-bubble \{([^}]+)\}/)[1];
   assert.match(bubble, /background: var\(--bg-user-bubble\)/);
-  assert.match(bubble, /box-shadow: inset 0 0 0 1px var\(--border-user-bubble\)/);
-  assert.match(bubble, /padding: 10px 18px/);
-  assert.match(bubble, /font-size: 14px; font-weight: 400; line-height: 1\.65/);
-  assert.match(bubble, /color: var\(--text-primary\)/);
+  assert.doesNotMatch(bubble, /gradient/);
+  assert.match(bubble, /border-radius: var\(--r-xl\) var\(--r-xl\) var\(--r-s\) var\(--r-xl\);/);
+  assert.match(bubble, /font-size: var\(--chat-fs\)/);
+  assert.match(bubble, /color: var\(--text-user-bubble\)/);
 });
 
-test('light palette and Hexindo accent remain unchanged', () => {
+test('light palette neutral dan accent is the LANDCROS orange', () => {
   assert.deepEqual(Object.fromEntries(['--bg-app', '--bg-sidebar', '--bg-card', '--bg-card-hover', '--text-primary', '--text-secondary', '--text-muted', '--border-main'].map(k => [k, light[k]])), {
-    '--bg-app': '#FAF9F5', '--bg-sidebar': '#F5F4EF', '--bg-card': '#FFFFFF', '--bg-card-hover': '#F1EFE9', '--text-primary': '#1A1915', '--text-secondary': '#46443E', '--text-muted': '#6F6C63', '--border-main': 'rgba(0, 0, 0, 0.06)',
+    '--bg-app': '#FFFFFF', '--bg-sidebar': '#F5F5F5', '--bg-card': '#FFFFFF', '--bg-card-hover': '#F0F0F0', '--text-primary': '#2D2D2D', '--text-secondary': '#4A4A4A', '--text-muted': '#6A6A6A', '--border-main': 'rgba(0, 0, 0, 0.06)',
   });
   for (const theme of [dark, light]) {
-    assert.equal(theme['--accent-main'], '#D97757');
-    assert.equal(theme['--accent-active'], '#C2634A');
+    assert.equal(theme['--accent-main'], '#FF6600');
   }
 });
 
 test('landing font roles use versioned self-hosted woff2 files', () => {
-  assert.match(css, /--font-sans:\s*"Plus Jakarta Sans"/);
+  assert.match(css, /--font-sans:\s*"Open Sans"/);
   assert.match(css, /--font-heading:\s*var\(--font-sans\)/);
   assert.match(css, /--font-mono:\s*"Geist Mono"/);
-  assert.doesNotMatch(css, /DM Sans|Space Grotesk|Source Serif 4/);
+  assert.doesNotMatch(css, /Plus Jakarta Sans|DM Sans|Space Grotesk|Source Serif 4/);
   assert.doesNotMatch(css, /fonts\.googleapis|fonts\.gstatic|font-family: 'Inter'/);
-  for (const font of ['plus-jakarta-sans', 'geist-mono']) {
-    const file = `/fonts/${font}-v1.woff2`;
+  for (const font of ['open-sans-latin-v2', 'open-sans-latin-ext-v2', 'geist-mono-v1']) {
+    const file = `/fonts/${font}.woff2`;
     assert.ok(css.includes(file));
-    assert.equal(readFileSync(path.join(__dirname, '../public', file)).subarray(0, 4).toString(), 'wOF2');
+    const woff = readFileSync(path.join(__dirname, '../public', file));
+    assert.equal(woff.subarray(0, 4).toString(), 'wOF2');
+    assert.ok(woff.length < 25000);
   }
-  assert.match(read('../index.html'), /preload[^>]+plus-jakarta-sans-v1\.woff2/);
-  assert.match(read('../index.html'), /preload[^>]+geist-mono-v1\.woff2/);
-  assert.match(read('lib/tableImage.ts'), /const SANS = '"Plus Jakarta Sans"/);
+  assert.match(read('../index.html'), /preload[^>]+open-sans-latin-v2\.woff2/);
+  assert.doesNotMatch(read('../index.html'), /geist-mono/);
+  assert.match(read('./lib/appUpdate.ts'), /fonts\?\.load\('500 14px "Geist Mono"'\)/);
+  assert.match(read('lib/tableImage.ts'), /const SANS = '"Open Sans"/);
   assert.match(read('lib/tableImage.ts'), /const MONO = '"Geist Mono"/);
 });
 
-test('14px uniform sans conversation has a distinct heading hierarchy and dense mono PN tables', () => {
-  assert.match(css, /\.markdown-body \{\s*font-family: var\(--font-sans\);\s*font-size: 14px/);
-  assert.match(css, /\.markdown-body h2 \{ font-size: 16px; \}/);
+test('sans conversation has a distinct heading hierarchy and dense mono PN tables', () => {
+  assert.match(css, /\.markdown-body \{\s*font-family: var\(--font-sans\);\s*font-size: var\(--chat-fs\)/);
+  assert.match(css, /\.markdown-body h2 \{ font-size: var\(--chat-h2\); \}/);
   assert.match(css, /\.markdown-body code \{\s*font-family: var\(--font-mono\)/);
   assert.match(css, /\.markdown-body table \{[^}]*width: max-content;\s*min-width: 100%/);
-  assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: 14px;/);
+  assert.match(css, /\.markdown-body table code\.code-copy \{ font-size: var\(--tbl-fs\);/);
 });
 
-test('theme switch fades every color together, quickly, and stays instant for reduced motion', () => {
+test('first paint is instant, manual toggle fades every color together, autofilled login fields follow the theme', () => {
   const hook = read('hooks/useTheme.ts');
-  assert.match(hook, /dark: '#0B0B0D', light: '#FAF9F5'/);
+  assert.match(hook, /dark: '#0B0B0D', light: '#FFFFFF'/);
   assert.match(read('../index.html'), /theme-color" content="#0B0B0D"/);
   assert.doesNotMatch(hook, /startViewTransition/);
+  assert.match(hook, /useLayoutEffect\(/);
   assert.match(hook, /prefers-reduced-motion: reduce/);
-  assert.match(hook, /'theme-fading'/);
-  const fade = css.match(/\.theme-fading,\s*\.theme-fading \*,\s*\.theme-fading \*::before,\s*\.theme-fading \*::after \{([^}]+)\}/)[1];
-  for (const prop of ['background-color', 'border-color', 'color', 'fill', 'stroke', 'box-shadow']) {
-    assert.match(fade, new RegExp(`(^|[\\s,])${prop} var\\(--theme-fade\\)`), prop);
+  assert.match(hook, /fade\.current && !reduce \? 'theme-fading' : 'theme-switching'/);
+  const fade = css.match(/\.theme-fading \{ transition: ([^}]+)\}/)[1];
+  const themed = new Set();
+  for (const block of [css.match(/:root \{([^}]+)\}/)[1], css.match(/\.light-theme \{([^}]+)\}/)[1]]) {
+    for (const [, name] of block.matchAll(/(--[a-z0-9-]+):\s*(?:#[0-9A-Fa-f]{3,8}|rgba?\()/g)) themed.add(name);
   }
+  assert.ok(themed.size >= 30, `${themed.size} token warna`);
+  for (const name of themed) {
+    assert.match(css, new RegExp(`@property ${name} \\{ syntax: '<color>'; inherits: true;`), name);
+    assert.match(fade, new RegExp(`(^|[\\s,])${name} var\\(--theme-fade\\)`), name);
+  }
+  assert.match(css, /\.theme-fading \*,\s*\.theme-fading \*::placeholder,\s*\.theme-fading \*::before,\s*\.theme-fading \*::after \{\s*transition: none !important;/);
+  assert.doesNotMatch(read('components/LoginPage.tsx'), /isDark \? "/);
+  assert.doesNotMatch(css, /\.dark-theme \.login-glow/);
   const ms = Number(css.match(/--theme-fade: (\d+)ms/)[1]);
   assert.ok(ms >= 150 && ms <= 250, `durasi ${ms}ms`);
+  assert.match(hook, /cancelAnimationFrame/);
   assert.match(css, /\.theme-switching \*::after \{\s*transition: none !important;/);
-  assert.match(read('components/LoginPage.tsx'), /relative h-full/);
+  assert.match(css, /\.login-field:is\(:autofill, :-webkit-autofill\)[^}]+var\(--text-primary\)[^}]+var\(--bg-card\)/);
+  assert.match(read('components/LoginPage.tsx'), /login-field [^"\n]+outline-none"/);
+});
+
+test('first paint is dark unless the user picked a theme, even when storage is blocked', () => {
+  const { runInNewContext } = require('node:vm');
+  const init = read('../public/theme-init.js');
+  for (const [stored, expected] of [['dark', 'dark'], ['light', 'light'], [null, 'dark'], ['blocked', 'dark']]) {
+    const root = { style: {}, classList: new Set() };
+    const meta = {};
+    const head = [];
+    runInNewContext(init, {
+      localStorage: { getItem(key) { if (stored === 'blocked') throw Error(); return key === 'dash-theme-v2' ? stored : 'light'; } },
+      document: {
+        documentElement: root,
+        querySelector: () => ({ setAttribute(k, v) { meta[k] = v; } }),
+        createElement: () => ({ setAttribute() {} }),
+        head: { appendChild: el => head.push(el) },
+      },
+    });
+    assert.ok(root.classList.has(expected + '-theme'));
+    assert.equal(root.style.colorScheme, expected);
+    assert.equal(meta.content, expected === 'light' ? '#FFFFFF' : '#0B0B0D');
+    assert.equal(head[0].href, '/landcros-logo-v1.svg');
+  }
+});
+
+test('lengkungan sudut hanya memakai lima nilai bersama', () => {
+  const css = readFileSync(path.join(__dirname, 'index.css'), 'utf8');
+  assert.match(css, /--r-s: 8px;\s+--r-m: 12px;\s+--r-l: 16px;\s+--r-xl: 28px;\s+--r-pill: 999px;/);
+  assert.deepEqual(css.match(/border(?:-[a-z]+-[a-z]+)?-radius: \d+px/g) ?? [], []);
 });

@@ -5,21 +5,26 @@ import { saveOrUpdateChatSession, deleteChatSession, deleteAllChatSessions, fetc
 import {
   loadSessionList, loadSessionData, saveSession, deleteSessionData, deleteAllSessionData, replaceSessionList,
   loadSessionTombstones, addSessionTombstones, pendingClearAt, setPendingClear, clearPendingClear,
+  loadUnsyncedSession, loadLastUnit, saveLastUnit,
 } from '../services/storage';
 import { onForeground } from '../lib/onForeground';
 import { makeThumbnails } from '../lib/thumbnail';
-import { errorMessage } from '../lib/errorMessage';
+import { errorNotice, DELETED_ELSEWHERE, LOAD_FAILED, NOT_SENT_OFFLINE, STILL_LOADING, type Notice } from '../lib/notice';
 import { createPacer } from '../lib/streamPacer';
+import { DEFAULT_MODEL } from '../lib/normalizeSession';
 
+const UNSAVED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_REUPLOAD = 5;
+const SAVE_GRACE_MS = 30_000;
 
 type User = { uid: string; displayName?: string | null } | null;
 
 export function useChat(user: User, isOnline: boolean) {
-  const [selectedModel, setSelectedModel] = useState<UnitModel>('ZX200-5G');
+  const [selectedModel, setSelectedModel] = useState<UnitModel>(() => loadLastUnit() ?? DEFAULT_MODEL);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Notice | null>(null);
   const [sessionList, setSessionList] = useState<SessionMeta[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -28,7 +33,10 @@ export function useChat(user: User, isOnline: boolean) {
   const [loadingSession, setLoadingSession] = useState(false);
 
 
-  const lastSentRef = useRef<{ content: string; attachments?: File[]; source?: Message['source'] } | null>(null);
+  const lastSentRef = useRef<{ content: string; attachments?: File[]; source?: Message['source']; messageId?: string } | null>(null);
+  const loadingRef = useRef(false);
+  const turnRef = useRef(0);
+  const reuploadRef = useRef<Record<string, number>>({});
   const sessionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<Message[]>([]);
   const sessionListRef = useRef<SessionMeta[]>([]);
@@ -38,6 +46,8 @@ export function useChat(user: User, isOnline: boolean) {
   const selectionVersionRef = useRef(0);
   const userIdRef = useRef(user?.uid);
   userIdRef.current = user?.uid;
+  const userNameRef = useRef(user?.displayName);
+  userNameRef.current = user?.displayName;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -45,9 +55,23 @@ export function useChat(user: User, isOnline: boolean) {
     return () => { mountedRef.current = false; abortStreamRef.current?.abort(); };
   }, []);
 
+  useEffect(() => { saveLastUnit(selectedModel); }, [selectedModel]);
   useEffect(() => { sessionIdRef.current = currentSessionId; }, [currentSessionId]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   useEffect(() => { sessionListRef.current = sessionList; }, [sessionList]);
+
+  const markLoading = useCallback((on: boolean) => {
+    loadingRef.current = on;
+    setLoadingSession(on);
+  }, []);
+
+  const reupload = useCallback((uid: string, name: string | null | undefined, meta: SessionMeta) => {
+    const session = loadUnsyncedSession(uid, meta.id);
+    const tries = reuploadRef.current[meta.id] ?? 0;
+    if (!session || tries >= MAX_REUPLOAD) return;
+    reuploadRef.current[meta.id] = tries + 1;
+    void saveOrUpdateChatSession(meta.id, uid, name || 'Operator', session.model, meta.title, session.messages);
+  }, []);
 
   const stopStreaming = useCallback(() => {
     abortStreamRef.current?.abort();
@@ -66,11 +90,11 @@ export function useChat(user: User, isOnline: boolean) {
     setIsTyping(false);
     setIsStreaming(false);
     setAgentEvents([]);
-    setLoadingSession(false);
+    markLoading(false);
     setError(null);
     setCurrentSessionId(null);
     sessionIdRef.current = null;
-  }, []);
+  }, [markLoading]);
 
   const syncSessions = useCallback(async (uid: string) => {
     const startedAt = Date.now();
@@ -84,25 +108,36 @@ export function useChat(user: User, isOnline: boolean) {
     const tomb = loadSessionTombstones(uid);
     const gone = (s: SessionMeta) => !!tomb[s.id] || (!!clearAt && s.updatedAt <= clearAt);
     list.filter(s => tomb[s.id]).forEach(s => { deleteChatSession(s.id, uid); });
-    const live = list.filter(s => !gone(s));
-    const liveIds = new Set(live.map(s => s.id));
+    const remote = list.filter(s => !gone(s));
+    const liveIds = new Set(remote.map(s => s.id));
+    const freshFrom = startedAt - SAVE_GRACE_MS;
+    const recent = (s: SessionMeta) => s.updatedAt > startedAt - UNSAVED_KEEP_MS;
+    const local = new Map(sessionListRef.current.filter(s => !gone(s)).map(s => [s.id, s]));
+    const ahead = (s: SessionMeta) => {
+      const mine = local.get(s.id);
+      return mine && recent(mine) && mine.updatedAt > s.updatedAt && loadUnsyncedSession(uid, s.id) ? mine : null;
+    };
+    const unsaved = [...local.values()].filter(s => !liveIds.has(s.id) && recent(s) && loadUnsyncedSession(uid, s.id));
+    const live = [...unsaved, ...remote.map(s => ahead(s) ?? s)].sort((a, b) => b.updatedAt - a.updatedAt);
+    unsaved.forEach(s => liveIds.add(s.id));
+    [...unsaved, ...remote.flatMap(s => ahead(s) ?? [])].filter(s => s.updatedAt < freshFrom).forEach(s => reupload(uid, userNameRef.current, s));
     const open = sessionIdRef.current;
-    const closeOpen = !!open && !liveIds.has(open) && sessionListRef.current.some(s => s.id === open && s.updatedAt < startedAt);
-    const fresh = sessionListRef.current.filter(s => s.updatedAt >= startedAt && !liveIds.has(s.id) && !tomb[s.id]);
+    const closeOpen = !!open && !liveIds.has(open) && sessionListRef.current.some(s => s.id === open && s.updatedAt < freshFrom);
+    const fresh = sessionListRef.current.filter(s => s.updatedAt >= freshFrom && !liveIds.has(s.id) && !tomb[s.id]);
     setSessionList(prev => [
-      ...prev.filter(s => s.updatedAt >= startedAt && !liveIds.has(s.id) && !tomb[s.id]),
+      ...prev.filter(s => s.updatedAt >= freshFrom && !liveIds.has(s.id) && !tomb[s.id]),
       ...live,
     ]);
     if (closeOpen) {
       startNewSession();
-      setError('Percakapan ini sudah dihapus di perangkat lain.');
+      setError(DELETED_ELSEWHERE);
     }
     try {
       replaceSessionList(uid, live, [...fresh.map(s => s.id), ...(open && !closeOpen ? [open] : [])]);
     } catch (err) {
       console.warn('[riwayat] simpanan lokal gagal diperbarui:', err);
     }
-  }, [startNewSession]);
+  }, [startNewSession, reupload]);
 
   const uid = user?.uid;
   const lastSyncRef = useRef(0);
@@ -116,7 +151,8 @@ export function useChat(user: User, isOnline: boolean) {
     startNewSession();
     if (!uid) { setSessionList([]); return; }
     const tomb = loadSessionTombstones(uid);
-    setSessionList(loadSessionList(uid).filter(s => !tomb[s.id]));
+    sessionListRef.current = loadSessionList(uid).filter(s => !tomb[s.id]);
+    setSessionList(sessionListRef.current);
     syncSessions(uid);
     return onForeground(() => syncSessions(uid));
   }, [uid, startNewSession, syncSessions]);
@@ -130,32 +166,39 @@ export function useChat(user: User, isOnline: boolean) {
     setIsStreaming(false);
     setAgentEvents([]);
     const local = loadSessionData(user.uid, id);
+    const turn = turnRef.current;
+    lastSentRef.current = null;
+    setError(null);
     setCurrentSessionId(id);
     sessionIdRef.current = id;
-    if (local) {
-      setMessages(local.messages);
-      setSelectedModel(local.model);
-      setError(null);
-    } else {
-      setMessages([]);
-      setLoadingSession(true);
-    }
-    const remote = await fetchSessionData(id, user.uid);
+    messagesRef.current = local?.messages ?? [];
+    setMessages(messagesRef.current);
+    if (local) setSelectedModel(local.model);
+    markLoading(!local);
+    const remote = await fetchSessionData(id, user.uid).catch(() => null);
     if (!mountedRef.current || selectionVersionRef.current !== selectionVersion || sessionIdRef.current !== id || userIdRef.current !== user.uid) return;
-    setLoadingSession(false);
+    markLoading(false);
+    if (turnRef.current !== turn) return;
+    const unsynced = loadUnsyncedSession(user.uid, id);
+    const meta = sessionListRef.current.find(s => s.id === id);
+    if (unsynced && meta && (remote === 'gone' ? meta.updatedAt > Date.now() - UNSAVED_KEEP_MS : remote && unsynced.messages.length > remote.messages.length)) {
+      reupload(user.uid, user.displayName, meta);
+      return;
+    }
     if (remote === 'gone') {
       deleteSessionData(user.uid, id);
       setSessionList(prev => prev.filter(s => s.id !== id));
       startNewSession();
-      setError('Percakapan ini sudah dihapus di perangkat lain.');
+      setError(DELETED_ELSEWHERE);
     } else if (remote) {
+      messagesRef.current = remote.messages;
       setMessages(remote.messages);
       setSelectedModel(remote.model);
-      setError(null);
     } else if (!local) {
-      setError('Gagal memuat percakapan ini. Coba lagi.');
+      startNewSession();
+      setError(LOAD_FAILED);
     }
-  }, [user, startNewSession]);
+  }, [user, startNewSession, markLoading, reupload]);
 
   const confirmDelete = useCallback(() => {
     const id = deleteConfirmId;
@@ -181,9 +224,11 @@ export function useChat(user: User, isOnline: boolean) {
     if (await deleteAllChatSessions(uid, at) && pendingClearAt(uid) === at) clearPendingClear(uid);
   }, [user, startNewSession]);
 
-  const sendMessage = useCallback(async (content: string, attachments?: File[], source?: Message['source']) => {
+  const sendMessage = useCallback(async (content: string, attachments?: File[], source?: Message['source'], replaceId?: string) => {
     if (!user) return;
-    lastSentRef.current = { content, attachments, source };
+    turnRef.current++;
+    const messageId = crypto.randomUUID();
+    lastSentRef.current = { content, attachments, source, messageId };
 
     let sessionId = sessionIdRef.current;
     if (!sessionId) {
@@ -195,12 +240,12 @@ export function useChat(user: User, isOnline: boolean) {
     const attachmentUrls = attachments?.length ? await makeThumbnails(attachments) : [];
     if (!mountedRef.current || userIdRef.current !== user.uid || sessionIdRef.current !== sessionId) return;
     const userMessage: Message = {
-      id: crypto.randomUUID(), role: 'user', content: content.trim(), timestamp: Date.now(), attachments: attachmentUrls, source,
+      id: messageId, role: 'user', content: content.trim(), timestamp: Date.now(), attachments: attachmentUrls, source,
     };
 
-    const currentMessages = messagesRef.current;
+    const currentMessages = messagesRef.current.filter(m => m.id !== replaceId);
     const historyForAi = currentMessages.map(({ id, role, content, timestamp }) => ({ id, role, content, timestamp }));
-    setMessages(prev => [...prev, userMessage]);
+    setMessages(prev => [...prev.filter(m => m.id !== replaceId), userMessage]);
     setIsTyping(true);
     setIsStreaming(true);
     setError(null);
@@ -273,12 +318,13 @@ export function useChat(user: User, isOnline: boolean) {
         console.error('AI Error:', (err as Error)?.message);
         setMessages(prev => prev.filter(m => m.id !== assistantId));
         messagesRef.current = messagesRef.current.filter(m => m.id !== assistantId);
-        setError(`Jawaban belum selesai dan tidak disimpan. ${errorMessage(err)}`);
+        setError(errorNotice(err));
         return;
       }
       fullText = pacer.text().trim() ? `${pacer.text()}\n\n_Jawaban dihentikan oleh pengguna; belum selesai._` : '';
     }
 
+    if (lastSentRef.current?.messageId === messageId) lastSentRef.current = null;
     const release = () => { if (!abortStreamRef.current || abortStreamRef.current === streamCtrl) setIsStreaming(false); };
     if (!ownsSession() || !fullText.trim()) {
       if (stillActive()) setIsTyping(false);
@@ -301,20 +347,21 @@ export function useChat(user: User, isOnline: boolean) {
   const handleSendMessage = useCallback((content: string, attachments?: File[], source?: Message['source']): boolean => {
     if (!user || !mountedRef.current || userIdRef.current !== user.uid || sendingRef.current || (!content.trim() && !attachments?.length)) return false;
     if (!isOnline || !navigator.onLine) {
-      setError('Sedang offline. Pesan tidak dikirim otomatis; kirim lagi setelah sinyal kembali.');
+      setError(NOT_SENT_OFFLINE);
+      return false;
+    }
+    if (loadingRef.current) {
+      setError(STILL_LOADING);
       return false;
     }
     sendingRef.current = true;
-    void sendMessage(content, attachments, source).catch(err => {
-      if (userIdRef.current === user.uid) setError(errorMessage(err));
+    const failed = lastSentRef.current;
+    const replaceId = failed?.content.trim() === content.trim() ? failed.messageId : undefined;
+    void sendMessage(content, attachments, source, replaceId).catch(err => {
+      if (userIdRef.current === user.uid) setError(errorNotice(err));
     }).finally(() => { sendingRef.current = false; });
     return true;
   }, [user, isOnline, sendMessage]);
-
-  const retryLast = useCallback(() => {
-    const last = lastSentRef.current;
-    if (last) handleSendMessage(last.content, last.attachments, last.source);
-  }, [handleSendMessage]);
 
   const liveUpsert = useCallback((msg: Message) => {
     if (!sessionIdRef.current) {
@@ -346,7 +393,7 @@ export function useChat(user: User, isOnline: boolean) {
     deleteConfirmId, setDeleteConfirmId, deleteAllConfirm, setDeleteAllConfirm,
     mountedRef, messagesRef, lastSentRef,
     stopStreaming, startNewSession, handleSelectSession,
-    confirmDelete, confirmDeleteAll, handleSendMessage, retryLast,
+    confirmDelete, confirmDeleteAll, handleSendMessage,
     liveUpsert, livePersist, refreshSessions,
   };
 }

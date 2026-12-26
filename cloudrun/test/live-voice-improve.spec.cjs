@@ -28,8 +28,14 @@ test('voice summary caps very long answers but never drops a safety warning', ()
   assert.ok(r.length <= 1300, String(r.length));
   assert.match(r, /PERINGATAN: matikan engine/);
   assert.match(r, /rincian lengkap ada di layar/);
-  assert.match(r, /^Langkah cek/);
+  assert.match(r, /^PERINGATAN:.*\nLangkah cek/);
   assert.equal(ringkasUntukSuara('Tekanan pilot `3.9 MPa` (Technical Manual — Pilot).'), 'Tekanan pilot 3.9 MPa (Technical Manual — Pilot).', 'short answers pass through, citation kept');
+});
+
+test('warnings survive table limits and overflow fails closed', () => {
+  const table = ['|Item|Note|','|---|---|',...Array(8).fill('|A|normal|'),'|B|WARNING: stop|'].join('\n');
+  assert.match(ringkasUntukSuara(table), /WARNING: stop/);
+  assert.match(ringkasUntukSuara('## Peringatan\n' + 'a'.repeat(3000)), /Jangan lanjutkan/);
 });
 
 test('client text cannot forge a tool status or result label', () => {
@@ -180,7 +186,9 @@ test('the assistant speaks first: one greeting turn with the first name once Liv
   assert.equal(baru[0].clientContent.turnComplete, true, 'greeting turn makes the model answer right away');
   const sapa = baru[0].clientContent.turns.at(-1).parts[0].text;
   assert.match(sapa, /^\[MULAI SESI\]/); assert.match(sapa, /"Nurjayadi"/); assert.doesNotMatch(sapa, /Saputra|topik terakhir/);
-  assert.match(sapa, /pukul \d\d[.:]\d\d WIB/); assert.match(sapa, /salam waktu/);
+  assert.doesNotMatch(sapa, /pukul|WIB|salam waktu/);
+  assert.match(sapa, /beri ruang untuk mulai bicara/);
+  assert.match(sapa, /tidak wajib bertanya/);
   const umum = (await run([], 'Hexindo'))[0].clientContent.turns.at(-1).parts[0].text;
   assert.match(umum, /tanpa menyebut nama/); assert.doesNotMatch(umum, /"Hexindo"/);
   const lanjut = await run([{ role: 'user', content: 'cek swing' }, { role: 'assistant', content: 'Cek pilot.' }], '<x>');

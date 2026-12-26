@@ -6,30 +6,34 @@ const vm = require('node:vm');
 const { transformSync } = require('esbuild');
 
 const read = rel => readFileSync(path.join(__dirname, rel), 'utf8');
-const load = () => {
-  const module = { exports: {} };
-  vm.runInNewContext(transformSync(read('greeting.ts'), { loader: 'ts', format: 'cjs' }).code, { module, exports: module.exports });
-  return module.exports;
-};
 
-test('sapaan kembali ke narasi 20 Nov', () => {
-  assert.equal(load().getGreeting({ name: 'Hasanuddin' }), 'Halo Hasanuddin, mau cek apa?');
-});
-
-test('kata terakhir sapaan dipisah supaya lencana chat menempel di "apa?" (tidak melayang di kanan saat judul turun baris)', () => {
-  const { splitLastWord } = load();
-  assert.deepEqual([...splitLastWord('Halo Hasanuddin, mau cek apa?')], ['Halo Hasanuddin, mau cek ', 'apa?']);
-  assert.deepEqual([...splitLastWord('Halo')], ['', 'Halo']);
-});
-
-test('subjudul 20 Nov: fault code, part number, spesifikasi teknis + tombol Foto monitor yang membuka pemilih foto', () => {
+test('halaman depan hanya memuat satu sapaan dengan nama teknisi', () => {
   const app = read('../App.tsx');
-  assert.match(app, /className="welcome-subtitle"/);
-  assert.match(app, /Tanya <em>fault code<\/em>, <em>part number<\/em>, <em>spesifikasi teknis<\/em>,/);
-  assert.match(app, /className="welcome-photo-action">atau kirim/);
-  assert.match(app, /new Event\('dash:pick-photo'\)/);
-  assert.doesNotMatch(app, /welcome-hint|WELCOME_HINT/);
-  assert.match(read('../components/MessageInput.tsx'), /addEventListener\('dash:pick-photo'/);
+  assert.match(app, /<h1 id="welcome-title"><span>Hai \{userName\},<\/span> <span>apa yang perlu kita cek&nbsp;\?<\/span><\/h1>/);
+  assert.match(app, /renderApp\(user\.uid, \(user\.displayName \|\| ''\)\.trim\(\)\.split\(\/\\s\+\/\)\[0\] \|\| 'Operator'\)/);
+  assert.doesNotMatch(app, /what should we check|Hi Hexindo|Welcome back|Apa yang kita kerjakan|welcome-subtitle/);
+  assert.doesNotMatch(read('../index.css'), /welcome-subtitle|--title-max/);
+});
+
+test('bilah atas hanya berisi menu, nama unit dan chat baru', () => {
+  const app = read('../App.tsx');
+  const bar = app.slice(app.indexOf('shrink-0 topbar-native'), app.indexOf('topbar-spacer'));
+  assert.deepEqual([...bar.matchAll(/className="(topbar-[a-z]+)"/g)].map(m => m[1]), ['topbar-hamburger', 'topbar-center', 'topbar-newchat']);
+  assert.doesNotMatch(bar, /UnitIcon|handleRefresh|toggleTheme/);
+  assert.match(read('../index.css'), /html\[data-keyboard\] \.message-input-bar \{ padding-bottom: 10px;/);
+});
+
+test('sapaan tampil sebagai teks tanpa lencana chat dan tanpa tombol foto', () => {
+  const app = read('../App.tsx');
+  assert.doesNotMatch(app, /MessageCircleMore|welcome-chat-icon|welcome-chip|Foto monitor|atau kirim|dash:pick-photo/);
+  assert.doesNotMatch(read('../index.css'), /welcome-chip|welcome-chat-icon|welcome-photo-action/);
+});
+
+test('kamera tetap tersedia di kotak ketik', () => {
+  const input = read('../components/MessageInput.tsx');
+  assert.doesNotMatch(input, /dash:pick-photo/);
+  assert.match(input, /fileInputRef\.current\?\.click\(\)/);
+  assert.match(input, /title="Lampirkan gambar"/);
 });
 
 test('baris model unit di sambutan dihapus, model unit tampil di kotak ketik', () => {
@@ -37,18 +41,32 @@ test('baris model unit di sambutan dihapus, model unit tampil di kotak ketik', (
   assert.doesNotMatch(read('../index.css'), /welcome-unit/);
   const input = read('../components/MessageInput.tsx');
   assert.doesNotMatch(input, /Tulis pertanyaan tentang unit…/);
-  assert.match(input, /`Tanyakan tentang unit \$\{selectedModel\}…`/);
+  assert.match(input, /`Tanya tentang \$\{selectedModel\}…`/);
 });
 
-test('chip contoh pertanyaan sudah dihapus dari sambutan', () => {
-  assert.doesNotMatch(read('../components/MessageInput.tsx'), /starter|STARTERS_BY_MODEL/i);
-  assert.doesNotMatch(read('../index.css'), /welcome-starters/);
+test('field UI berlaku di kedua domain aplikasi saja', () => {
+  const { code } = transformSync(read('fieldUI.ts'), { loader: 'ts', format: 'cjs' });
+  for (const hostname of ['app.dash5.id', 'dash5.my.id', 'mc.dash5.id', 'dash5.my.id.example', 'localhost', null]) {
+    const module = { exports: {} };
+    vm.runInNewContext(code, { module, exports: module.exports, window: hostname ? { location: { hostname } } : undefined });
+    assert.equal(module.exports.fieldUI, ['app.dash5.id', 'dash5.my.id'].includes(hostname), String(hostname));
+  }
+});
+
+test('halaman depan tanpa tombol saran, latar cahaya hanya saat sambutan', () => {
+  const input = read('../components/MessageInput.tsx');
+  const css = read('../index.css');
+  assert.doesNotMatch(input, /starters|setInput\(draft\)/i);
+  assert.doesNotMatch(css, /field-starters|welcome-starters/);
+  assert.match(read('../App.tsx'), /className="welcome-glow" data-on=\{\(welcome && !liveActive\) \|\| undefined\} aria-hidden="true"/);
+  const gerak = css.slice(css.indexOf('@media (prefers-reduced-motion: no-preference) {\n  .welcome-header'.replace(/\n/g, css.includes('\r\n') ? '\r\n' : '\n')));
+  assert.match(gerak.slice(0, 500), /ember-breathe/);
 });
 
 test('tepi atas HP seperti sebelum 23 Nov: topbar fixed + spacer, #root tidak fixed', () => {
   const css = read('../index.css');
   assert.match(css, /@media \(max-width: 767px\) \{\s*:root \{ --topbar-h: 57px; \}\s*\.topbar-native \{ position: fixed; top: 0; left: 0; right: 0; z-index: 30; \}\s*\.topbar-spacer \{ height: var\(--topbar-h\); flex-shrink: 0; \}/);
-  assert.match(css, /display-mode: standalone\) and \(max-width: 767px\) \{\s*:root \{ --topbar-h: calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 49px\); \}/);
+  assert.match(css, /display-mode: standalone\) and \(max-width: 767px\) \{\s*:root \{ --topbar-h: calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 51px\); \}/);
   const root = css.match(/#root \{([^}]+)\}/)[1];
   assert.doesNotMatch(root, /position: fixed/);
   assert.match(read('../App.tsx'), /isSidebarCollapsed && <div className="topbar-spacer" aria-hidden="true" \/>/);
@@ -57,20 +75,12 @@ test('tepi atas HP seperti sebelum 23 Nov: topbar fixed + spacer, #root tidak fi
   assert.doesNotMatch(vp, /--app-top/);
 });
 
-test('sambutan mengikuti contoh: judul rata + lencana chat, kata kunci & tombol foto aksen', () => {
-  const app = read('../App.tsx');
+test('ukuran sapaan mengikuti lebar gambar, satu baris di desktop dan layar pendek', () => {
   const css = read('../index.css');
-  assert.match(app, /className="welcome-title-tail">\{greetingTail\}<span className="welcome-chat-icon" aria-hidden="true"><MessageCircleMore/);
-  assert.doesNotMatch(css, /--welcome-face|--photo-face|--photo-ink/);
-  const blok = css.slice(css.indexOf('.welcome-header {'), css.indexOf('@keyframes welcome-arrive'));
-  assert.doesNotMatch(blok, /background-clip: text/);
-  assert.match(blok, /\.welcome-header h1 \{[^}]*display: block; white-space: nowrap;[^}]*\}/);
-  assert.match(blok, /\.welcome-header h1 \{[^}]*font: 700 clamp\(14px, calc\(100cqi \/ \(var\(--len, 29\) \* \.56 \+ 2\.4\)\), 36px\)/);
-  assert.match(app, /<h1 id="welcome-title" style=\{\{ '--len': greetingHead\.length \+ greetingTail\.length \}/);
-  assert.match(blok, /\.welcome-title-tail \{ white-space: nowrap; \}/);
-  assert.match(blok, /\.welcome-chat-icon \{[^}]*vertical-align: middle[^}]*width: 1\.3em; height: 1\.3em/);
-  assert.match(blok, /\.welcome-chat-icon \{[^}]*background: color-mix\(in srgb, var\(--accent-main\) 14%, transparent\)[^}]*color: var\(--accent-main\)/);
-  assert.match(blok, /\.welcome-subtitle em \{[^}]*color: var\(--accent-main\)/);
-  assert.match(blok, /\.welcome-chip \{[^}]*color: var\(--accent-main\)[^}]*background: color-mix\(in srgb, var\(--accent-main\) 8%, transparent\)[^}]*border: 1px solid color-mix\(in srgb, var\(--accent-main\) 30%, transparent\)/);
-  assert.match(blok, /\.welcome-chip::after \{[^}]*inset: -8px -4px/);
+  assert.match(css, /\.welcome-header \.unit-icon \{ width: var\(--photo\)/);
+  assert.match(css, /\.welcome-header h1 \{[^}]*clamp\(20px, var\(--photo\) \* \.078, 29px\)/);
+  assert.match(css, /@media \(min-width: 768px\) \{\s*\.welcome-header h1 \{[^}]*\}\s*\.welcome-header h1 span \{ display: inline; \}/);
+  assert.match(css, /max-height: 340px\) \{[^@]*\.welcome-header h1 span \{ display: inline; \}/);
+  assert.doesNotMatch(css, /& \.welcome-header/);
+  assert.ok(read('../components/MessageInput.tsx').includes('Tanyakan tentang unit ${selectedModel}'));
 });

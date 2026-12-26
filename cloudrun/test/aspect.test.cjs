@@ -15,6 +15,8 @@ module.exports = async function () {
   t(fb2.length === 2 && fb2[0] === 'swing motor weight' && fb2[1] === 'swing motor diameter', `berat+diameter → ${JSON.stringify(fb2)}`);
   t(fallbackDecompose('harga seal kit swing').length === 0, 'single attr → empty (no fallback)');
   t(fallbackDecompose('swing lambat dan pump bocor').length === 0, 'symptoms without attr → empty');
+  for (const s of ['sudah cek pilot pressure swing 3.8 MPa, terus apa lagi', 'swing pilot pressure sudah normal lalu cek apa lagi?', 'tekanan pilot 3.8 dan drain normal, trus gimana', 'pump pressure sudah diukur normal, selanjutnya apa']) t(!isMultiAspectQuery(s), 'laporan + tanya langkah berikutnya bukan dua pertanyaan: ' + s);
+  t(isMultiAspectQuery('berat swing motor terus PN rotornya apa'), '"terus" di antara dua pertanyaan tetap dipecah');
   t(isMultiAspectQuery('bucket pin diameter and filter price') && !isMultiAspectQuery('bucket pin diameter and send a picture'), 'atribut kedua bahasa Inggris ditelusuri, permintaan lampiran tetap satu aspek teks');
   t(fallbackDecompose('bucket pin diameter and filter price').join('|') === 'bucket pin diameter|filter price', 'dua komponen tidak tercampur saat pemecah intent gagal');
 

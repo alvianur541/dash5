@@ -6,7 +6,7 @@ import { weightComponent } from './rag/manual';
 
 interface IntentAnalysis {
   shouldSearch: boolean;
-  searchType: 'technical' | 'parts' | 'general' | 'off_topic';
+  searchType: 'technical' | 'parts' | 'general' | 'company' | 'off_topic';
   optimizedQuery: string;
 }
 
@@ -90,12 +90,13 @@ export function fastPartsQuery(raw: string): string | null {
   return cleanOptimizedQuery(query);
 }
 
-const INTENT_SYS_PROMPT = `You are the query classifier for Hitachi/KCM service documentation. Read the technician's latest request (including Indonesian typos/slang) and return ONLY one line of JSON: {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}.
+const INTENT_SYS_PROMPT = `You are the query classifier for Hitachi/KCM service documentation. Read the technician's latest request (including Indonesian typos/slang) and return ONLY one line of JSON: {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"company"|"off_topic","optimizedQuery":"<2-10 words>"}.
 
 searchType:
 - technical: diagnosis, fault, operation, repair/overhaul steps, weight/dimensions, torque, pressure, clearance, wiring, fluids/grades (solar/Dexlite/B50), electrical concepts, spec calculations. Failure after service/at stated hours = technical.
-- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list, or scheduled service parts ("<N> hour service maintenance parts"). Separate parts list (parts) from install steps (technical).
-- general: greetings, assistant/user/time questions, translation/language switch. off_topic: unrelated/corporate/rumor. Both → shouldSearch=false, optimizedQuery="".
+- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list, or scheduled service parts ("<N> hour service maintenance parts"). Separate parts lists from install steps. A price list for one item means prices of that item across variants. Keep the exact noun: travel motor ≠ travel device, bucket ≠ bucket parts. Only request internals or kits if named.
+- company: facts about Hexindo Adiperkasa (branches, addresses, contacts, opening hours, services, programs), Hitachi Construction Machinery company/products/news, LANDCROS, ConSite, Global e-Service, KCM/Kawasaki brand → shouldSearch=false, optimizedQuery = short web query (e.g. "Hexindo Adiperkasa cabang Sampit alamat").
+- general: greetings, assistant/user/time questions, translation/language switch. off_topic: unrelated topics, rumors, stock price, politics. general/off_topic → shouldSearch=false, optimizedQuery="".
 
 optimizedQuery (English manual terms, no model name): host assembly + component + attribute/action/symptom. Keep literal PN/codes, named doc, pump/port/pin number, side, mode, trigger. Never drop measurement attributes (berat→weight, diameter, panjang→length, tekanan→pressure, torsi→torque, clearance, kapasitas→capacity). Weight/dimension/clearance = technical.
 Short answers to AI's last question ("iya di gigi 2", "yang kiri") must restate component + symptom + new detail. Use prior turns only for references/accepted offer/short follow-up; topic change follows new request.
@@ -125,7 +126,7 @@ export async function analyzeIntent(
     const jsonStr   = jsonStart !== -1 && jsonEnd > jsonStart ? raw.slice(jsonStart, jsonEnd + 1) : '';
     if (!jsonStr) throw new Error('No JSON in INTENT_MODEL output');
     const parsed = JSON.parse(jsonStr) as IntentAnalysis;
-    const validTypes = ['technical', 'parts', 'general', 'off_topic'] as const;
+    const validTypes = ['technical', 'parts', 'general', 'company', 'off_topic'] as const;
     const searchType = validTypes.includes(parsed.searchType) ? parsed.searchType : 'technical';
     const rawQuery = parsed.optimizedQuery?.trim() || userInput;
     return {
@@ -139,7 +140,7 @@ export async function analyzeIntent(
   }
 }
 
-export const FIGURE_PURPOSES = ['letak', 'cara_kerja', 'wiring', 'konektor', 'bongkar', 'rakit', 'lepas_pasang', 'urai', 'tes',
+const FIGURE_PURPOSES = ['letak', 'cara_kerja', 'wiring', 'konektor', 'bongkar', 'rakit', 'lepas_pasang', 'urai', 'tes',
   'troubleshooting', 'foto_unit', 'spesifikasi', 'perawatan', 'pengoperasian', 'umum'] as const;
 export type FigurePurpose = typeof FIGURE_PURPOSES[number];
 
@@ -150,6 +151,7 @@ export interface FigureIntent {
   assembly?: ManualAssembly;
   source?: string;
   matchHeading?: boolean;
+  points?: string[];
   detail?: RegExp;
   system: 'hidrolik' | 'listrik' | '';
   partNumbers: string[];
@@ -172,6 +174,7 @@ Map: pompa utama→main pump, motor swing→swing motor, EC motor/motor gas→st
 Engine valve train: seat/dudukan klep→valve seat insert; tinggi/kedalaman klep→valve depression; lebar kontak→valve contact width; skir klep→valve seat insert (tes). Never bare "valve" for engine.
 Keep distinguishing assembly ("make up valve di swing"→"swing make-up valve"). Path "dari X ke Y"→"X + Y". Empty "" only for whole-machine photos or full spec/circuit sheets.
 Specific symptoms never bare "engine"/"smoke": asap putih→white exhaust smoke; asap hitam→dark exhaust smoke; setel klep→valve clearance (tes).
+Machine performance standards (cycle time, drift, travel/swing speed, track deviation) → helpful/tes with that item ("cycle time standar"→helpful/tes/hydraulic cylinder cycle time). Never helpful/spesifikasi with empty component.
 Cylinder brand ID→foto_unit + "HENGLI + KYB". S/N changeover table→spesifikasi + "serial number break".
 system: "hidrolik" | "listrik" | "". partNumbers: literal PNs/HPB codes in message only, else []. optional: true only if attachment/breaker/optional mentioned.
 fullSheet: true ONLY when asking for complete diagram sheet ("diagram hidrolik lengkap", "full circuit", "lembar penuh", named harness sheet like "overload alarm harness 2" or option "air conditioner"); else false.
@@ -251,14 +254,17 @@ export function resolveAffirmative(trimmed: string, history: Message[]): string 
 }
 
 const MULTI_CONNECTOR_RE =
-  /\b(?:dan|and|plus|sambil|bersamaan|juga|sekaligus|sekalian|lalu|kemudian|serta|beserta|trus|terus)\b|[+&]|(?<!\b(?:yang|yg)\s+)\b(?:sama|ama|sm)\b(?!\s+(?:dengan|dgn|persis|kaya|kyk|seperti))/i;
+  /\b(?:dan|dn|and|plus|sambil|bersamaan|juga|sekaligus|sekalian|lalu|kemudian|serta|beserta|trus|terus)\b|[+&]|(?<!\b(?:yang|yg)\s+)\b(?:sama|ama|sm)\b(?!\s+(?:dengan|dgn|persis|kaya|kyk|seperti))/i;
 const MULTI_TECH_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|ukuran|size|tekanan|pressure|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|spec|stroke|bore|pn|part\s*number|partnumber|harga|price|promo|motor|pump|valve|cylinder|silinder|filter|seal|gasket|bearing|rotor|stator|pin|bushing|shaft|swing|boom|arm|bucket|blade|track|engine|mesin|hydraulic|hidrolik|sensor|relay|solenoid|controller|alternator|starter|nozzle|injector|turbo|radiator|coupling|reduction|gear)\w*/i;
 const MULTI_ATTR_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|tekanan|pressure|torque|torsi|clearance|displacement|kapasitas|capacity|rpm|harga|price|part\s*number|partnumber|pn|spec|ukuran|size)\w*/gi;
 
 const VISUAL_ONLY_CLAUSE_RE = /(?:,|&|\b(?:dan|and|sama|ama|sm|plus|sekalian|beserta)\b)\s*(?:coba\s+|tolong\s+|minta\s+|please\s+)?(?:kirim\w*|tampil\w*|lihat\w*|kasih|show|send)?\s*(?:(?:a|the|its)\s+)?\b(?:gambar\w*|g[bm]r|gbar|gmbr|foto\w*|ilustrasi\w*|pictures?|photos?|images?)\b/gi;
-const PN_AND_PRICE_RE = /\b(?:(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n)\s*(?:dan|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:harga\w*|price\w*|promo)|(?:harga\w*|price\w*|promo)\s*(?:dan|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n))\b/gi;
+const PN_AND_PRICE_RE = /\b(?:(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n)\s*(?:dan|dn|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:harga\w*|price\w*|promo)|(?:harga\w*|price\w*|promo)\s*(?:dan|dn|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n))\b/gi;
+
+const NEXT_STEP_RE = /(?:^|[\s,.;])(?:terus|trus|lalu|kemudian|jadi|then|selanjutnya|next)\s+(?:(?:harus|perlu|mesti)\s+)?(?:(?:cek|periksa|check)\s+)?(?:apa|mana|ngapain|gimana|gmna|bagaimana|what)(?:\s+(?:lagi|lg|ya|dong|selanjutnya|next|now|yang|yg|harus|perlu|mesti|di\s?(?:cek|periksa)))*\s*[?.!]*\s*$/i;
 
 export function isMultiAspectQuery(q: string): boolean {
+  if (NEXT_STEP_RE.test(q)) return false;
   const cleaned = q.replace(VISUAL_ONLY_CLAUSE_RE, ' ').replace(PN_AND_PRICE_RE, 'part number price').replace(/\s+/g, ' ').trim();
   if (!MULTI_CONNECTOR_RE.test(cleaned)) return false;
   if (!MULTI_TECH_RE.test(cleaned)) return false;
@@ -267,14 +273,14 @@ export function isMultiAspectQuery(q: string): boolean {
   return words >= 5 || attrCount >= 2;
 }
 
-const ASPECT_PARTS_RE = /\b(part\s*number|partnumber|part\s*no|pn|price|harga|promo|catalog|kit|reman)\b/i;
+const ASPECT_PARTS_RE = /\b(part\s*number|partnumber|part\s*no|pn|prices?|pricelist|hrg\w*|harga(?:nya|ny)?|promo|catalog|kit|reman)\b/i;
 const ASPECT_SPEC_RE  = /\b(weight|berat|diameter|length|panjang|width|lebar|height|tinggi|thickness|tebal|pressure|tekanan|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|stroke|bore|procedure|prosedur|removal|installation|disassembly|assembly|adjust\w*|interval|slow|leak|bocor|lambat|overheat|noise|vibrat\w*|not\s+working|troubleshoot\w*|symptom|spec\w*)\b/i;
 
 type AspectKind = 'parts' | 'spec' | 'both';
 
 export function classifyAspect(sub: string): AspectKind {
   const p = ASPECT_PARTS_RE.test(sub);
-  const t = ASPECT_SPEC_RE.test(sub);
+  const t = ASPECT_SPEC_RE.test(p ? sub.replace(/\bassembly\b(?!\s+(?:procedure|steps|instructions))/gi, '') : sub);
   if (p && !t) return 'parts';
   if (t && !p) return 'spec';
   return 'both';
@@ -312,10 +318,12 @@ export function fallbackDecompose(query: string): string[] {
 
 const DECOMPOSE_SYS = `Split a heavy-equipment query into independent English sub-queries (ONE info-need each, no model names). Output ONLY a JSON array of strings (max 4).
 Split across kinds even on the same component: PN/price · procedure (removal/installation/disassembly/adjustment) · numeric spec (weight/pressure/torque/capacity/clearance) · symptom · interval. Connectors: dan, sama, ama, sm, plus, trus, sekalian, beserta, serta, juga, "+".
-Resolve references (itu/ini/nya/tadi) from context. Keep named doc, assembly, test point, and condition on each applicable sub-query.
+Resolve references (itu/ini/nya/tadi) from context. Keep named doc, assembly, test point, and condition on each applicable sub-query. Price of X and Y → X price, Y price. Do not expand the named item into related parts.
 Examples: "PN valve swing motor sama cara pasangnya"→["swing valve part number","swing device removal installation procedure"]; "berat swing motor dan PN rotor"→["swing motor weight","rotor part number"]; "harga filter oli sekalian interval gantinya"→["engine oil filter price","engine oil filter replacement interval"]; single need ("kenapa swing lambat")→["swing motor slow response"].`;
 
 export async function decomposeAspects(query: string, history: Message[] = []): Promise<string[]> {
+  const pair = /^(?:berapa\s+)?(?:berat|bobot|weight)\s+(?:of\s+)?([a-z][a-z -]{1,48}?)\s+(?:dan|dn|and|&|\+)\s+(?:berapa\s+)?(?:harga(?:nya|ny)?|price)[?.!\s]*$/i.exec(query);
+  if (pair && !MULTI_CONNECTOR_RE.test(pair[1]) && !pair[1].match(MULTI_ATTR_RE)) return [pair[1] + ' weight', pair[1] + ' price'];
   const ctx = history.slice(-4)
     .filter(m => m.content?.trim())
     .map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${m.content.slice(0, 300)}`)

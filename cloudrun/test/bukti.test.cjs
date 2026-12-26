@@ -17,8 +17,26 @@ const blok = [
      const torqueDoc={document_id:9436,model:'ZW140',source:'WORKSHOP MANUAL',section:'GENERAL - TIGHTENING (Tightening Torque Specifications)',document:null,evidence_role:'numeric',content:fs.readFileSync(path.join(__dirname,'fixtures/zw140-tightening-torque.txt'),'utf8')};
      const torqueAnswer='Torsi pengencangan untuk HST Motor mounting bolts ZW140 adalah:\n\nTorsi: 232 N⋅m (24 kgf⋅m, 170 lbf⋅ft)\nUkuran Baut (Bolt Diameter): 16 mm\nUkuran Kunci (Wrench Size): 24 mm\nJumlah (Quantity): 8 baut';
      const audit=b.auditMeasurements(torqueAnswer,[torqueDoc],'ZW140');
-     t(audit.checked===3 && audit.supported===3 && audit.unknown===0,
+     t(audit.checked===5 && audit.supported===5 && audit.unknown===0,
        'multiline HST torque answer inherits its component and validates values against the same table row');
+     for (const value of ['5 V','172 ohm','0–1 MPa','24 mV']) {
+       const miss=b.auditMeasurements(value, [], 'ZX200-5G');
+       t(miss.checked===1 && miss.unknown===1, 'missing measurement is audited: '+value);
+     }
+     for (const request of ['Berikan fotonya','Kirim fotonya','Lihatkan gambar sensornya']) {
+       t(b.drawingOnlyRequest(request), 'visual continuation: '+request);
+     }
+     t(!b.drawingOnlyRequest('lihatkan gambar sensor coolant'), 'preserve explicit new subject');
+     const { d: clarification } = b.mockDeps([]);
+     const prompt = await b.runWithDeps(clarification, () => b.generateResponseStream('ZX200-5G','',[],'Berapa torque crankshaft?',()=>{}));
+     t(clarification.meta.route==='clarify_fastener' && prompt.includes('pulley') && !/\d/.test(prompt),'ambiguous torque asks which fastener without an unsupported number');
+     const verifyPart = b.answerGuard(null,'ZX200-5G','part number filter','id','Section: filter\nKategori: PARTS CATALOG\n1 | 9123456 | FILTER',false);
+     t(verifyPart('PN 9123456').withheld===0 && verifyPart('PN 9123457').withheld===1,'literal PN must match the catalog');
+     verifyPart('| Item | Part number | Qty |');
+     verifyPart('| --- | --- | --- |');
+     t(!verifyPart('| 1 | 9123457 | 1 |').text.includes('9123457'),'suppress unverified PN in a Markdown column');
+     const diagnosis = b.answerGuard(null,'ZX200-5G','ga short ke body','id','',true);
+     t(!diagnosis('Koil motor dipastikan bagus.').text.includes('dipastikan bagus'),'a partial observation cannot certify the whole component');
      const guard = b.guardMeasurements(docs, 'ZX48U-5A', 'hasil ukur 66 mm', 'id');
      t(guard('Boom cylinder bore: **90 mm**.').withheld===0, 'keeps the sourced bore');
      t(guard('Boom cylinder bore: 80 mm.').withheld===1, 'rejects a source value for the neighboring component');
@@ -61,13 +79,15 @@ const blok = [
        rerank: async () => ({source:'google', results:[{index:0,score:0.95}]}),
        stream: async (_body, _model, send) => {
          send({text:'Boom cylinder bore: 8'});
-         t(streamed2.join('').includes('Boom cylinder bore: 8'), 'default: text streams immediately without waiting for the line to end');
+         t(streamed2.join('').includes('Boom cylinder bore: 8'), 'explicit audit mode: text streams immediately without waiting for the line to end');
          send({text:'0 mm.\nSesuai manual, boom cylinder bore: 90 mm.', finishReason:'STOP'});
        },
      });
-     const answer2 = await b.runWithDeps(d2, () => b.generateResponseStream('ZX48U-5A', 'Teknisi', [], 'berapa diameter bore boom cylinder', part => streamed2.push(part)));
+     process.env.GROUNDING_MASK = "off";
+     let answer2;
+     try { answer2 = await b.runWithDeps(d2, () => b.generateResponseStream('ZX48U-5A', 'Teknisi', [], 'berapa diameter bore boom cylinder', part => streamed2.push(part))); } finally { delete process.env.GROUNDING_MASK; }
      t(!answer2.includes('belum terverifikasi') && answer2.includes('80 mm') && d2.meta.groundingUnknown>0 && d2.meta.cacheable!==true,
-       'default: unverified value is only counted (no cache), the answer line is not replaced');
+       'explicit audit mode: unverified value is only counted (no cache), the answer line is not replaced');
      return done();
     };
     return module.exports;

@@ -2,8 +2,9 @@ import type { ManualTopic } from '../question';
 import { evidenceDocument, evidenceFor, registerEvidence } from '../evidence';
 import { capRerankPayload, computeConfidence, rerankDocs } from './rerank';
 import { RAGResult, type SearchResult, gatherCandidates, rankAndSelect, sb, wantsNumeric } from './retrieve';
-import { SYMPTOM_RE, escapeLike, isFaultCode, isFrontAttachmentPinSpec, manualTerms } from './terms';
+import { SYMPTOM_RE, escapeLike, isFaultCode, isFrontAttachmentPinSpec, manualTerms, translateWorkshopQuery } from './terms';
 import type { UnitModel } from '../types';
+import { deps } from '../deps';
 
 
 const TROUBLESHOOTING_KATEGORI_BY_MODEL: Record<string, string> = {
@@ -22,15 +23,25 @@ export async function findManualTopic(topic: ManualTopic, model: string): Promis
   if (!topic.heading || !sb()) return null;
   try {
     const headings = topic.relatedHeading ? [topic.heading, topic.relatedHeading] : [topic.heading];
-    const groups = await Promise.all(headings.map(async heading => {
+    const groups = await Promise.all(headings.map(async (heading, index) => {
+      const sub = index ? topic.relatedSubheading : topic.subheading;
       const prefix = `Section: ${heading}`;
       const { data, error } = await sb().from('documents').select('id, content, metadata')
         .contains('metadata', { Model: model, Kategori: topic.kategori })
-        .ilike('content', `${prefix}%`).limit(4);
+        .ilike('content', sub ? `${prefix}%\n### ${sub}%` : `${prefix}%`).limit(4);
       if (error) return [];
       return (data ?? []).filter((d: SearchResult) => d.metadata?.Model === model && d.metadata?.Kategori === topic.kategori
         && d.content.toLowerCase().startsWith(prefix.toLowerCase())
-        && (topic.component !== 'make-up valve' || /make[- ]up valve/i.test(d.content)));
+        && (topic.component !== 'make-up valve' || /make[- ]up valve/i.test(d.content)))
+        .flatMap((d: SearchResult) => {
+          if (!sub) return [d];
+          const start = d.content.toLowerCase().indexOf('\n### ' + sub.toLowerCase());
+          if (start < 0) return [];
+          const body = d.content.slice(start + 1).split(/\n#{1,3}\s/)[0].trim();
+          if (!body.includes('\n') || (topic.component === 'make-up valve' && !/make[- ]up valve/i.test(body))) return [];
+          const head = d.content.split('\n').filter(l => /^(Section|Model|Kategori|Document):/.test(l)).slice(0, 4);
+          return [{ ...d, content: [...head, '', body].join('\n') }];
+        });
     }));
     const rows: SearchResult[] = groups.flat();
     if (!rows.length) return null;
@@ -59,8 +70,13 @@ export async function searchTechnicalManualMulti(
       ? { Model: model, Kategori: getTroubleshootingKategori(model) }
       : { Model: model };
 
-  const { rankedDocs, allDocs, usedLooseFallback, embedFailed, embedError, msCari } =
-    await gatherCandidates(queries, model, faultCode, strictFilter);
+  let found = await gatherCandidates(queries, model, faultCode, strictFilter);
+  if (!found.allDocs.length && found.embedFailed && !deps().aborted?.()) {
+    console.warn('[cari] gagal (%s), diulang sekali', found.embedError);
+    await new Promise(r => setTimeout(r, 400));
+    found = await gatherCandidates(queries, model, faultCode, strictFilter);
+  }
+  const { allDocs, rankedDocs, usedLooseFallback, embedFailed, embedError, msCari } = found;
 
   if (allDocs.length === 0) return { content: '', hasResults: false, ...(embedFailed ? { ragError: embedError } : {}) };
 
@@ -151,7 +167,7 @@ export async function findPerformanceStandard(model: string, topicText: string, 
 
 const WEIGHT_Q_RE = /\b(?:berat\w*|weight|bobot|massa)\b/i;
 const WEIGHT_STOP = new Set([
-  'berapa', 'brp', 'berat', 'beratnya', 'weight', 'bobot', 'massa', 'nya', 'kg', 'ton', 'unit', 'total', 'dari', 'untuk',
+  'dan', 'dn', 'and', 'harga', 'harganya', 'hargany', 'price', 'berapa', 'brp', 'berat', 'beratnya', 'weight', 'bobot', 'massa', 'nya', 'kg', 'ton', 'unit', 'total', 'dari', 'untuk',
   'utk', 'yang', 'yg', 'itu', 'ini', 'ada', 'apa', 'the', 'of', 'saja', 'aja', 'kira', 'sekitar', 'cek', 'tolong', 'di',
   'pada', 'buat', 'assy', 'assembly', 'komponen', 'kah', 'sih', 'dong', 'ya', 'is', 'what', 'how', 'much', 'heavy',
 ]);
@@ -274,12 +290,210 @@ export async function findComponentWeight(model: string, text: string, have: str
   }
 }
 
+const TORQUE_Q_RE = /\b(?:torsi\w*|torque|kencang\w*|tighten\w*|pengencangan)\b/i;
+const TIGHTEN_STEP_RE = 'tighten[^\\n]{0,240}(sequence|steps?|order|stages?|angle)|(first|1st|second|2nd) step';
+
+export function tighteningComponent(text: string): string | null {
+  if (!TORQUE_Q_RE.test(text)) return null;
+  const words = translateWorkshopQuery(text).query.toLowerCase()
+    .replace(/\b(?:bolts?|nuts?|tightening|torque|engine|mesin|berapa|cek|nilai|spec\w*|standar\w*|baut|torsi|the|of|for|untuk|yang|yg)\b/g, ' ')
+    .split(/[^a-z0-9-]+/).filter(w => w.length >= 3);
+  return words.length ? words.slice(0, 3).join(' ') : null;
+}
+
+export async function findTighteningProcedure(model: string, text: string, have: string): Promise<string | null> {
+  const comp = tighteningComponent(text);
+  if (!comp || !sb()) return null;
+  try {
+    const { data } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model })
+      .ilike('content', `%${escapeLike(comp)} bolt%`)
+      .filter('content', 'imatch', TIGHTEN_STEP_RE)
+      .limit(8);
+    const compRe = new RegExp(`${comp.split(' ').map(escapeRe).join('\\s+')}\\s+bolts?[^\\n]{0,300}tighten|tighten[^\\n]{0,300}${comp.split(' ').map(escapeRe).join('\\s+')}\\s+bolts?`, 'i');
+    const semua = (data ?? []).filter((d: SearchResult) => compRe.test(d.content)).slice(0, 4);
+    const hits = semua.filter((d: SearchResult) => !have.includes(d.content.split('\n')[0])).slice(0, 2);
+    const teks = semua.filter((d: SearchResult) => hits.includes(d) || have.includes(d.content)).map((d: SearchResult) => d.content).join('\n');
+    const gambar = [...new Set([...teks.matchAll(/sequence shown in \(?(Figure\s+[\w.-]+)\)?/gi)].map(m => m[1]))];
+    const catatan = gambar.length && !/\b(?:cent(?:er|re)|outward|diagonal|criss|cross)\b/i.test(teks)
+      ? `[CATATAN URUTAN: urutan pengencangan hanya ditunjukkan di ${gambar.join(', ')}; polanya TIDAK tertulis di teks. Tulis "ikuti urutan di ${gambar[0]}", JANGAN menulis tengah ke luar, menyilang, atau pola lain.]`
+      : '';
+    if (!hits.length && !catatan) return null;
+    if (hits.length) {
+      registerEvidence(hits);
+      console.info('[pengencangan] %d chunk prosedur "%s" ditambahkan', hits.length, comp);
+    }
+    return [hits.map((d: SearchResult) => d.content).join('\n\n---\n\n'), catatan].filter(Boolean).join('\n\n');
+  } catch {
+    return null;
+  }
+}
+
+const UKUR_RE = /\b(?:measure|check)\s+(?:the\s+)?((?:[a-z0-9-]+\s+){0,5}?(?:drainage|delivery pressure|set pressure|relief pressure|pilot pressure|flow rate))\b/gi;
+const UKUR_ACAK_RE = /\b[Mm]easure (?:the )?((?:[a-z0-9-]+ ){1,3})(?:[^.]{0,120}?)\b(drainage|flow rate)\b/g;
+const UKUR_UMUM = new Set(['relief pressure', 'delivery pressure', 'pilot pressure', 'set pressure', 'motor drainage']);
+const UKUR_SAMPAH = new Set(['mentioned', 'faulty', 'at', 'port', 'valve', 'normal', 'value', 'values', 'not', 'are', 'is']);
+const UKUR_BUANG = /^(?:if|whether|the|a|an|that|and|or|for|in|of|to|at|with|when|while|it|this)\s+/;
+
+export function testNames(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').matchAll(UKUR_RE)) {
+    let name = m[1].toLowerCase().replace(/\s+/g, ' ').trim();
+    while (UKUR_BUANG.test(name)) name = name.replace(UKUR_BUANG, '');
+    if (name.split(' ').length >= 2 && !out.includes(name)) out.push(name);
+  }
+  for (const m of text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').matchAll(UKUR_ACAK_RE)) {
+    const name = `${m[1].trim()} ${m[2]}`.toLowerCase();
+    if (!out.some(n => n.endsWith(name) || name.endsWith(n))) out.push(name);
+  }
+  return out.filter(n => !UKUR_UMUM.has(n) && !n.split(' ').some(w => UKUR_SAMPAH.has(w))).slice(0, 3);
+}
+
+function potongTes(content: string, name: string): { head: string; body: string; complete: boolean } | null {
+  const re = new RegExp(`\\n[#*\\s]*${name.split(' ').map(escapeRe).join('\\s+')}[\\s*]*\\r?\\n`, 'i');
+  const m = re.exec(content);
+  if (!m) return null;
+  const head = content.split('\n').filter(l => /^(?:Section|Model|Kategori|Document):/i.test(l)).slice(0, 4).join('\n');
+  const rest = content.slice(m.index + 1);
+  const next = /\n#{1,3}\s+(?!.*\b(?:Group|SECTION)\b)(.+)\r?\n/g;
+  let cut = -1;
+  for (const n of rest.matchAll(next)) {
+    if (n.index && n.index > 20 && !new RegExp(name.split(' ').map(escapeRe).join('\\s+'), 'i').test(n[1])) { cut = n.index; break; }
+  }
+  const body = (cut > 0 ? rest.slice(0, cut) : rest).trim();
+  return { head, body, complete: cut > 0 || /\bEvaluation\b/i.test(body) };
+}
+
+export async function findTestProcedures(model: string, data: string, have: string, fokus = ''): Promise<{ content: string; titles: string[] } | null> {
+  const kataFokus = new Set(fokus.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 4));
+  const semua = testNames(data);
+  const kena = semua.filter(n => n.split(' ').some(w => kataFokus.has(w)));
+  const names = kena.length ? kena : semua.slice(0, 1);
+  if (!names.length || !sb()) return null;
+  try {
+    const alternation = names.map(n => n.split(' ').map(escapeRe).join('\\s+')).join('|');
+    const { data: rows } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model })
+      .filter('content', 'imatch', `\\n[#* \\t]*(${alternation})[ \\t*]*\\r?\\n[^\\n]*\\n?[^\\n]*(summary|preparation|measurement)`)
+      .order('id').limit(12);
+    const all: SearchResult[] = (rows ?? []).filter((d: SearchResult) => /^(?:TECHNICAL MANUAL|TROUBLESHOOTING|WORKSHOP MANUAL)$/i.test(d.metadata?.Kategori ?? ''));
+    const parts: string[] = [];
+    const titles: string[] = [];
+    const sumber: Array<{ id?: number | string; content: string; metadata?: SearchResult["metadata"] }> = [];
+    let size = 0;
+    for (const name of names) {
+      const row = all.find(d => potongTes(d.content, name));
+      if (!row) continue;
+      const cut = potongTes(row.content, name)!;
+      let body = cut.body;
+      if (!cut.complete) {
+        const { data: lanjut } = await sb().from('documents').select('id, content, metadata').eq('id', Number(row.id) + 1).limit(1);
+        const next = (lanjut ?? [])[0] as SearchResult | undefined;
+        const sections = (text: string) => text.split('\n')[0].replace(/^Section:\s*/i, '').split(/\s*→\s*/).map(s => s.trim());
+        if (next && next.metadata?.Model === model && next.metadata?.Kategori === row.metadata?.Kategori
+          && sections(row.content).at(-1) === sections(next.content)[0]) {
+          const isi = next.content.replace(/^(?:(?:Section|Model|Kategori|Document):[^\n]*\n)+/i, '');
+          const stop = /\n#{1,3}\s+(?!.*\b(?:Group|SECTION)\b)(?!.*?(?:summary|preparation|measurement|evaluation))[^\n]+\r?\n/i.exec(isi);
+          body += '\n' + (stop ? isi.slice(0, stop.index) : isi.slice(0, 3000)).trim();
+        }
+      }
+      body = body.slice(0, 6000);
+      if (have.includes(body.slice(0, 200)) || size + body.length > 12000) continue;
+      parts.push(`${cut.head}\n\n${body}`);
+      sumber.push({ id: row.id, content: parts.at(-1)!, metadata: row.metadata });
+      titles.push(name.replace(/\b\w/g, c => c.toUpperCase()));
+      size += body.length;
+    }
+    if (!parts.length) return null;
+    registerEvidence(sumber);
+    console.info('[prosedur-ukur] %s dipakai=%d', names.join('|'), parts.length);
+    return { content: parts.join('\n\n---\n\n'), titles };
+  } catch {
+    return null;
+  }
+}
+
+export const REPAIR_RE = /\b(?:perbaik\w*|repair\w*|benerin|betulin|overhaul|rekondisi|reseal(?:ing)?|cara\s+(?:ganti|(?:mem)?bongkar|memperbaiki|(?:me)?lepas|(?:me)?pasang|memasang)|(?:kunci|special\s+tools?|alat\s+khusus)\s+(?:apa|berapa|ukuran|untuk|utk|buat|bongkar|lepas|buka)|fix\s+it)\b/i;
+const REPAIR_TITLE_RE = /^D&R\b|\b(?:DISASSEMBLY|ASSEMBLY|REMOVAL|INSTALLATION|MAINTENANCE STANDARD|STRUCTURE|ADJUST\w*)\b/i;
+const REPAIR_NOUN = /^(?:motor|valve|gear|gearbox|pump|cylinder|bearing|joint|device|regulator|controller)$/;
+const REPAIR_SYSTEMS = ['swing', 'travel', 'boom', 'arm', 'bucket', 'engine', 'fan', 'steering'];
+const MOTOR_VALVE_RE = /\b(?:parking brake|brake release|relief|make[- ]?up|counter[- ]?balance|anti[- ]?cavitation)\b/;
+const CAUSE_RE = /\b(?:faulty|stuck|broken|worn|damaged|clogged|abnormal)\s+([a-z0-9][a-z0-9 -]{2,90}?)(?=\s*(?:[,.;:()\n/*`|]|$|\bor\b|\batau\b))/gi;
+
+function repairPatterns(phrase: string): string[] {
+  const clause = phrase.toLowerCase().split(/\s+(?:in|of|on|pada|di)\s+(?:the\s+)?/).pop() ?? '';
+  const words = clause.replace(/reduction\s+gear/g, 'gearbox').split(/[^a-z0-9]+/).filter(Boolean);
+  let noun = -1;
+  words.forEach((w, i) => { if (REPAIR_NOUN.test(w)) noun = i; });
+  if (noun < 0) return [];
+  const system = REPAIR_SYSTEMS.find(s => words[0] === s);
+  const out = new Set<string>();
+  if (system && words[noun] === 'valve' && MOTOR_VALVE_RE.test(clause)) out.add(`${system} motor`);
+  out.add(words.slice(Math.max(0, noun - 2), noun + 1).join(' '));
+  if (system && noun > 0 && words[noun] !== 'valve') out.add(`${system} ${words[noun]}`);
+  return [...out].filter(p => p.includes(' '));
+}
+
+export function repairTargets(question: string, previousAnswer: string): string[] {
+  const own = question.toLowerCase().replace(new RegExp(REPAIR_RE.source, 'gi'), ' ').replace(/\b(?:streering|stering|steering|steer|steerring)\b/g, 'steering').replace(/\b(?:jelaskan|detail|detailnya|cara|nya|yang|yg|tolong|dong|unit|untuk|utk)\b/g, ' ');
+  const named = repairPatterns(own);
+  if (named.length) return named;
+  const causes = [...previousAnswer.replace(/\*\*/g, '').matchAll(CAUSE_RE)].map(m => m[1]);
+  return [...new Set(causes.flatMap(repairPatterns))].slice(0, 12);
+}
+
+export async function findRepairSections(model: string, question: string, history: readonly { role: string; content: string }[], have: string): Promise<{ content: string; titles: string[] } | null> {
+  if (!REPAIR_RE.test(question) || !sb()) return null;
+  const previous = [...history].reverse().find(m => m.role === 'assistant')?.content ?? '';
+  const named = repairTargets(question, previous);
+  const targets = model === 'KCM 60ZV' && named.some(t => / cylinder$/.test(t)) ? ['hydraulic cylinder', ...named] : named;
+  if (!targets.length) return null;
+  const userText = [question, ...history.filter(m => m.role === 'user').slice(-3).map(m => m.content)].join(' ').toLowerCase();
+  const asked = REPAIR_SYSTEMS.filter(s => new RegExp(`\\b${s}\\b`).test(userText) || targets.some(t => t.startsWith(s + ' ')));
+  const alternation = targets.map(t => t.split(' ').map(escapeRe).join('[^\\n]*')).join('|');
+  try {
+    const { data } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model })
+      .filter('content', 'imatch', `^Section:[^\\n]*(${alternation})`)
+      .limit(40);
+    const title = (c: string) => c.split('\n')[0].replace(/^Section:\s*/i, '').trim();
+    const padat = (d: SearchResult): SearchResult => /^Section: D&R\b/.test(d.content)
+      ? { ...d, content: d.content.replace(/[ \t]{2,}/g, ' ').replace(/(?:\n ?){3,}/g, '\n\n') } : d;
+    const rows: SearchResult[] = (data ?? []).map(padat).filter((d: SearchResult) => {
+      const t = title(d.content).toLowerCase();
+      if (!REPAIR_TITLE_RE.test(t) || !/^(?:WORKSHOP|TECHNICAL) MANUAL$/i.test(d.metadata?.Kategori ?? '')) return false;
+      const systems = REPAIR_SYSTEMS.filter(s => new RegExp(`\\b${s}\\b`).test(t));
+      return !systems.length || systems.some(s => asked.includes(s));
+    });
+    if (!rows.length) return null;
+    const rank = (t: string) => /MAINTENANCE STANDARD/i.test(t) ? 0 : /DISASSEMBLY/i.test(t) ? 1 : /\bASSEMBLY/i.test(t) ? 2 : /ADJUST/i.test(t) ? 3 : 4;
+    const order = (d: SearchResult) => targets.findIndex(t => new RegExp(t.split(' ').map(escapeRe).join('.*'), 'i').test(title(d.content)));
+    const campuran = (d: SearchResult) => /^D&R\b/.test(title(d.content)) && /\/|SERVICE STANDARD/.test(title(d.content).replace(/T\/[CM]/g, '')) ? 1 : 0;
+    rows.sort((a, b) => rank(title(a.content)) - rank(title(b.content)) || campuran(a) - campuran(b) || order(a) - order(b) || Number(a.id ?? 0) - Number(b.id ?? 0));
+    const picked: SearchResult[] = [];
+    let size = 0;
+    for (const row of rows) {
+      if (have.includes(title(row.content)) || size + row.content.length > 18000) continue;
+      picked.push(row);
+      size += row.content.length;
+    }
+    registerEvidence(picked);
+    console.info('[perbaikan] target=%s ditemukan=%d dipakai=%d', targets.join('|'), rows.length, picked.length);
+    return picked.length ? { content: picked.map(d => d.content).join('\n\n---\n\n'), titles: [...new Set(picked.map(d => title(d.content)))] } : null;
+  } catch {
+    return null;
+  }
+}
+
 const CA_MODELS: ReadonlySet<string> = new Set(['KCM 60ZV']);
+const KCM_STOP_MOTOR_RE = /shut[- ]?off\s+motor|motor\s+shut[- ]?off|(?:engine\s+)?stop(?:per)?\s+motor|motor\s+stop(?:per)?|engine\s+stopper|\b(?:engine|mesin|unit)\w*(?:\s+\S+){0,3}?\s+(?:e?ngga?k?|nggak|gak|ga|tidak|tdk|tak|susah|sulit)\s+(?:(?:bisa|mau)\s+)?(?:hidup|start|nyala|dimatikan|mati)\b|\bcrank\w*|engine\s+(?:does\s+not|won't|will\s+not)\s+(?:start|stop)/i;
 const CA_TOPICS: Array<{ re: RegExp; prefix: string; requireSymOrNum?: boolean }> = [
+  { re: KCM_STOP_MOTOR_RE, prefix: 'Section: ELECTRICAL F&S - Engine Stop Circuit%' },
+  { re: KCM_STOP_MOTOR_RE, prefix: 'Section: ELECTRICAL F&S - Fuse%' },
   { re: /(?:maju|mundur|forward|reverse|does\s+not\s+move|tidak\s+(?:bisa|mau)\s+jalan|clutch|transmisi|transmission|t\/c|t\/m|selip|slip)/i, prefix: 'Section: T/C & T/M C&A - Clutch Oil Pressure%' },
-  { re: /\bdrift\b|melorot|turun\s+sendiri/i, prefix: 'Section: HYDRAULIC C&A - Cylinder Drift%' },
-  { re: /(?:relief|hidrolik|hydraulic|tekanan|pressure|boom|bucket|arm|lift|tilt)/i, prefix: 'Section: HYDRAULIC C&A - Relief Valve Setting Pressures%', requireSymOrNum: true },
-  { re: /(?:controller|electrical|kelistrikan|wiring|solenoid|failure\s*code|tidak\s+(?:bisa|mau)\s+(?:maju|mundur|jalan))/i, prefix: 'Section: ELECTRICAL C&A - Flowchart for Troubleshooting%' },
+  { re: /\bdrift\b|melorot|turun\s+sendiri/i, prefix: 'Section: HYDRAULIC C&A - Valve Control / Hydraulic Cylinder%' },
+  { re: /(?:relief|hidrolik|hydraulic|tekanan|pressure|boom|bucket|arm|lift|tilt)/i, prefix: 'Section: HYDRAULIC C&A - Loading/Steering Circuit Relief Valve%', requireSymOrNum: true },
+  { re: /(?:controller|electrical|kelistrikan|wiring|solenoid|failure\s*code|tidak\s+(?:bisa|mau)\s+(?:maju|mundur|jalan))/i, prefix: 'Section: ELECTRICAL C&A - Electrical Circuit Check%' },
 ];
 
 export async function findCheckAdjustment(model: string, topicText: string, have: string): Promise<string | null> {

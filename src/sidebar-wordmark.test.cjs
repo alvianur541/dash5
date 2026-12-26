@@ -2,32 +2,30 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const css = readFileSync(path.join(__dirname, 'index.css'), 'utf8');
-for (const [component, className, requiredWidth] of [
-  ['LoginPage', 'login-logo', 256 * 3],
-  ['Sidebar', 'sidebar-wordmark', Math.ceil(18 * 229 / 44 * 3)],
-]) {
-  test(component + ' has matching intrinsic dimensions for its light and dark artwork', () => {
-    const source = readFileSync(path.join(__dirname, 'components', component + '.tsx'), 'utf8');
-    const logos = [...source.matchAll(/<img\b[^>]*>/g)].map(match => match[0])
-      .filter(tag => tag.includes('className="' + className + '"'));
-    assert.equal(logos.length, 1);
-    const tag = logos[0];
-    const width = Number(tag.match(/width=\{(\d+)\}/)[1]);
-    const nativeHeight = Number(tag.match(/height=\{(\d+)\}/)[1]);
-    const files = [...tag.matchAll(/'(\/hexindo-[^']+-(light|dark)-v\d+\.webp)'/g)];
-    assert.deepEqual(files.map(match => match[2]).sort(), ['dark', 'light']);
-    for (const [, file] of files) {
-      const webp = readFileSync(path.join(__dirname, '../public', file));
-      assert.equal(webp.toString('ascii', 12, 16), 'VP8X');
-      assert.ok(webp[20] & 0x10, 'wordmark has transparency');
-      assert.equal(webp.readUIntLE(24, 3) + 1, width);
-      assert.equal(webp.readUIntLE(27, 3) + 1, nativeHeight);
-    }
-    assert.ok(width >= requiredWidth, 'enough native pixels at 3x display density');
-    if (component === 'Sidebar') {
-      assert.match(css, /\.sidebar-wordmark \{[^}]*height: 18px/);
-      assert.equal(width / nativeHeight, 229 / 44);
-    }
+const read = file => readFileSync(path.join(__dirname, file), 'utf8');
+const css = read('index.css');
+
+test('logo LANDCROS memakai kotak oranye resmi dan huruf putih, tanpa sudut membulat', () => {
+  const svg = read('../public/landcros-logo-v1.svg');
+  assert.match(svg, /viewBox="0 0 583\.38 129\.64"/);
+  assert.match(svg, /<path fill="#F60" d="M0 0H583\.38V129\.64H0Z"\/>/);
+  assert.deepEqual([...svg.matchAll(/fill="([^"]+)"/g)].map(m => m[1]), ['#F60', '#FFF']);
+});
+
+for (const [component, className] of [['LoginPage', 'login-logo'], ['Sidebar', 'sidebar-wordmark']]) {
+  test(component + ' menampilkan logo dengan perbandingan ukuran asli dan tanpa efek', () => {
+    const tag = [...read(`components/${component}.tsx`).matchAll(/<img\b[^>]*>/g)].map(m => m[0]).find(t => t.includes(`className="${className}"`));
+    assert.match(tag, /src="\/landcros-logo-v1\.svg"/);
+    const ratio = Number(tag.match(/width=\{(\d+)\}/)[1]) / Number(tag.match(/height=\{(\d+)\}/)[1]);
+    assert.ok(Math.abs(ratio - 583.38 / 129.64) < 0.01);
+    assert.doesNotMatch(css.match(new RegExp(`\\.${className} \\{([^}]+)\\}`))[1], /radius|shadow|filter|opacity/);
   });
 }
+
+test('nama aplikasi menonjol di bawah logo halaman masuk', () => {
+  const login = read('components/LoginPage.tsx');
+  assert.match(login, /className="login-title">\s*Hexindo Technical Assistant/);
+  assert.doesNotMatch(login, /PT Hexindo/);
+  assert.match(css, /\.login-title \{[^}]*font: 700 /);
+  assert.doesNotMatch(login + css, /login-glow/);
+});

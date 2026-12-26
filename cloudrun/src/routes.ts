@@ -1,6 +1,9 @@
 import { UnitModel, Message, AgentEvent, UNIT_MODELS } from './types';
 import type { RAGResult } from './rag/retrieve';
-import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findManualTopic, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
+import { kcmDriveComplaint } from './rag/symptom';
+import { assemblyPriceTable, assemblyRequest, findAssembly } from './rag/assembly';
+import { mainPumpPlate, motorAssembly } from './rag/parts';
+import { searchTechnicalManualMulti, searchEngineManual, extractSearchTerms, extractPartNumber, searchPartsCatalog, searchServiceIntervalParts, stripModelFromQuery, MODELS_WITHOUT_PARTS_CATALOG, findManualTopic, findPerformanceStandard, findComponentWeight, findSpecLines, findCheckAdjustment, findRepairSections, findTighteningProcedure, findTestProcedures, findSymptomSections, isSymptomQuery, extractCatalogCode, isFaultCode, isPartsQuery, isPartBulletin, hargaWeb, blokHargaWeb, pilihPnHarga, pnChunkTeratas, MINTA_HARGA_RE, KATA_HARGA_RE, adaHarga } from './rag';
 import type { HasilWeb } from './rag';
 import { modelHasSource } from './constants';
 import { Part, VContent, InlineDataPart, callProxy, getText, INTENT_MODEL } from './vertex';
@@ -28,14 +31,17 @@ function condenseOld(text: string, cap: number): string {
     .map(l => TABLE_LINE_RE.test(l) ? l.split('|').map(c => c.trim()).filter(Boolean).join(' · ') : l)
     .filter(l => !TABLE_LINE_RE.test(l) || KEY_LINE_RE.test(l));
   const keep: string[] = [];
+  const seen = new Set<string>();
   let used = 0;
   const push = (l: string) => {
     const clean = l.replace(/^#+\s*/, '').replace(/\*\*/g, '');
+    if (seen.has(clean)) return true;
     if (used + clean.length + 1 > cap) return false;
+    seen.add(clean);
     keep.push(clean); used += clean.length + 1; return true;
   };
   for (const l of lines) if (KEY_LINE_RE.test(l) && !push(l)) break;
-  for (const l of lines) if (!KEY_LINE_RE.test(l) && !keep.includes(l.replace(/^#+\s*/, '').replace(/\*\*/g, '')) && !push(l)) break;
+  for (const l of lines) if (!KEY_LINE_RE.test(l) && !push(l)) break;
   if (keep.length === 0) return text.slice(0, cap) + '…';
   return keep.join('\n') + '\n…[ringkasan pesan lama]';
 }
@@ -147,9 +153,9 @@ export function detectForeignModel(query: string, activeModel: string): string |
 }
 
 export type RagRouteResult =
-  | { type: 'rag_found';  content: string; dataLabel: string; web?: boolean; confidence?: Confidence; aspectConfidence?: Array<{ aspect: string; status: 'found' | 'missing'; confidence: Confidence; sources: Array<RerankSource | undefined> }>; rerankDegraded?: boolean; evidence?: EvidenceDocument[]; rerankSource?: RerankSource }
-  | { type: 'rag_canned'; text: string }
-  | { type: 'google_search'; mode: 'casual' | 'technical' };
+  | { type: 'rag_found';  content: string; dataLabel: string; priceTable?: string; web?: boolean; confidence?: Confidence; aspectConfidence?: Array<{ aspect: string; status: 'found' | 'missing'; confidence: Confidence; sources: Array<RerankSource | undefined> }>; rerankDegraded?: boolean; evidence?: EvidenceDocument[]; rerankSource?: RerankSource }
+  | { type: 'rag_canned'; text: string; gangguan?: boolean }
+  | { type: 'google_search'; mode: 'casual' | 'technical' | 'company' };
 
 export function streamCanned(text: string, onChunk: (text: string) => void): string {
   const CHUNK_SIZE = 80;
@@ -210,7 +216,7 @@ async function augmentWithEngineManual(
   }
 }
 
-export async function resolveFaultCodeQuery(
+async function resolveFaultCodeQuery(
   faultQuery: string,
   model: UnitModel,
   emit: AgentEventEmit = () => {},
@@ -222,7 +228,7 @@ export async function resolveFaultCodeQuery(
 
   if (ragResult.ragError) {
     const errMsg = ragErrorTemplate(ragResult.ragError, lang);
-    if (errMsg) return { type: 'rag_canned', text: errMsg };
+    if (errMsg) return { type: 'rag_canned', text: errMsg, gangguan: true };
   }
 
   if (!ragResult.hasResults) {
@@ -247,18 +253,20 @@ export function faultBatchLimit(count: number, lang: Lang): string | null {
   return lang === 'en' ? 'Please send up to 15 fault codes at a time so each one can be checked in the manual.' : 'Kirim maksimal 15 fault code per pesan agar setiap kode bisa dicek di manual.';
 }
 
-export async function resolveFaultCodes(codes: string[], model: UnitModel, emit: AgentEventEmit, lang: Lang): Promise<RagRouteResult> {
+export async function resolveFaultCodes(inputCodes: string[], model: UnitModel, emit: AgentEventEmit, lang: Lang): Promise<RagRouteResult> {
+  const codes = [...new Set(inputCodes)];
   if (codes.length === 1) return resolveFaultCodeQuery(codes[0], model, emit, lang);
   const limit = faultBatchLimit(codes.length, lang);
   if (limit) return { type: 'rag_canned', text: limit };
   const results: Awaited<ReturnType<typeof resolveFaultCodeQuery>>[] = [];
   for (let i = 0; i < codes.length; i += 3) {
     results.push(...await Promise.all(codes.slice(i, i + 3).map(code => resolveFaultCodeQuery(code, model, emit, lang)
-      .catch(() => ({ type: 'rag_canned' as const, text: lang === 'en' ? `Could not complete the manual search for ${code}.` : `Pencarian manual untuk ${code} belum berhasil.` })))));
+      .catch(() => ({ type: 'rag_canned' as const, gangguan: true, text: lang === 'en' ? `Could not complete the manual search for ${code}.` : `Pencarian manual untuk ${code} belum berhasil.` })))));
   }
   const found = results.filter(r => r.type === 'rag_found');
   const blocks = results.map((r, i) => `[Fault Code: ${codes[i]}]\n${r.type === 'rag_found' ? r.content : r.text}`);
-  if (!found.length) return { type: 'rag_canned', text: results.map(r => r.type === 'rag_canned' ? r.text : '').join('\n\n') };
+  if (!found.length) return { type: 'rag_canned', text: results.map(r => r.type === 'rag_canned' ? r.text : '').join('\n\n'),
+    gangguan: results.some(r => r.type === 'rag_canned' && r.gangguan) };
   return {
     type: 'rag_found',
     dataLabel: RAG_LABEL.manual,
@@ -272,12 +280,17 @@ export async function resolveFaultCodes(codes: string[], model: UnitModel, emit:
 
 export const SERVICE_INTERVAL_RE = /\b(\d{3,5})\s*(?:jam|hm|h(?:our)?r?|hours?)\b|\b(?:servis|service|maintenance|perawatan|pm|ps|pms|paket|pket|pkt)\s*(\d{3,5})\b/i;
 
+const ASKS_VOLUME_RE = /\b(?:berapa|brp|brpa|brapa|berpa)\s+(?:liter|ltr|l)\b|\b(?:liter|ltr)(?:nya|ny)?\s+(?:berapa|brp|brpa|brapa)\b|\b(?:how\s+many\s+liters?|volume)\b/i;
+
 export function serviceIntervalHours(query: string): string | null {
   const turns = query.split('\nLanjutan teknisi: ');
   for (const turn of turns.reverse()) {
     const interval = turn.match(SERVICE_INTERVAL_RE);
     if (isSymptomQuery(turn) || asksManualTask(turn)) return null;
-    if (!interval) continue;
+    if (!interval) {
+      if (ASKS_VOLUME_RE.test(turn)) return null;
+      continue;
+    }
     const schedule = /\b(?:cpm|jadwal|schedule|servis|service|maintenance|perawatan|parts?|ganti|diganti|replace\w*|paket|pket|pkt|ps|pm|pms)\b/i.test(turn);
     if (interval[2] || schedule || turn.trim() === interval[0]) return interval[1] ?? interval[2];
     return null;
@@ -330,7 +343,7 @@ export function extractCpmPartsForInterval(content: string, hours: number): stri
 
 export const REDO_RE = /\b(?:cek|coba|cb|cari)\s*(?:lagi|lg|ulang)\b|\bcoba\s+cari\b|\blebih\s+(?:dalam|detail|teliti)\b/i;
 
-const REFERS_BACK_RE =/\b(?:ini|itu|tsb|tersebut|tadi|td|di\s*atas|d\s*atas|yg\s*d\w*|yang\s+di|sesuai|semua|smua|lagi|lg|list\w*|daftar\w*)\b/i;
+const REFERS_BACK_RE = /\b(?:ini|itu|tsb|tersebut|tadi|td|di\s*atas|d\s*atas|yg\s*d\w*|yang\s+di|sesuai|semua|smua|lagi|lg|list\w*|daftar\w*)\b/i;
 
 export const isPromoPriceLine = (line: string): boolean =>
   line.includes('|') && (line.match(/Rp\s?[\d.]{3,}/g) ?? []).length >= 2;
@@ -352,16 +365,19 @@ export async function resolvePartsQuery(
     emit({ type: 'tool_call', tool: 'search_technical_manual' });
     const evidence = new Map<string, EvidenceDocument>();
     const missing: string[] = [];
+    let gagal = false;
     for (let i = 0; i < kodeQuery.length; i += 6) {
       const batch = kodeQuery.slice(i, i + 6);
       const hits = await Promise.all(batch.map(code => searchPartsCatalog(code, model)));
       hits.forEach((hit, index) => {
         if (!hit.hasResults) missing.push(batch[index]);
+        if (hit.ragError) gagal = true;
         for (const doc of hit.evidence ?? []) evidence.set(doc.content, doc);
       });
     }
     emit({ type: 'tool_result', tool: 'search_technical_manual', found: evidence.size > 0 });
     const lang = sessionLang(trimmed, history, deps().langHint);
+    if (!evidence.size && gagal) return { type: 'rag_canned', text: ragErrorTemplate('parts', lang), gangguan: true };
     const absent = !missing.length ? '' : lang === 'en' ? `Part Bulletin ${missing.join(', ')} was not found in the Technical News for ${model}.`
       : `Part Bulletin ${missing.join(', ')} belum ketemu di Technical News untuk ${model}.`;
     if (!evidence.size) return { type: 'rag_canned', text: absent };
@@ -369,13 +385,42 @@ export async function resolvePartsQuery(
     return { type: 'rag_found', content: [absent, assembleEvidence(docs)].filter(Boolean).join('\n\n'),
       evidence: docs, dataLabel: RAG_LABEL.manual, confidence: missing.length ? 'medium' : 'high' };
   }
+  const request = !kodeQuery.length && assemblyRequest(trimmed, history, model);
+  if (request) {
+    const lang = sessionLang(latestTurn, history, deps().langHint);
+    emit({ type: 'tool_call', tool: 'search_parts_catalog' });
+    const result = await findAssembly(request, model).catch(err => {
+      console.warn('[parts] assembly lookup:', (err as Error).message);
+      return null;
+    });
+    emit({ type: 'tool_result', tool: 'search_parts_catalog', found: !!result?.pns.length });
+    if (!result) return { type: 'rag_canned', text: ragErrorTemplate('assembly', lang), gangguan: true };
+    const { evidence, pns, items } = result;
+    if (!pns.length) return { type: 'rag_canned', text: lang === 'en'
+      ? `I couldn't verify a matching assembly for ${model}. Can you share the part number or a photo of the identification plate?`
+      : `PN ${request.reman ? 'reman ' : ''}untuk komponen lengkap ini belum bisa saya pastikan di katalog ${model}. Ada PN atau foto pelat identifikasinya?` };
+    const web: HasilWeb = new Map();
+    if (request.price) {
+      emit({ type: 'thinking', message: 'Mengecek harga di hexindoparts.com…' });
+      for (const [pn, matches] of await hargaWeb(pns, pns.length)) {
+        web.set(pn, matches?.filter(m => m.pn.toUpperCase().replace(/-/g, '') === pn.replace(/-/g, '')) ?? null);
+      }
+    }
+    const scope = '[Tampilkan semua varian PN item yang dipilih. Hanya gunakan baris item, abaikan PN lain di judul section dan riwayat. Jangan meminta varian sebelum memberi daftar.]';
+    return { type: 'rag_found', dataLabel: RAG_LABEL.parts, confidence: 'high', evidence,
+      priceTable: request.price ? assemblyPriceTable(items, web, lang, request.showAll) : undefined,
+      content: [scope, assembleEvidence(evidence), blokHargaWeb(web)].filter(Boolean).join('\n\n') };
+  }
+  const plate = !kodeQuery.length && mainPumpPlate(latestTurn, history.filter(m => m.role === 'user').at(-1)?.content);
   const isLongQuery  = trimmed.split(/\s+/).length >= 4;
   let searchQuery    = hasLiteralPN ? latestTurn : trimmed;
   let usedOptimized  = false;
 
   const intervalHours = hasLiteralPN ? null : serviceIntervalHours(trimmed)
     ?? (!SERVICE_INTERVAL_RE.test(trimmed) && precomputedOpt ? serviceIntervalHours(precomputedOpt) : null);
-  if (intervalHours) {
+  if (plate) {
+    searchQuery = 'main pump valve plate';
+  } else if (intervalHours) {
     searchQuery = `${intervalHours} hour service maintenance schedule parts`;
   } else if (!hasLiteralPN && (precomputedOpt !== undefined || isLongQuery)) {
     const fast = precomputedOpt === undefined && !REFERS_BACK_RE.test(trimmed) ? fastPartsQuery(trimmed) : null;
@@ -401,6 +446,13 @@ export async function resolvePartsQuery(
     ? await searchServiceIntervalParts(searchQuery, model)
     : await searchPartsCatalog(searchQuery, model, usedOptimized, partsLimit, `${trimmed}\n${prevAnswer}`);
   emit({ type: 'tool_result', tool: 'search_parts_catalog', found: ragResult.hasResults });
+  if (plate && !ragResult.hasResults) {
+    const lang = sessionLang(latestTurn, history, deps().langHint);
+    if (ragResult.ragError) return { type: 'rag_canned', text: ragErrorTemplate('parts', lang), gangguan: true };
+    return { type: 'rag_canned', text: lang === 'en'
+      ? `I couldn't verify the main pump valve plate PN in the ${model} catalog. Can you share the pump nameplate or the item number on the drawing?`
+      : `PN valve plate main pump belum bisa saya pastikan di katalog ${model}. Bisa kirim foto pelat identitas pompa atau nomor item pada gambar urai?` };
+  }
   const webHasil: HasilWeb = webPromise ? await webPromise : new Map();
   const kodeSaja = (t: string) => t.trim().split(/\s+/).every(tok => !!extractCatalogCode(tok));
   const userLalu = history.filter(m => m.role === 'user').slice(-3).map(m => m.content);
@@ -409,7 +461,7 @@ export async function resolvePartsQuery(
     || (percakapanHarga && trimmed.split(/\s+/).length <= 8 && !/\b(?:part\s*number|pn|nomor\s*part)\b/i.test(trimmed));
   if (!intervalHours && (mintaHarga || literalPN)) {
     const jawabanLalu = [...history].reverse().find(m => m.role !== 'user')?.content ?? '';
-    let pns = pilihPnHarga(ragResult.hasResults ? ragResult.content : '', [trimmed, searchQuery], jawabanLalu)
+    let pns = pilihPnHarga(ragResult.hasResults ? ragResult.content : '', [trimmed, searchQuery], plate ? '' : jawabanLalu)
       .filter(pn => !kodeQuery.includes(pn));
     if (!pns.length && !kodeQuery.length && ragResult.hasResults) pns = pnChunkTeratas(ragResult.content);
     if (pns.length) {
@@ -425,6 +477,10 @@ export async function resolvePartsQuery(
       ? `[CATATAN: PN \`${literalPN}\` belum ketemu di katalog ${model}, tapi terdaftar di hexindoparts.com. Sajikan nama + harganya, dan sebut jelas bahwa kecocokan PN ini untuk ${model} belum terverifikasi dari katalog unit.]`
       : '[CATATAN: Harga untuk PN dari jawaban sebelumnya, dicek di hexindoparts.com.]';
     return { type: 'rag_found', content: `${note}\n\n${webLiteral}`, dataLabel: RAG_LABEL.parts };
+  }
+
+  if (!ragResult.hasResults && ragResult.ragError) {
+    return { type: 'rag_canned', text: ragErrorTemplate('parts', sessionLang(latestTurn, history, deps().langHint)), gangguan: true };
   }
 
   if (!ragResult.hasResults) {
@@ -492,6 +548,13 @@ const CASUAL_EXACT = new Set([
 
 export function isCasualExact(s: string): boolean { return CASUAL_EXACT.has(normalizeCasual(s)); }
 
+const PERUSAHAAN_RE = /\b(?:hexindo(?!\s*parts)|hitachi\s+construction|hitachi\s+cm\b|hitachicm|landcros|consite|global\s*e-?\s*service|kawasaki\s+(?:construction|kcm))/i;
+const INFO_PERUSAHAAN_RE = /\b(?:alamat\w*|almt|cabang\w*|kantor\w*|lokasi\w*|di\s*mana|dimana|dmn|dmna|kontak|contact|telepon|telpon|telp|tlp|whatsapp|wa|email|website|situs|jam\s+(?:buka|kerja|operasional)|profil|sejarah|didirikan|direktur|apa\s+itu|siapa|layanan|program|aplikasi|address|branch\w*|office|phone|where)\b/i;
+const NAMA_LAYANAN_RE = /\b(?:landcros|consite|global\s*e-?\s*service)\b/i;
+export function tanyaPerusahaan(s: string): boolean {
+  return PERUSAHAAN_RE.test(s) && (INFO_PERUSAHAAN_RE.test(s) || NAMA_LAYANAN_RE.test(s));
+}
+
 function normalizeCasual(s: string): string {
   return s.toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
@@ -547,6 +610,11 @@ export async function resolveNaturalLanguageQuery(
     return { type: 'google_search', mode: 'casual' };
   }
 
+  if (tanyaPerusahaan(trimmed)) {
+    console.info('[intent] info perusahaan terdeteksi deterministik — web');
+    return { type: 'google_search', mode: 'company' };
+  }
+
   const resolved = questionFor(trimmed, history, model);
   const keluhanBaru = isSymptomQuery(resolved.text) && !isPartsQuery(resolved.text);
   const topikTeknisBaru = (resolved.userContext.length === 0 || resolved.userContext.every(u => isSymptomQuery(u) && !isPartsQuery(u)))
@@ -557,7 +625,9 @@ export async function resolveNaturalLanguageQuery(
   const fastTech = !topic && !resolved.functionComponent && !resolved.userContext.length && !resolved.acceptedOffer
     && !keluhanBaru && !isPartsQuery(resolved.raw) && !adalahLaporan(resolved.raw) && !tanyaGejala(resolved.raw)
     ? fastTechnicalQuery(resolved.raw) : null;
-  const rawIntent = topic ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: topic.query }
+  const drive = kcmDriveComplaint(model, resolved.text);
+  const rawIntent = drive ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: 'transmission forward reverse machine does not move' }
+    : topic ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: topic.query }
     : resolved.functionComponent
     ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: `${resolved.functionComponent} function` }
     : fastTech
@@ -567,6 +637,7 @@ export async function resolveNaturalLanguageQuery(
     ? { searchType: 'technical' as const, shouldSearch: true, optimizedQuery: resolved.text }
     : rawIntent;
   const intent = unitFeatureIntent(resolved.text, coercedIntent);
+  if (intent.searchType === 'company') return { type: 'google_search', mode: 'company' };
   if (intent.searchType === 'off_topic') return { type: 'rag_canned', text: offTopicTemplate(trimmed, history, deps().langHint) };
   if (!intent.shouldSearch) return { type: 'google_search', mode: 'casual' };
 
@@ -592,19 +663,44 @@ export async function resolveNaturalLanguageQuery(
   const preferred = topic?.kategori ?? (UNIT_FEATURE_RE.test(trimmed) ? 'BROSUR MANUAL' : null);
   const doc = requestedDoc ?? (preferred ? { kategori: preferred, available: modelHasSource(model, preferred) } : null);
   const exactTopic = topic && doc?.kategori === topic.kategori ? findManualTopic(topic, model) : null;
+  if (topic?.bucketReseal && !requestedDoc) {
+    const exact = await exactTopic;
+    if (exact?.confidence !== 'high' || !exact.evidence?.length || !/bucket cylinder/i.test(exact.content)) {
+      emit({ type: 'tool_result', tool: 'search_technical_manual', found: false });
+      return { type: 'rag_canned', text: sessionLang(resolved.raw, history, deps().langHint) === 'en'
+        ? 'I could not verify both bucket cylinder disassembly and assembly. Please provide the relevant Workshop Manual pages.'
+        : 'Bagian pembongkaran dan perakitan silinder bucket belum bisa saya verifikasi bersama. Bisa kirim halaman Workshop Manual yang sesuai?' };
+    }
+    emit({ type: 'tool_result', tool: 'search_technical_manual', found: true });
+    const scope = '[Pekerjaan: reseal silinder bucket, bukan daftar harga atau pelepasan unit. Ringkas tahapan menurut urutan nomor di Workshop Manual. Contoh memakai arm; kecualikan tahap khusus arm dan ikuti pengecualian bucket. Teks kolom bercampur: jangan berikan torsi, ukuran atau jumlah dari kolom yang ambigu. Jangan klaim khusus pabrikan bila tidak tertulis. Cantumkan sumber dan batas cakupan.]';
+    return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: scope + '\n\n' + assembleEvidence(exact.evidence), evidence: exact.evidence, confidence: exact.confidence };
+  }
   if (topic?.matchFigureHeading && exactTopic) {
     const exact = await exactTopic;
     if (exact?.confidence === 'high' && exact.evidence?.length) {
       emit({ type: 'tool_result', tool: 'search_technical_manual', found: true });
-      return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: assembleEvidence(exact.evidence), evidence: exact.evidence, confidence: exact.confidence };
+      const condition = topic.subheading && /only machine with optional parts equipped/i.test(exact.content)
+        ? '[CATATAN KASUS: Bedakan fungsi katup dari pembatas aliran opsional. Jangan anggap perlengkapan opsional terpasang.]\n\n' : '';
+      return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: condition + assembleEvidence(exact.evidence), evidence: exact.evidence, confidence: exact.confidence };
     }
   }
   const symptomPromise = findSymptomSections(model, [query, complaint], complaint, `${trimmed} ${query} ${prevUser}`);
+  if (drive && !doc) {
+    const sections = await symptomPromise;
+    if (sections.some(c => c.includes('Engine is running but machine does not move'))) {
+      const evidence = sections.map(c => evidenceFor(c, 'symptom'));
+      const note = '[Tabel Operator Manual membahas unit tidak bergerak secara umum, bukan khusus satu arah. Utamakan keselamatan.]\n[Koreksi konfigurasi: menurut Shop Manual 2009 dan Parts Catalog, shift lever 60ZV menggerakkan spool F/R dan spool kecepatan di transmission control valve lewat control cable. Solenoid hanya untuk clutch cut-off. Jangan bahas transmission controller, LED, atau solenoid F/R; bila teknisi memastikan unitnya memakai controller, katakan manual yang tersedia tidak memuatnya.]';
+      emit({ type: 'tool_result', tool: 'search_technical_manual', found: true });
+      return { type: 'rag_found', dataLabel: RAG_LABEL.manual, content: note + '\n[Gerak satu arah bukan pengukuran. Jangan menyimpulkan komponen bekerja atau gugur. Bedakan kemungkinan dari fakta. Sebut penyebab di tabel sebagai kemungkinan. Jangan instruksikan perpindahan tuas atau pengujian aktif selain syarat ukur yang tertulis di tabel Clutch Oil Pressure.]\n\n' + assembleEvidence(evidence), evidence, confidence: 'medium' };
+    }
+  }
   const extrasPromise = Promise.all([
     findPerformanceStandard(model, `${trimmed} ${query} ${prevUser}`, ''),
     findComponentWeight(model, resolved.text, ''),
     findSpecLines(model, `${trimmed} ${query}`, ''),
-    findCheckAdjustment(model, `${trimmed} ${query} ${prevUser}`, ''),
+    drive ? null : findCheckAdjustment(model, `${trimmed} ${query} ${prevUser}`, ''),
+    findRepairSections(model, trimmed, history, ''),
+    findTighteningProcedure(model, resolved.text, ''),
   ]);
   let ragResult = await exactTopic;
   if (!ragResult && doc?.available) ragResult = await searchTechnicalManualMulti([query], model, 4, doc.kategori);
@@ -619,14 +715,24 @@ export async function resolveNaturalLanguageQuery(
   const matchedSource = requestedDoc && ragResult?.hasResults ? requestedDoc.kategori : null;
   const inRequestedSource = (content: string) => !matchedSource || evidenceFor(content).source === matchedSource;
   if (!ragResult) ragResult = await searchTechnicalManualMulti([query], model, REDO_RE.test(trimmed) ? 7 : 4);
-  const [[perfRaw, beratRaw, nilai, caRaw], symptoms] = await Promise.all([extrasPromise, symptomPromise]);
+  const [[perfRaw, beratRaw, nilai, caRaw, repair, kencang], symptoms] = await Promise.all([extrasPromise, symptomPromise]);
   const simtom = symptoms.filter(inRequestedSource);
   const separator = '\n\n---\n\n';
   const have = new Set(ragResult.content.split(separator).map(c => c.trim()));
-  const simtomNote = simtom.length
-    ? `[SIMTOM MANUAL PALING MIRIP: ${simtom.map(c => `"${c.split('\n')[0].replace(/^Section:\s*/, '').replace(/\r/g, '').trim()}"`).join(', ')} — pakai prosedurnya HANYA kalau gejalanya cocok dengan keluhan teknisi. Kalau tidak persis sama, sebut sebagai "simtom terdekat di manual" dan jelaskan bedanya; jangan bilang prosedurnya belum ketemu.]\n\n`
+  const testContext = [...simtom, ragResult.content].join('\n');
+  const ukur = simtom.length || isSymptomQuery(resolved.text)
+    ? await findTestProcedures(model, simtom.length ? simtom.join('\n') : testContext, testContext, `${resolved.text} ${query}`) : null;
+  const simtomNote = !drive && simtom.length
+    ? `[SIMTOM MANUAL PALING MIRIP: ${simtom.map(c => `"${c.split('\n')[0].replace(/^Section:\s*/, '').replace(/\r/g, '').trim()}"`).join(', ')} — Utamakan Preparation dan tabel gejala ini. Bedakan pemeriksaan tunggal dan kombinasi. Jangan perluas kesimpulan pilot pump ke main pump atau komponen lain. Bila hanya mirip, jelaskan bedanya dan minta konfirmasi sebelum menerapkan prosedur.]\n\n`
     : '';
-  const extraParts = [...new Set([perfRaw, beratRaw, nilai, caRaw, ...simtom]
+  const included = (content: string) => content.split(separator).every(c => inRequestedSource(c.trim()));
+  const repairNote = repair && included(repair.content)
+    ? `[BAGIAN PERBAIKAN DI MANUAL ${model}: ${repair.titles.map(t => `"${t}"`).join(', ')} — data di bawah memuat isinya sebagian. Jangan bilang prosedur perbaikan tidak tercantum.]\n\n`
+    : '';
+  const ukurNote = ukur && included(ukur.content)
+    ? `[PROSEDUR UKUR DI MANUAL ${model}: ${ukur.titles.map(t => `"${t}"`).join(', ')} — Hanya untuk langkah yang merujuknya dan kondisi yang bisa dipenuhi. Bila prasyarat gagal, tunda tes itu dan ikuti cabang manual yang sesuai.]\n\n`
+    : '';
+  const extraParts = [...new Set([...simtom, repair?.content ?? null, ukur?.content ?? null, kencang, perfRaw, beratRaw, nilai, caRaw]
     .flatMap(c => c ? c.split(separator).map(part => part.trim()) : []))]
     .filter(c => c && !have.has(c) && inRequestedSource(c));
   const extra = extraParts.join(separator);
@@ -640,12 +746,12 @@ export async function resolveNaturalLanguageQuery(
       ragError: isRerankError(ragResult.ragError) ? ragResult.ragError : undefined,
     };
   }
-  const notes = docNote + simtomNote;
+  const notes = docNote + simtomNote + repairNote + ukurNote;
   emit({ type: 'tool_result', tool: 'search_technical_manual', found: ragResult.hasResults });
 
   if (ragResult.ragError) {
     const errMsg = ragErrorTemplate(ragResult.ragError, sessionLang(trimmed, history, deps().langHint));
-    if (errMsg) return { type: 'rag_canned', text: errMsg };
+    if (errMsg) return { type: 'rag_canned', text: errMsg, gangguan: true };
   }
 
   if (!ragResult.hasResults) return { type: 'google_search', mode: 'technical' };
@@ -687,16 +793,23 @@ export async function resolveMultiAspectQuery(
     const doc = docKategoriFor(sub, model) ?? sharedDoc;
     const wantTm    = kind !== 'parts';
     const wantParts = kind !== 'spec';
+    const target = kind === 'parts' && assemblyRequest(sub, [], model);
+    let scopedPns: string[] | undefined;
     const [tm, parts] = await Promise.all([
       wantTm && (!doc || doc.available) ? (async () => {
         emit({ type: 'tool_call', tool: 'search_technical_manual' });
-        const [r, spec, standard] = await Promise.all([
+        const [r, spec, standard, weight, tightening, adjustment, repair] = await Promise.all([
           searchTechnicalManualMulti([clean], model, MULTI_ASPECT_TM_TOP, doc?.kategori).catch(() => empty),
           findSpecLines(model, clean, '').catch(() => null),
           findPerformanceStandard(model, clean, ''),
+          findComponentWeight(model, clean, ''),
+          findTighteningProcedure(model, clean, ''),
+          findCheckAdjustment(model, clean, ''),
+          findRepairSections(model, clean, [], ''),
         ]);
         const separator = '\n\n---\n\n';
-        const literalSpec = [...new Set([standard, spec].flatMap(c => c?.split(separator) ?? []))]
+        const tests = isSymptomQuery(clean) && r.hasResults ? await findTestProcedures(model, r.content, r.content, clean) : null;
+        const literalSpec = [...new Set([weight, standard, spec, tightening, adjustment, repair?.content, tests?.content].flatMap(c => c?.split(separator) ?? []))]
           .filter(c => c && !r.content.includes(c) && (!doc || evidenceFor(c).source === doc.kategori)).join(separator);
         const merged = literalSpec
           ? { ...r, content: [literalSpec, r.content].filter(Boolean).join('\n\n---\n\n'), hasResults: true,
@@ -707,21 +820,36 @@ export async function resolveMultiAspectQuery(
       })() : Promise.resolve(empty),
       wantParts ? (async () => {
         emit({ type: 'tool_call', tool: 'search_parts_catalog' });
+        if (target) {
+          const hit = await findAssembly(target, model).catch(() => null);
+          scopedPns = hit?.pns ?? [];
+          emit({ type: 'tool_result', tool: 'search_parts_catalog', found: scopedPns.length > 0 });
+          if (!hit?.pns.length) return empty;
+          return { content: assembleEvidence(hit.evidence), evidence: hit.evidence, hasResults: true, confidence: 'high' } as RAGResult;
+        }
         const r = await searchPartsCatalog(sub, model, false, MULTI_ASPECT_PARTS_TOP, trimmed).catch(() => empty);
         emit({ type: 'tool_result', tool: 'search_parts_catalog', found: r.hasResults });
         return r;
       })() : Promise.resolve(empty),
     ]);
-    return { sub, kind, tm, parts };
+    return { sub, kind, tm, parts, scopedPns };
   }));
 
   let blokHarga = '';
   if (KATA_HARGA_RE.test(trimmed)) {
     const pns = [...new Set(perAspect.flatMap(a => {
       if (!a.parts.hasResults || !a.parts.content) return [];
+      if (a.scopedPns) return a.scopedPns;
+      const assembly = motorAssembly(a.sub);
+      if (assembly) {
+        const exact = a.parts.content.split(/\n(?=Section:)/i)
+          .filter(chunk => chunk.split('\n')[0].trim().toUpperCase() === 'SECTION: ' + assembly)
+          .flatMap(chunk => [...chunk.matchAll(/^[ \t]*\w+[ \t]*\|[ \t]*([A-Z0-9-]{5,})[ \t]*\|[ \t]*MOTOR;OIL[ \t]*\|/gim)].map(m => m[1]));
+        if (exact.length) return exact;
+      }
       const selected = pilihPnHarga(a.parts.content, [a.sub, trimmed]);
       return selected.length ? selected : pnChunkTeratas(a.parts.content, 4);
-    }))].slice(0, 14);
+    }))].slice(0, perAspect.some(a => a.scopedPns) ? 40 : 14);
     if (pns.length) {
       emit({ type: 'thinking', message: 'Mengecek harga di hexindoparts.com…' });
       blokHarga = blokHargaWeb(await hargaWeb(pns));
@@ -756,6 +884,7 @@ export async function resolveMultiAspectQuery(
   const directive =
     `[PERTANYAAN MULTI-ASPEK — ${subs.length} aspek: ${subs.map((s, i) => `(${i + 1}) ${s}`).join(', ')}]\n` +
     `WAJIB jawab SEMUA aspek, satu bagian per aspek dengan heading sendiri, urutan sesuai nomor. ` +
+    `Harga hanya untuk semua varian item yang diminta per aspek, tanpa part lain di section yang sama. Berat hanya untuk komponen yang diminta, jangan beri berat assembly induk sebagai pembanding. Harga katalog dicek per PN melalui hasil Hexindoparts, ketiadaan promo tidak berarti harga normal tidak ada. ` +
     `Data tiap aspek ada di blok [ASPEK n/${subs.length}]. Aspek yang datanya ada tapi kamu lewati = jawaban tidak lengkap.` +
     (missing.length ? ` Aspek berikut belum ketemu di pencarian ini: ${missing.join('; ')} — katakan singkat belum ketemu (jangan simpulkan manual ${model} tidak memuatnya) dan sarankan satu istilah lain untuk ditanyakan ulang; jangan dikarang.` : '');
 

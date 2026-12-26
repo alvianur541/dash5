@@ -1,4 +1,3 @@
--- Live voice sessions (Gemini Live): one row per closed, ready session. Insert-only for the owner; read via service_role.
 create table if not exists public.live_sessions (
   id bigint generated always as identity primary key,
   created_at timestamptz not null default now(),

@@ -7,6 +7,17 @@ interface GroundingClaim {
 }
 const normalize = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/[`*]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function repairWeightRows(content: string): string {
+  return content.replace(/(\d)[ \t]*\r?\n[ \t]*(MPa|kPa|bar|psi|mm|rpm|mV|V|mA|°C|N·m)(?=[ \t]*(?:[).,;]|$))/gim, '$1 $2')
+    .replace(/\b(weight[ \t]*:[ \t]*)(\d+(?:\.\d+)?)[ \t]*\r?\n(?:[a-z][a-z ,'-]*(?:\(\d+\)[a-z ,'-]*)?\r?\n)?[ \t]*kg[ \t]*\((\d+(?:\.\d+)?)\s*lb\)/gi,
+    (raw, prefix, kg, lb) => {
+      const pounds = Number(kg) * 2.20462;
+      if (!pounds || Math.abs(pounds - Number(lb)) > Math.max(0.55, pounds * 0.05)) return raw;
+      const column = raw.split(/\r?\n/).slice(1, -1).join(' ');
+      return prefix + kg + ' kg (' + lb + ' lb)' + (column ? '\n' + column : '');
+    });
+}
+
 export function groundClaim(claim: GroundingClaim, docs: readonly EvidenceDocument[]): { status: 'supported' | 'missing' | 'unknown'; document_ids: Array<string | number | null> } {
   if (!claim.component || !claim.attribute || !claim.unit) return { status: 'unknown', document_ids: [] };
   const hits = docs.filter(d => (!d.model || d.model === claim.model)
@@ -15,7 +26,8 @@ export function groundClaim(claim: GroundingClaim, docs: readonly EvidenceDocume
   const measurement = new RegExp(`(?:^|[^\\d.,])${escape(claim.value)}\\s*${escape(claim.unit)}(?![a-z/])`, 'i');
   const matched = hits.filter(d => {
     const heading = normalize(d.section ?? '');
-    const rows = d.content.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) ?? d.content.split('\n');
+    const content = repairWeightRows(d.content);
+    const rows = content.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) ?? content.split('\n');
     const context = normalize(`${d.section ?? ''} ${rows.filter(row => !/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|kg|mm|L|Ω|Nm|N·m|rpm)/i.test(row)).join(' ')}`);
     return rows.some(raw => {
       const row = normalize(raw);
@@ -37,6 +49,7 @@ export function auditMeasurements(answer: string, docs: readonly EvidenceDocumen
     return ({ berat: 'weight', tekanan: 'pressure', resistansi: 'resistance', kapasitas: 'capacity',
       panjang: 'length', torsi: 'torque', kunci: 'wrench' }[lower] ?? lower);
   };
+  const rows = docs.flatMap(doc => doc.model === model ? tighteningTorqueRows(doc.content) : []);
   let activeComponent = '';
   let activeAttribute = '';
   for (const row of answer.split('\n')) {
@@ -44,29 +57,30 @@ export function auditMeasurements(answer: string, docs: readonly EvidenceDocumen
     if (foundComponent) activeComponent = foundComponent;
     const foundAttribute = attr.exec(row)?.[0];
     if (foundAttribute) activeAttribute = foundAttribute;
-    for (const m of row.matchAll(/(\d+(?:[.,]\d+)?)\s*(MPa|kPa|bar|psi|kg|mm|L|Ω|Nm|N[·⋅]m|rpm)(?![a-z/])/gi)) {
+    for (const m of plainMeasurement(row).matchAll(MEASUREMENT)) {
       checked++;
       const claimComponent = foundComponent ?? activeComponent;
       const attribute = canonicalAttribute(foundAttribute ?? activeAttribute);
       const componentKey = normalizeTighteningText(claimComponent);
-      const tableRow = componentKey ? docs.flatMap(doc => doc.model === model ? tighteningTorqueRows(doc.content) : [])
-        .find(item => normalizeTighteningText(item.location).includes(componentKey)) : undefined;
-      const unit = m[2].toLowerCase().replace(/[·⋅.]/g, '');
+      const tableRow = componentKey ? rows.find(item => normalizeTighteningText(item.location).includes(componentKey)) : undefined;
+      const unit = unitKey(m[4]);
       const tableSupported = !!tableRow && ((unit === 'nm' && attribute === 'torque' && m[1] === tableRow.torque)
+        || (unit === 'kgfm' && attribute === 'torque' && m[1] === tableRow.kgfM)
+        || (unit === 'lbfft' && attribute === 'torque' && m[1] === tableRow.lbfFt)
         || (unit === 'mm' && attribute === 'diameter' && m[1] === tableRow.boltDiameter)
         || (unit === 'mm' && attribute === 'wrench' && m[1] === tableRow.wrenchSize));
       if (tableSupported || groundClaim({ component: claimComponent, attribute,
-        value: m[1], unit: m[2], model }, docs).status === 'supported') supported++;
+        value: m[0].slice(0, -m[4].length).trim(), unit: m[4], model }, docs).status === 'supported') supported++;
     }
   }
   return { checked, supported, unknown: checked - supported };
 }
 
-const MEASUREMENT = /(?<![\w.,+±/−-])([+−-]?\d+(?:[.,]\d+)*)(?:\s*([–—~～±-]|to|sampai|hingga)\s*([+−-]?\d+(?:[.,]\d+)*))?\s*(MPa|kPa|bar|psi|kgf\s*[·⋅.-]\s*m|lbf\s*[·⋅.-]\s*ft|kg|mm|L\/min|L|Ω|ohms?|N\s*[·⋅.-]?\s*m|rpm|min[⁻−-][¹1]|V|mV|Ah|A|°C)(?![\w/²³])/gi;
+const MEASUREMENT = /(?<![\w.,+±/−-])([+−-]?\d+(?:[.,]\d+)*)(?:\s*([–—~～±-]|to|sampai|hingga)\s*([+−-]?\d+(?:[.,]\d+)*))?\s*(MPa|kPa|bar|psi|kgf\s*[·⋅.-]\s*m|lbf\s*[·⋅.-]\s*ft|kg|mm|L\/min|L|Ω|ohms?|N\s*[·⋅.-]?\s*m|rpm|min[⁻−-][¹1]|volts?|V|mV|mA|Ah|A|°C)(?![\w/²³])/gi;
 const html = (s: string) => s.replace(/<\/t[dh]>\s*<t[dh]\b[^>]*>/gi, ' ').replace(/<[^>]+>/g, ' ');
 const plainMeasurement = (s: string) => s.replace(/[*`_]/g, ' ').replace(/\u00a0/g, ' ');
 const numberKey = (s: string) => s.replace('−', '-').replace(/^\+/, '').replace(/,(?!\d{3}$)/, '.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-const unitKey = (s: string) => s.toLowerCase().replace(/[\s·⋅.-]/g, '').replace(/^ohms?$/, 'ω').replace(/^min[⁻−]?[¹1]$/, 'rpm');
+const unitKey = (s: string) => s.toLowerCase().replace(/[\s·⋅.-]/g, '').replace(/^volts?$/, 'v').replace(/^ohms?$/, 'ω').replace(/^min[⁻−]?[¹1]$/, 'rpm');
 const measurementKey = (m: RegExpMatchArray) => [numberKey(m[1]), m[3] ? (m[2] === '±' ? '±' : '') + numberKey(m[3]) : '', unitKey(m[4])].join('|');
 
 const ATTRIBUTE_PATTERNS: Array<[string, RegExp]> = [
@@ -76,6 +90,8 @@ const ATTRIBUTE_PATTERNS: Array<[string, RegExp]> = [
   ['wrench', /\b(?:wrench|ukuran kunci)\b/i],
   ['diameter', /\bdiameter\b/i],
   ['clearance', /\b(?:clearance|celah)\b/i],
+  ['resistance', /\b(?:resistance|resistan\w*|hambatan)\b/i],
+  ['voltage', /\b(?:voltage|tegangan)\b/i],
   ['pressure', /\b(?:pressure|tekanan)\b/i],
   ['weight', /\b(?:weight|berat)\b/i],
 ];
@@ -112,7 +128,7 @@ export function guardMeasurements(docs: readonly EvidenceDocument[], model: stri
   for (const doc of docs) {
     if ((doc.model && doc.model !== model) || /catalog|katalog|promo|oh package|hexindoparts|eksternal/i.test(doc.source ?? '')) continue;
     const heading = measurementScope(doc.section ?? '');
-    const rows = doc.content.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, row => `\n${row.replace(/\r?\n/g, ' ')}\n`).split('\n');
+    const rows = repairWeightRows(doc.content).replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, row => `\n${row.replace(/\r?\n/g, ' ')}\n`).split('\n');
     for (const raw of rows) {
       const line = plainMeasurement(html(raw));
       const local = measurementScope(line);
@@ -150,6 +166,8 @@ export function guardMeasurements(docs: readonly EvidenceDocument[], model: stri
       withheld += unknown.length;
       const lead = /^\s*(?:(?:[-*+]\s+|\d+\.\s+))?/.exec(segment)?.[0] ?? '';
       const tail = /\s*$/.exec(segment)?.[0] ?? '';
+      const warning = /⚠|\b(?:peringatan|bahaya|jangan|hati-hati|caution|warning|danger|never|do not)\b/i.test(segment);
+      if (warning) return lang === 'en' ? ' ⚠ Stop. Verify this warning in the manual before proceeding. ' : ' ⚠ Hentikan dulu. Periksa peringatan di manual sebelum melanjutkan. ';
       return lead + unverified + tail;
     }).join('');
     return { text, withheld };

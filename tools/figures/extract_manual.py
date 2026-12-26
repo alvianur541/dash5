@@ -29,21 +29,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from aliases import aliases_for  # noqa: E402
 from extract_circuit import Figure, norm_pn, render, slug, write_review  # noqa: E402
 
-HEADER_Y = 92          # di atas ini: judul SECTION/Group + garis ganda
-FOOTER_Y = 782         # di bawah ini: garis + kode halaman (T3-1-14)
-BODY_SIZE = 9.6        # teks isi 10 pt; label/legenda 8–9 pt
-# T… technical, W… workshop, M… operator's manual (MDAA-01-001EN: dua segmen + akhiran bahasa)
+HEADER_Y = 92
+FOOTER_Y = 782
+BODY_SIZE = 9.6
 FIG_CODE_RE = re.compile(r"^([TWM][A-Z0-9]{2,5}-\d{2}(?:-\d{2})?-\d{3}(?:[A-Z]{1,2})?)$")
 LEGEND_RE = re.compile(r"^\s*([0-9]{1,3}|[A-Za-z][A-Za-z0-9]{0,4})\s?-\s+(.+?)\s*$")
-PAGE_CODE_RE = re.compile(r"^(?:[TW]\d{1,2}-\d{1,2}-\d{1,3}(?:-\d{1,3})?|\d{1,2}-\d{1,3})$")  # T3-1-14, W2-1-1-3, 1-62
-TARGET_FONT_PX = 19.0  # label 8 pt → zoom ≈ 2,4 (A4 lebar penuh ≈ 1430 px)
+PAGE_CODE_RE = re.compile(r"^(?:[TW]\d{1,2}-\d{1,2}-\d{1,3}(?:-\d{1,3})?|\d{1,2}-\d{1,3})$")
+TARGET_FONT_PX = 19.0
 GAP_X, GAP_Y = 12.0, 20.0
 
 
 @dataclass
 class El:
     rect: pymupdf.Rect
-    kind: str            # img | vec | txt
+    kind: str
     text: str = ""
 
 
@@ -66,7 +65,6 @@ def has_color(page: pymupdf.Page, clip: pymupdf.Rect) -> bool:
 
 
 STEP_RE = re.compile(r"^(\d{1,3})\.\s+(\S.*)$")
-# judul bold generik di Troubleshooting/Workshop ("Measurement:", "Preparation", "Removal") → gabung dengan topik daftar isi
 GENERIC_HEAD_RE = re.compile(r"^(Summary|Preparation|Measurement|Measurement Conditions?|Evaluation|Adjustment|Remedy|Procedure|"
                              r"Inspection|Removal|Installation|Disassembly|Assembly|Outline|Notes?|Check|Method|Standard|Procedures|Preparations?|"
                              r"Reference|Specifications?)\s*:?$", re.I)
@@ -91,7 +89,6 @@ GROUP_KW = [
     (re.compile(r"Monitor|Service Menu", re.I), ["layar monitor", "menu service", "service menu", "monitor"]),
     (re.compile(r"Troubleshooting|Diagnos", re.I), ["troubleshooting", "diagnosa", "trouble"]),
     (re.compile(r"Air Conditioner", re.I), ["ac", "air conditioner", "aircon"]),
-    # Operator's Manual
     (re.compile(r"^MAINTENANCE", re.I), ["perawatan", "maintenance", "servis berkala", "perawatan berkala"]),
     (re.compile(r"Greas|Lubricat", re.I), ["grease", "gemuk", "pelumasan", "titik grease", "greasing"]),
     (re.compile(r"DRIVING THE MACHINE", re.I), ["mengemudi", "jalan", "travel", "driving"]),
@@ -109,7 +106,6 @@ def good_head(h: str) -> bool:
     h = h.strip()
     return (len(re.sub(r"\([^)]*\)", "", h).split()) <= 7 and "." not in h
             and not re.search(r"\b(kg|lb|Refer|IMPORTANT|NOTE|CAUTION|careful|premise|when|if)\b|^ZX\d|\d+\s*mm\b", h, re.I)
-            # kalimat perintah ("Turn shafts …", "Insert bushings …") = isi langkah, bukan judul
             and not re.match(r"^(Turn|Insert|Attach|Install|Remove|Apply|Fit|Place|Put|Tighten|Loosen|Connect|Disconnect|Check|"
                              r"Make|Use|Do|Hoist|Clean|Fill|Measure|Set|Push|Pull|Align|Be|Keep|Rotate|Raise|Lower|Secure|"
                              r"Wipe|Coat|Press|Drive|Slide|Hold|Move|Start|Stop|Operate|Release|Bleed|Mark|Confirm|Replace)\b", h))
@@ -199,7 +195,6 @@ def figure_caption_line(f: Fig) -> str | None:
     if nxt and (txt.endswith("/") or txt.endswith("-") or len(txt) < 30):
         txt = f"{txt} {nxt[0].text.strip()}"
     txt = re.sub(r"\s+", " ", txt)
-    # label judul gambar itu pendek; kalimat ("Current flows through …") bukan judul
     if len(txt.split()) > 7 or re.search(r"\b(is|are|flows?|consists?|acts?|moves?)\b", txt):
         return None
     return txt[:80]
@@ -242,7 +237,7 @@ def page_elements(page: pymupdf.Page) -> tuple[list[El], list[tuple[float, str, 
         r = pymupdf.Rect(dr["rect"])
         if r.y1 <= HEADER_Y or r.y0 >= FOOTER_Y:
             continue
-        if r.height < 2.5 and r.width > W * 0.6:      # garis pemisah
+        if r.height < 2.5 and r.width > W * 0.6:
             continue
         if r.width < 0.5 and r.height < 0.5:
             continue
@@ -274,14 +269,11 @@ def page_elements(page: pymupdf.Page) -> tuple[list[El], list[tuple[float, str, 
             rest = [ln for ln in b["lines"][idx + 1:] if "".join(x["text"] for x in ln["spans"]).strip()]
             rest_txt = ["".join(x["text"] for x in ln["spans"]).replace("\t", " ").strip() for ln in rest]
             if "Wingdings" in s0["font"]:
-                # sub-judul bullet = blok pendek (≤ 2 baris, ≤ 80 huruf); bullet panjang = kalimat isi
                 t = re.sub(r"^[^\w(]+", "", text).strip()
-                # lanjutan judul berhenti di langkah bernomor ("1. When ...") atau bullet berikutnya
                 cut = next((k for k, lt in enumerate(rest_txt) if re.match(r"^(\d+\.|[\ue000-\uf8ff])", lt)), len(rest))
                 rest, rest_txt = rest[:cut], rest_txt[:cut]
                 full = " ".join([t] + rest_txt).strip()
                 if full.count("(") > full.count(")") and not rest:
-                    # lanjutan judul bullet kadang di blok lain, tepat di bawahnya
                     tx0 = pymupdf.Rect(spans[-1]["bbox"]).x0 if len(spans) > 1 else r.x0
                     cont = [(rr, tt, ln) for rr, tt, ln in all_lines if tt and abs(rr.x0 - tx0) < 20 and -1.5 <= rr.y0 - r.y1 < 4 and rr.y0 > r.y0 + 2]
                     if cont:
@@ -301,7 +293,6 @@ def page_elements(page: pymupdf.Page) -> tuple[list[El], list[tuple[float, str, 
                     body.append(t)
                 continue
             if bold and size >= 9.9 and not re.fullmatch(r"[\d\s.]+", text):
-                # judul bold bisa terlipat 2–3 baris dalam satu blok
                 parts = [text]
                 for ln, lt in zip(rest[:2], rest_txt[:2]):
                     sp = [x for x in ln["spans"] if x["text"].strip()]
@@ -315,7 +306,7 @@ def page_elements(page: pymupdf.Page) -> tuple[list[El], list[tuple[float, str, 
                         and not HEAD_SKIP_RE.search(head) and not STEP_RE.match(head)):
                     heads.append((r.y0, head, False))
                     continue
-            if "HCMChar" in s0["font"]:          # ikon NOTE/IMPORTANT + teks catatan
+            if "HCMChar" in s0["font"]:
                 body.append(re.sub(r"^\W+", "", text))
                 continue
             if size >= BODY_SIZE:
@@ -392,10 +383,8 @@ def legend_pairs(els: list[El]) -> list[tuple[str, str, pymupdf.Rect]]:
             j, o = min(cands, key=lambda c: c[1].rect.x0)
             used.add(j)
             name = o.text
-            # nama legenda dua baris ("Components Related with / Rear Tray")
             nxt = [q for q in txt if abs(q.rect.x0 - o.rect.x0) < 2 and 0 < q.rect.y0 - o.rect.y1 < 3 and not KEY_ONLY_RE.match(q.text)
                    and not LEGEND_RE.match(q.text)
-                   # baris berikut punya kunci sendiri di kirinya → itu entri baru, bukan lanjutan nama
                    and not any(KEY_ONLY_RE.match(k.text) and abs(k.rect.y0 - q.rect.y0) < 2.5 and 0 <= q.rect.x0 - k.rect.x1 < 30
                                for k in txt)]
             if nxt:
@@ -438,7 +427,7 @@ def figure_title(f: Fig, heads: list[tuple[float, str, bool]], carry: dict, toc:
     topic_idx = max((i for i, h in enumerate(above) if not h[2]), default=-1)
     bullet_idx = max((i for i, h in enumerate(above) if h[2]), default=-1)
     if topic_idx > bullet_idx and bullet_idx >= 0:
-        bullet = None                       # bullet milik topik sebelumnya
+        bullet = None
     topic = topic.rstrip(":").strip()
     if GENERIC_HEAD_RE.match(topic) and (toc[2] or toc[1]):
         topic = f"{toc[2] or clean_group(toc[1])} — {topic}"
@@ -472,15 +461,13 @@ def main() -> int:
     if a.pages:
         lo, hi = (int(x) for x in a.pages.split("-"))
         rng = range(lo, hi + 1)
-    # manual teknis: hanya bab "SECTION n …"; manual operator tidak punya SECTION → pakai --skip-sections
     has_sections = any(lvl == 1 and t.upper().startswith("SECTION") for lvl, t, _ in doc.get_toc())
     rows, carry = [], {}
     carry_step: tuple[int, str] | None = None
     for pno in rng:
         page = doc[pno - 1]
-        if page.rect.width > page.rect.height:      # sampul lipat
+        if page.rect.width > page.rect.height:
             continue
-        # safety/introduction (pictogram umum) & lampiran → hanya isi SECTION
         if has_sections and not toc[pno][0].upper().startswith("SECTION"):
             continue
         if a.skip_sections and re.search(a.skip_sections, toc[pno][0], re.I):
@@ -490,7 +477,7 @@ def main() -> int:
         if toc[pno][2] != toc.get(pno - 1, ("", "", ""))[2]:
             carry_step = None
         if toc[pno][:2] != toc.get(pno - 1, ("", "", ""))[:2]:
-            carry = {}                      # bab/group baru: judul halaman sebelumnya tidak berlaku
+            carry = {}
         steps = page_steps(page) if a.steps else []
         els, heads, page_code, body = page_elements(page)
         if a.steps or a.clean_heads:
@@ -517,7 +504,6 @@ def main() -> int:
             title = (f"{main} ({ctx})" if ctx and ctx.lower() not in main.lower() else main)[:200]
             own = [(k, n) for k, n, _ in legend_pairs(f.els)]
             co = callouts(f)
-            # legenda bersama di bawah halaman: ambil entri yang nomornya ada di gambar ini
             legend = own + [(k, n) for k, n in page_legend.items() if k in co and k not in {x[0] for x in own}]
             legend.sort(key=lambda kv: (0, int(kv[0])) if kv[0].isdigit() else (1, kv[0]))
             codes = [m.group(1) for e in f.els if e.kind == "txt" for m in [FIG_CODE_RE.match(e.text)] if m]
@@ -541,7 +527,6 @@ def main() -> int:
             layout = "layout" in grp.lower()
             keywords = aliases_for(title, top, clean_group(grp), f"{clean_group(grp)} {title}")
             if layout:
-                # gambar letak komponen: nama di legenda = komponen yang bisa dicari letaknya
                 names = [re.sub(r"\s*\(Refer to [^)]*\)\.?", "", n).strip() for _, n in legend]
                 keywords = (["letak komponen", "lokasi komponen"] + [n for n in names if n]
                             + keywords + aliases_for(*names))
@@ -581,7 +566,6 @@ def main() -> int:
         if steps:
             last = max(steps, key=lambda s: (s[0].x0 // 150, s[0].y1))
             carry_step = (last[1], last[2])
-        # judul terakhir halaman ini berlanjut ke halaman berikut (topik panjang 2–4 halaman)
         tops = [h for h in heads if not h[2]]
         bul = [h for h in heads if h[2]]
         if tops:
@@ -590,7 +574,6 @@ def main() -> int:
             carry["bullet"] = bul[-1][1]
         if toc[pno][2] and (pno == 1 or toc[pno][2] != toc.get(pno - 1, ("", "", ""))[2]) and not tops:
             carry = {"topic": toc[pno][2], "bullet": None}
-    # judul kembar (mis. beberapa potongan "5-Spool Section") → bedakan dengan kode gambar / halaman
     seen: dict[str, int] = {}
     for r in rows:
         seen[r["title"]] = seen.get(r["title"], 0) + 1

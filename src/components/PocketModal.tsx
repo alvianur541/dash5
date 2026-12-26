@@ -4,7 +4,9 @@ import { m, AnimatePresence } from 'motion/react';
 import { X, Trash2 } from 'lucide-react';
 import { PocketItem } from '../services/storage';
 import type { ManualFigureRef } from '../types';
-import { stripLatex, MD_COMPONENTS } from './ChatWindow';
+import { stripLatex, MD_COMPONENTS, PlainAnswer } from './ChatWindow';
+import { PartBoundary } from './ErrorBoundary';
+import { useBackClose } from '../hooks/useBackClose';
 
 const Markdown = lazy(() => import('./Markdown'));
 const FigureStrip = lazy(() => import('./FigureStrip'));
@@ -23,6 +25,7 @@ export function PocketModal({ item, onClose, onDelete }: {
 }) {
   const [openFigure, setOpenFigure] = useState<ManualFigureRef | null>(null);
   useEffect(() => { setOpenFigure(null); }, [item]);
+  useBackClose(!!item, onClose);
   useEffect(() => {
     if (!item || openFigure) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -63,22 +66,28 @@ export function PocketModal({ item, onClose, onDelete }: {
           <div className="table-modal-scroll">
             <div className="pocket-modal-inner">
               <div className="pocket-question">{item.question || '(tanpa pertanyaan)'}</div>
-              <div className="markdown-body">
-                <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
-                  <Markdown components={MD_COMPONENTS}>{stripLatex(item.answer)}</Markdown>
-                </Suspense>
-              </div>
+              <PartBoundary resetKey={item.id} fallback={<PlainAnswer text={item.answer} />}>
+                <div className="markdown-body">
+                  <Suspense fallback={<span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>…</span>}>
+                    <Markdown components={MD_COMPONENTS}>{stripLatex(item.answer)}</Markdown>
+                  </Suspense>
+                </div>
+              </PartBoundary>
               {!!item.figures?.length && (
-                <Suspense fallback={null}>
-                  <FigureStrip figures={item.figures} onOpen={setOpenFigure} />
-                </Suspense>
+                <PartBoundary fallback={null}>
+                  <Suspense fallback={null}>
+                    <FigureStrip figures={item.figures} onOpen={setOpenFigure} />
+                  </Suspense>
+                </PartBoundary>
               )}
             </div>
           </div>
           {openFigure && (
-            <Suspense fallback={null}>
-              <FigureLightbox figure={openFigure} figures={item.figures} onSelect={setOpenFigure} onClose={() => setOpenFigure(null)} />
-            </Suspense>
+            <PartBoundary fallback={null}>
+              <Suspense fallback={null}>
+                <FigureLightbox figure={openFigure} figures={item.figures} onSelect={setOpenFigure} onClose={() => setOpenFigure(null)} />
+              </Suspense>
+            </PartBoundary>
           )}
         </m.div>
       )}

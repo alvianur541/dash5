@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAuthToken, supabase } from '../services/supabase';
 import { authHeaders, PROXY_URL } from '../services/ai';
-import { pcm16, createMonoResampler, createEchoGate, liveSocketUrl, louderOutput } from '../lib/liveAudio';
+import { pcm16, createMonoResampler, createEchoGate, createBargeIn, rms, liveSocketUrl, louderOutput } from '../lib/liveAudio';
+import { sanitizeFigures } from '../lib/figures';
 import { createLiveTranscript } from '../lib/liveTranscript';
 import { boundLiveHistory } from '../../cloudrun/src/liveContext';
 import type { Message } from '../types';
@@ -11,10 +12,13 @@ type LiveContent = {
   inputTranscription?: { text?: string }; outputTranscription?: { text?: string };
   modelTurn?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] };
 };
+const MAX_AUDIO_QUEUE_SEC = 180;
+const MAX_UPLOAD_BYTES = 256 * 1024;
 export type LivePhase = 'idle' | 'connecting' | 'listening' | 'searching' | 'speaking';
 
 export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (m: Message) => void, onTurnEnd: () => void, onEnd: (error?: string) => void, getHistory: () => Message[]) {
   const [phase, setPhase] = useState<LivePhase>('idle');
+  const meterRef = useRef<HTMLDivElement>(null);
   const [allowed, setAllowed] = useState<{ uid?: string; ok: boolean }>({ ok: false });
   useEffect(() => {
     if (!uid) return;
@@ -46,15 +50,15 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
     let authSub: { unsubscribe(): void } | undefined;
     const playing = new Set<AudioBufferSourceNode>(); let next = 0;
     const clear = () => { for (const source of playing) { try { source.stop(); } catch {} } playing.clear(); next = audio?.currentTime ?? 0; };
-    const hidden = () => { if (document.hidden) stop(); };
-    const stop = (error?: string) => {
+    const hidden = () => { if (document.hidden) stop(undefined, 'hidden'); };
+    const stop = (error?: string, reason?: string) => {
       if (stopped) return; stopped = true; busyRef.current = false;
       clearTimeout(connectTimeout);
       authSub?.unsubscribe(); authSub = undefined;
       document.removeEventListener('visibilitychange', hidden);
       clear(); if (processor) { processor.onaudioprocess = null; processor.disconnect(); }
       stream?.getTracks().forEach(track => track.stop());
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stop' }));
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stop', reason }));
       ws?.close(); void audio?.close(); setPhase('idle'); cb.current.onEnd(error);
     };
     stopRef.current = () => stop();
@@ -66,6 +70,9 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
       stream = mic;
       if (stopped) { mic.getTracks().forEach(t => t.stop()); return; }
       const ctx = new AudioContext(); audio = ctx; const speaker = louderOutput(ctx);
+      const meter = ctx.createAnalyser();
+      meter.fftSize = 512;
+      const waveform = new Float32Array(meter.fftSize);
       await ctx.resume();
       const token = await getAuthToken(); if (stopped) return;
       if (!token) throw new Error('Login tidak tersedia.');
@@ -86,20 +93,45 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
           const m = JSON.parse(event.data);
           if (m.type === 'error') { stop(m.message); return; }
           if (m.type === 'searching') { transcript.searching(); setPhase('searching'); return; }
-          if (m.type === 'answer' && typeof m.text === 'string') { for (const msg of transcript.answer(m.text)) cb.current.onMessage(msg); setPhase(playing.size ? 'speaking' : 'listening'); return; }
+          if (m.type === 'answer' && typeof m.text === 'string') {
+            const figures = sanitizeFigures(m.figures);
+            const suggestions = sanitizeFigures(m.figureSuggestions);
+            for (const msg of transcript.answer(m.text)) {
+              cb.current.onMessage({ ...msg, ...(figures.length ? { figures } : {}),
+                ...(suggestions.length ? { figureSuggestions: suggestions } : {}) });
+            }
+            setPhase(playing.size ? 'speaking' : 'listening');
+            return;
+          }
           if (m.type === 'ready') {
             clearTimeout(connectTimeout);
             if (stopped) return;
             const input = ctx.createMediaStreamSource(mic);
             processor = ctx.createScriptProcessor(2048, 1, 1);
-            const pending: number[] = []; const resample = createMonoResampler(ctx.sampleRate);
+            const pending: number[] = []; const preroll: number[] = []; const resample = createMonoResampler(ctx.sampleRate); const barge = createBargeIn();
             processor.onaudioprocess = e => {
               if (stopped || ws?.readyState !== WebSocket.OPEN) return;
-              if (!gate.open(Date.now())) { pending.length = 0; return; }
               const channels = Array.from({ length: e.inputBuffer.numberOfChannels }, (_, i) => e.inputBuffer.getChannelData(i));
-              pending.push(...resample(channels));
+              const chunk = resample(channels); const now = Date.now();
+              if (meterRef.current) {
+                if (playing.size) meter.getFloatTimeDomainData(waveform);
+                const amplitude = rms(playing.size ? waveform : chunk);
+                meterRef.current.style.setProperty('--signal', String(Math.min(1, amplitude * 9)));
+              }
+              if (!gate.open(now)) {
+                pending.length = 0;
+                preroll.push(...chunk);
+                if (preroll.length > 9600) preroll.splice(0, preroll.length - 9600);
+                if (!barge.feed(rms(chunk), now)) return;
+                barge.reset();
+                if (playing.size) interruptRef.current(); else gate.cut(now);
+                pending.push(...preroll.splice(0));
+              } else {
+                preroll.length = 0;
+                pending.push(...chunk);
+              }
               while (pending.length >= 640) {
-                if (ws.bufferedAmount > 65536) { stop('Jaringan lambat. Gunakan chat teks.'); return; }
+                if (ws.bufferedAmount > MAX_UPLOAD_BYTES) { stop('Jaringan lambat. Gunakan chat teks.', 'slow-network'); return; }
                 const bytes = pcm16(new Float32Array(pending.splice(0, 640)));
                 ws.send(JSON.stringify({ type: 'audio', data: btoa(String.fromCharCode(...bytes)) }));
               }
@@ -117,23 +149,23 @@ export function useLiveVoice(uid: string | undefined, unit: string, onMessage: (
           if (skip) return;
           for (const part of c.modelTurn?.parts || []) {
             if (!part.inlineData?.data || !part.inlineData.mimeType?.startsWith('audio/pcm')) continue;
-            if (next - ctx.currentTime > 10) throw new Error('Audio queue full');
+            if (next - ctx.currentTime > MAX_AUDIO_QUEUE_SEC) throw new Error('Audio queue full');
             const raw = atob(part.inlineData.data); const bytes = Uint8Array.from(raw, x => x.charCodeAt(0)); const view = new DataView(bytes.buffer);
             const buffer = ctx.createBuffer(1, bytes.length / 2, 24000); const samples = buffer.getChannelData(0);
             for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
-            const source = ctx.createBufferSource(); source.buffer = buffer; source.connect(speaker); playing.add(source);
+            const source = ctx.createBufferSource(); source.buffer = buffer; source.connect(speaker); source.connect(meter); playing.add(source);
             source.onended = () => { playing.delete(source); if (!playing.size && !stopped) setPhase('listening'); };
             next = Math.max(next, ctx.currentTime); source.start(next); next += buffer.duration;
             gate.speakingUntil(Date.now() + (next - ctx.currentTime) * 1000);
             setPhase('speaking');
           }
-        } catch { stop('Gangguan audio Live. Gunakan chat teks.'); }
+        } catch { stop('Gangguan audio Live. Gunakan chat teks.', 'audio-error'); }
       };
     } catch { stop('Mikrofon tidak tersedia atau izin ditolak. Gunakan chat teks.'); }
   }, [unit]);
 
   const stop = useCallback(() => stopRef.current(), []);
   const interrupt = useCallback(() => interruptRef.current(), []);
-  return { phase, active: phase !== 'idle', allowed: !!uid && allowed.uid === uid && allowed.ok, start, stop, interrupt };
+  return { phase, meterRef, active: phase !== 'idle', allowed: !!uid && allowed.uid === uid && allowed.ok, start, stop, interrupt };
 }
 

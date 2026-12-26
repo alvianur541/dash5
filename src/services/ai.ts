@@ -1,6 +1,6 @@
 import { UnitModel, Message, AgentEvent, ManualFigureRef } from '../types';
 import { sanitizeFigures } from '../lib/figures';
-import { getAuthToken } from './supabase';
+import { getAuthToken, refreshAuth } from './supabase';
 
 const ASK_IDLE_TIMEOUT_MS = 130_000;
 const RETRY_DELAY_MS = 700;
@@ -53,6 +53,15 @@ interface AIResponse {
   figureSuggestions?: ManualFigureRef[];
 }
 
+function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new DOMException('Dibatalkan', 'AbortError'));
+    if (signal.aborted) { stop(); return; }
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
 async function ask(
   body: AskBody,
   onChunk: (text: string) => void,
@@ -75,7 +84,7 @@ async function ask(
   let serverError: string | null = null;
   try {
     const send = async () => fetch(`${PROXY_URL}/v1/ask`, {
-      method: 'POST', headers: await authHeaders(), body: JSON.stringify(body), signal: ctrl.signal,
+      method: 'POST', headers: await orAbort(authHeaders(), ctrl.signal), body: JSON.stringify(body), signal: ctrl.signal,
     });
     let res: Response;
     try {
@@ -90,6 +99,7 @@ async function ask(
         throw ctrl.signal.aborted ? abortReason() : e;
       }
     }
+    if (res.status === 401 && await orAbort(refreshAuth().catch(() => false), ctrl.signal)) res = await send();
     if (!res.ok) {
       let detail = '';
       try { detail = (await res.json())?.error ?? ''; } catch {}

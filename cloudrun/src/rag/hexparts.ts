@@ -1,13 +1,39 @@
 import { deps } from '../deps';
 import { isPartBulletin } from './terms';
 
-interface WebPart { pn: string; nama: string; harga: string }
+interface WebPart { pn: string; nama: string; harga: string; foto?: string; link?: string }
+interface FotoWeb { pn: string; nama: string; foto: string; link?: string }
+
+const FOTO_RE = /^https:\/\/hexindoparts\.com\/storage\/media\/[A-Za-z0-9_-]{8,80}\.(?:jpe?g|png|webp)$/;
+const fotoAman = (v: unknown): string | undefined => (typeof v === 'string' && FOTO_RE.test(v) ? v : undefined);
+const linkAman = (slug: unknown): string | undefined =>
+  typeof slug === 'string' && /^[a-z0-9-]{3,80}$/.test(slug) ? `https://hexindoparts.com/products/${slug}` : undefined;
+
+function catatFoto(request: object & { meta: { partPhotos?: FotoWeb[] } }, parts: WebPart[] | null): void {
+  for (const p of parts ?? []) {
+    if (!p.foto) continue;
+    const daftar = request.meta.partPhotos ??= [];
+    if (daftar.length < 24 && !daftar.some(f => f.pn === p.pn)) daftar.push({ pn: p.pn, nama: p.nama, foto: p.foto, ...(p.link ? { link: p.link } : {}) });
+  }
+}
+
+const kunciPn = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+export function fotoDiJawaban(fotos: FotoWeb[] | undefined, jawaban: string, maks = 4): FotoWeb[] {
+  if (!fotos?.length || !jawaban) return [];
+  const teks = kunciPn(jawaban);
+  return fotos.filter(f => kunciPn(f.pn).length >= 5 && teks.includes(kunciPn(f.pn))).slice(0, maks);
+}
 
 const URL_CARI = 'https://hexindoparts.com/products?query=';
 const BATAS_MS = 2_800;
 const PARALEL = 6;
 const JEDA_ULANG_MS = 350;
 let caches = new WeakMap<object, Map<string, WebPart[]>>();
+const JEDA_GANGGUAN_MS = 5 * 60_000;
+const BATAS_GAGAL_BERUNTUN = 3;
+let gagalBeruntun = 0;
+let gangguanSampai = 0;
+export const situsHargaGangguan = (): boolean => Date.now() < gangguanSampai;
 
 export type HasilWeb = Map<string, WebPart[] | null>;
 
@@ -48,11 +74,21 @@ async function cariSatu(asli: string, kunci: string, signal?: AbortSignal): Prom
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) {
       throw new Error(`HTTP ${res.status} ${res.headers.get('content-type') ?? ''}`.trim());
     }
-    const data = await res.json() as { products?: { data?: Array<{ name?: string; short_description?: string; price?: { amount?: string | number } }> } };
+    const data = await res.json() as { products?: { data?: Array<{ name?: string; slug?: string; short_description?: string; price?: { amount?: string | number }; base_image?: { path?: string } }> } };
     return (data.products?.data ?? [])
       .filter(p => p.name && cocok(kunci, p.name) && Number(p.price?.amount) > 0)
       .slice(0, 4)
-      .map(p => ({ pn: kunci === asli ? p.name!.trim() : asli + p.name!.trim().toUpperCase().slice(kunci.length), nama: namaAman(p.short_description), harga: rupiah(Number(p.price!.amount)) }));
+      .map(p => {
+        const foto = fotoAman(p.base_image?.path);
+        const link = linkAman(p.slug);
+        return {
+          pn: kunci === asli ? p.name!.trim() : asli + p.name!.trim().toUpperCase().slice(kunci.length),
+          nama: namaAman(p.short_description),
+          harga: rupiah(Number(p.price!.amount)),
+          ...(foto ? { foto } : {}),
+          ...(link ? { link } : {}),
+        };
+      });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', lepas);
@@ -75,16 +111,22 @@ export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilW
   const daftar = [...new Set(pns.map(p => p.toUpperCase().trim()).filter(p => p.length >= 4 && !isPartBulletin(p)))].slice(0, maks);
   if (!cari || !daftar.length) return hasil;
   const t0 = Date.now();
+  if (situsHargaGangguan()) {
+    for (const pn of daftar) { const c = cache.get(pn); hasil.set(pn, c ?? null); if (c) catatFoto(request, c); }
+    console.info('[hexparts] %d PN dilewati: situs gangguan (%ds lagi)', daftar.length, Math.ceil((gangguanSampai - t0) / 1000));
+    return hasil;
+  }
   let gagal = 0;
   const satu = async (pn: string): Promise<void> => {
     const c = cache.get(pn);
-    if (c) { hasil.set(pn, c); return; }
+    if (c) { hasil.set(pn, c); catatFoto(request, c); return; }
     for (let coba = 1; coba <= 2; coba++) {
       if (request.aborted?.()) { hasil.set(pn, null); return; }
       try {
         const v = await cari(pn);
         cache.set(pn, v);
         hasil.set(pn, v);
+        catatFoto(request, v);
         return;
       } catch (err) {
         console.warn('[hexparts] %s gagal (coba %d): %s', pn, coba, (err as Error)?.message);
@@ -98,12 +140,22 @@ export async function hargaWeb(pns: string[], maks = MAKS_PN_OH): Promise<HasilW
   await Promise.all(Array.from({ length: Math.min(PARALEL, antre.length) }, async () => {
     for (let pn = antre.shift(); pn; pn = antre.shift()) await satu(pn);
   }));
+  const dijawab = [...hasil.values()].filter(v => v !== null).length;
+  if (dijawab) gagalBeruntun = 0;
+  else if (gagal && !request.aborted?.()) {
+    gagalBeruntun += gagal;
+    if (gagalBeruntun >= BATAS_GAGAL_BERUNTUN) {
+      gangguanSampai = Date.now() + JEDA_GANGGUAN_MS;
+      gagalBeruntun = 0;
+      console.warn('[hexparts] situs tidak merespons %d PN beruntun — cek harga dilewati %d menit', BATAS_GAGAL_BERUNTUN, JEDA_GANGGUAN_MS / 60_000);
+    }
+  }
   console.info('[hexparts] %d PN → %d ketemu, %d gagal (%dms)', daftar.length,
     [...hasil.values()].filter(v => v?.length).length, gagal, Date.now() - t0);
   return hasil;
 }
 
-export function resetHargaWebCache(): void { caches = new WeakMap(); }
+export function resetHargaWebCache(): void { caches = new WeakMap(); gagalBeruntun = 0; gangguanSampai = 0; }
 
 export const adaHarga = (hasil: HasilWeb, pn?: string): boolean =>
   pn ? !!hasil.get(pn.toUpperCase())?.length : [...hasil.values()].some(v => v?.length);
@@ -116,7 +168,10 @@ export function blokHargaWeb(hasil: HasilWeb): string {
   const baris = entri.flatMap(([, v]) => v ?? []).map(p => `  ${p.pn.padEnd(22)} | ${p.nama.padEnd(30)} | ${p.harga}`);
   const head = baris.length ? `\n  Part Number            | Description                    | Harga\n${baris.join('\n')}` : '';
   const tidakAda = kosong.length ? `\n  Dicek, TIDAK ADA di hexindoparts.com: ${kosong.join(', ')}` : '';
-  const error = gagal.length ? `\n  GAGAL dicek (hexindoparts.com sedang tidak merespons): ${gagal.join(', ')}` : '';
+  const error = !gagal.length ? ''
+    : situsHargaGangguan()
+      ? `\n  GAGAL dicek — situs hexindoparts.com sedang gangguan (tidak bisa diakses beberapa menit terakhir; kirim ulang TIDAK membantu, jangan menyuruh teknisi kirim ulang): ${gagal.join(', ')}`
+      : `\n  GAGAL dicek (hexindoparts.com sedang tidak merespons): ${gagal.join(', ')}`;
   return `[HARGA HEXINDOPARTS.COM — harga terkini toko online resmi Hexindo]${head}${tidakAda}${error}`;
 }
 
@@ -278,6 +333,11 @@ function pilihPnHargaSatu(content: string, teks: string[], jawabanSebelumnya = '
   if (assy.length && !setujuIsi && !INTERNAL_RE.test(teks.join(' '))) {
     return assy.sort((a, b) => b[1].n - a[1].n).slice(0, 3).map(([pn]) => pn);
   }
+  if (!setujuIsi && !INTERNAL_RE.test(teks.join(' '))) {
+    const target = [...new Set(kataDari(teks[0] ?? '').filter(w => w.length >= 3 && !BUKAN_KATA.has(w) && !MINTA_HARGA_RE.test(w)))].sort().join(' ');
+    const exact = [...skor.entries()].filter(([, v]) => kataDari(v.nama).sort().join(' ') === target);
+    if (exact.length) return exact.slice(0, maks).map(([pn]) => pn);
+  }
   const perNama = new Map<string, number>();
   const dariData = [...skor.entries()].sort((a, b) => b[1].n - a[1].n)
     .filter(([, v]) => { const k = `${v.nama}|${v.grup}`; const c = (perNama.get(k) ?? 0) + 1; perNama.set(k, c); return c <= 3; })
@@ -353,7 +413,9 @@ function barisSebelumnya(text: string): Array<{ pn: string; qty: number; shown: 
 }
 
 export async function lengkapiHarga(text: string, promo: Map<string, Set<string>> = new Map(), sebelumnya = '', lang: 'id' | 'en' = 'id'): Promise<string> {
-  const failed = lang === 'en' ? 'Check failed, please resend' : 'Gagal dicek, kirim ulang';
+  const failed = situsHargaGangguan()
+    ? (lang === 'en' ? 'Price site unavailable' : 'Situs harga gangguan')
+    : (lang === 'en' ? 'Check failed, please resend' : 'Gagal dicek, kirim ulang');
   const kosong = lang === 'en' ? 'Not available' : 'Belum tersedia';
   const baris = text.split('\n');
   const angka = (s: string) => s.replace(/\D/g, '');

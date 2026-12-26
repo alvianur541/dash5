@@ -15,7 +15,7 @@ function renderApp(hostname, user = null, dismissed = false, loading = false) {
     useChat: () => ({ messages: [], mountedRef: {}, messagesRef: {}, lastSentRef: {} }),
     useModelSwitch: () => ({}), usePocket: () => ({}),
     useSwipeSidebar: () => ({}), useAppRefresh: () => ({}),
-    useInputBarHeight() {},
+    useInputBarHeight() {}, useBackClose() {},
     useLiveVoice: () => ({ phase: 'idle', active: false, allowed: false, start() {}, stop() {}, interrupt() {} }),
   };
   function load(file) {
@@ -51,7 +51,23 @@ test('login has no demo request banner on any hostname', () => {
   }
 });
 
+test('login identifier shows ID and keeps username autofill', () => {
+  const html = renderApp('app.dash5.id');
+  const input = html.match(/<input\b[^>]*autocomplete="username"[^>]*>/i)?.[0] ?? '';
+  assert.match(input, /\bid="login-id"/);
+  assert.match(html, /<input id="login-id"[^>]*placeholder=" "[^>]*>\s*<label for="login-id" class="login-float-label">ID<\/label>/);
+  assert.match(html, /<input id="login-password"[^>]*placeholder=" "[^>]*>\s*<label for="login-password" class="login-float-label">Password<\/label>/);
+  assert.doesNotMatch(html, /ID pengguna|Kata sandi/);
+  assert.match(html, /<input id="login-password"[^>]*autocomplete="current-password"/i);
+});
+
 test('banner component and styles are gone', () => {
   assert.equal(require('node:fs').existsSync(path.join(__dirname, 'components/DemoBanner.tsx')), false);
   assert.doesNotMatch(readFileSync(path.join(__dirname, 'index.css'), 'utf8'), /demo-banner/);
+});
+
+test('login labels sit inside the field and disappear once something is typed or autofilled', () => {
+  const css = readFileSync(path.join(__dirname, 'index.css'), 'utf8');
+  assert.match(css, /\.login-input:is\(:not\(:placeholder-shown\), :autofill, :-webkit-autofill\) \+ \.login-float-label \{\s*opacity: 0;/);
+  assert.doesNotMatch(css, /\.login-float-label[^}]*scale\(/);
 });

@@ -1,6 +1,3 @@
--- Model isolation: a query filtered to one Model must never return another model's chunk.
--- Uses each model's own first chunk embedding as the query vector (doc-to-doc), so the
--- test is deterministic and needs no external embedding call. Expect `bocor = 0` on every row.
 with model_list as (
   select distinct metadata->>'Model' as model from documents
 ),

@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, LogIn, Loader2, Sun, Moon, Eye, EyeOff } from 'lucide-react';
+import { LogIn, Loader2, Sun, Moon, Eye, EyeOff } from 'lucide-react';
 import { m, AnimatePresence, type Variants } from 'motion/react';
 import { cn } from '../lib/utils';
 import { useAuth } from './AuthProvider';
 import { setRevealOrigin } from '../lib/revealOrigin';
+import { useBusy } from '../lib/appUpdate';
+import { SESSION_ENDED, textNotice } from '../lib/notice';
+import { NoticeCard } from './StatusNotice';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -13,18 +16,13 @@ const stage: Variants = {
 };
 
 const rise: Variants = {
-  hidden: { opacity: 0, y: 14, filter: 'blur(4px)' },
-  show: { opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.55, ease: EASE } },
+  hidden: { opacity: 0, y: 14 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: EASE } },
 };
 
 const logoIn: Variants = {
-  hidden: { opacity: 0, scale: 0.86, filter: 'blur(8px)' },
-  show: { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { type: 'spring', stiffness: 210, damping: 20, mass: 0.9 } },
-};
-
-const glowIn: Variants = {
-  hidden: { opacity: 0, scale: 0.6 },
-  show: { opacity: 1, scale: 1, transition: { duration: 1.1, ease: EASE } },
+  hidden: { opacity: 0, scale: 0.86 },
+  show: { opacity: 1, scale: 1, transition: { type: 'spring', stiffness: 210, damping: 20, mass: 0.9 } },
 };
 
 const SHAKE: Keyframe[] = [0, -10, 9, -6, 4, -2, 0].map(x => ({ transform: `translateX(${x}px)` }));
@@ -35,13 +33,15 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
-  const { login, authError } = useAuth();
+  const { login, authError, sessionEnded } = useAuth();
+  const notice = authError ? textNotice(authError) : sessionEnded ? SESSION_ENDED : null;
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const formRef = useRef<HTMLFormElement | null>(null);
+  useBusy('login', !!username || !!password || loginLoading);
 
   const isDark = theme === 'dark';
 
@@ -61,23 +61,21 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
   };
 
   const inputClass = cn(
-    "w-full px-4 py-3 rounded-xl text-[16px] outline-none transition-[border-color,box-shadow,background-color] duration-200",
-    "bg-[var(--bg-card)] border text-[var(--text-primary)] placeholder-[var(--text-muted)]",
+    "login-field login-input w-full rounded-full text-[16px] outline-none",
+    "bg-[var(--bg-card)] border text-[var(--text-primary)]",
     "focus:ring-4 focus:ring-[var(--accent-main)]/15 focus:border-[var(--accent-main)]/60",
-    isDark ? "border-[var(--border-main)]" : "border-black/10 shadow-sm"
+    "border-[var(--field-border)] shadow-[0_1px_3px_0_var(--field-shadow),0_1px_2px_-1px_var(--field-shadow)]"
   );
+  const invalid = authError ? true : undefined;
 
   return (
-    <div className="relative h-full w-full overflow-y-auto overflow-x-hidden flex flex-col items-center justify-center px-4 bg-[var(--bg-app)]">
+    <div className="relative h-full w-full overflow-y-auto overflow-x-hidden flex flex-col items-center px-6 bg-[var(--bg-app)] login-stage">
       <m.button
         onClick={onThemeToggle}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: { delay: 0.5, duration: 0.4 } }}
         whileTap={{ scale: 0.9 }}
-        className={cn(
-          "login-theme-btn p-2.5 rounded-xl transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-          isDark ? "bg-white/5 hover:bg-white/10" : "bg-black/5 hover:bg-black/10"
-        )}
+        className="login-theme-btn p-2.5 rounded-full transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--ghost-bg)] hover:bg-[var(--ghost-bg-hover)]"
         aria-label={isDark ? 'Tema terang' : 'Tema gelap'}
       >
         {isDark ? <Sun size={16} /> : <Moon size={16} />}
@@ -87,81 +85,73 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
         variants={stage}
         initial="hidden"
         animate="show"
-        className="relative w-full max-w-[360px] flex flex-col items-center gap-8"
+        className="relative w-full max-w-[368px] flex flex-col items-center gap-8 my-auto shrink-0"
       >
-        <div className="relative flex flex-col items-center gap-3">
-          <m.span variants={glowIn} className="login-glow" aria-hidden="true" />
-          <m.div variants={logoIn} className="relative flex items-center justify-center">
-            <img
-              src={isDark ? '/hexindo-logo-3d-dark-v2.webp' : '/hexindo-logo-3d-light-v2.webp'}
-              alt="Hexindo"
-              width={900}
-              height={200}
-              className="login-logo"
-              fetchPriority="high"
-            />
+        <div className="login-brand flex flex-col items-center">
+          <m.div variants={logoIn} className="flex flex-col items-center">
+            <img src="/landcros-logo-v1.svg" alt="LANDCROS" width={1167} height={259} className="login-logo" fetchPriority="high" />
           </m.div>
-          <m.h1 variants={rise} className="relative text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
+          <m.h1 variants={rise} className="login-title">
             Hexindo Technical Assistant
           </m.h1>
         </div>
 
-        <form ref={formRef} onSubmit={handleLogin} className="w-full space-y-2.5">
-          <m.div variants={rise}>
+        <form ref={formRef} onSubmit={handleLogin} className="w-full space-y-3">
+          <m.div variants={rise} className="login-float">
             <input
+              id="login-id"
               type="text"
               value={username}
               onChange={e => setUsername(e.target.value)}
-              placeholder="NIK atau email"
-              aria-label="NIK atau email"
               required
+              placeholder=" "
               autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              autoFocus
+              aria-invalid={invalid}
               className={inputClass}
             />
+            <label htmlFor="login-id" className="login-float-label">ID</label>
           </m.div>
-          <m.div variants={rise} className="relative">
+          <m.div variants={rise} className="login-float">
             <input
+              id="login-password"
               type={showPw ? 'text' : 'password'}
               value={password}
               onChange={e => setPassword(e.target.value)}
-              placeholder="Password"
-              aria-label="Password"
               required
+              placeholder=" "
               autoComplete="current-password"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
+              aria-invalid={invalid}
               className={cn(inputClass, 'pr-12')}
             />
+            <label htmlFor="login-password" className="login-float-label">Password</label>
             <button
               type="button"
               onClick={() => setShowPw(v => !v)}
-              className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              className="login-eye absolute right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               aria-label={showPw ? 'Sembunyikan password' : 'Lihat password'}
               aria-pressed={showPw}
             >
-              {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+              {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </m.div>
 
-          <AnimatePresence>
-            {authError && (
+          <AnimatePresence mode="wait">
+            {notice && (
               <m.div
+                key={notice.key}
                 initial={{ opacity: 0, height: 0, y: -4 }}
                 animate={{ opacity: 1, height: 'auto', y: 0 }}
                 exit={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.25, ease: EASE }}
-                role="alert"
-                className="overflow-hidden"
+                className="login-notice overflow-hidden"
               >
-                <div className="flex items-center gap-2.5 text-[var(--status-danger)] bg-red-500/8 border border-red-500/15 px-3 py-2.5 rounded-xl">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span className="text-[13px]">{authError}</span>
-                </div>
+                <NoticeCard notice={notice} />
               </m.div>
             )}
           </AnimatePresence>
@@ -172,7 +162,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
               disabled={loginLoading}
               whileHover={loginLoading ? undefined : { y: -1 }}
               whileTap={loginLoading ? undefined : { scale: 0.975 }}
-              className="login-submit w-full h-11 bg-[var(--accent-main)] text-white font-semibold rounded-xl flex items-center justify-center gap-2 disabled:cursor-not-allowed text-[14px]"
+              className="login-submit w-full h-[54px] bg-[var(--accent-main)] text-white font-bold rounded-full flex items-center justify-center gap-2 disabled:cursor-not-allowed text-[18px]"
             >
               <AnimatePresence mode="wait" initial={false}>
                 {loginLoading ? (

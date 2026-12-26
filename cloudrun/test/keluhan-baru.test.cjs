@@ -143,10 +143,10 @@ module.exports = async function () {
 
   {
     const calls = [];
-    const CLUTCH = 'Section: T/C & T/M C&A - Clutch Oil Pressure\nModel: KCM 60ZV\nKategori: WORKSHOP MANUAL\nMain oil press. 1.8~2.1 MPa at 2400 rpm.';
+    const CLUTCH = 'Section: T/C & T/M C&A - Clutch Oil Pressure\nModel: KCM 60ZV\nKategori: WORKSHOP MANUAL\nMain oil press. 1.3~1.6 MPa at 2300 rpm.';
     const { d } = mockDeps([[]], { supabase: caSupabase([CLUTCH], calls) });
     const hit = await runWithDeps(d, () => findCheckAdjustment('KCM 60ZV', 'Unit tidak bisa maju maupun mundur', ''));
-    t(!!hit && hit.includes('Clutch Oil Pressure') && hit.includes('1.8~2.1 MPa'), 'KCM 60ZV: keluhan maju/mundur menarik T/C & T/M C&A - Clutch Oil Pressure');
+    t(!!hit && hit.includes('Clutch Oil Pressure') && hit.includes('1.3~1.6 MPa'), 'KCM 60ZV: keluhan maju/mundur menarik T/C & T/M C&A - Clutch Oil Pressure');
     const callsAfterKcm = calls.length;
     const skip = await runWithDeps(d, () => findCheckAdjustment('ZX200-5G', 'Unit tidak bisa maju maupun mundur', ''));
     t(skip === null && calls.length === callsAfterKcm, 'unit non-KCM tidak memanggil query C&A tambahan');
@@ -154,8 +154,8 @@ module.exports = async function () {
 
   {
     let sentBody = null;
-    const CLUTCH = 'Section: T/C & T/M C&A - Clutch Oil Pressure\nModel: KCM 60ZV\nKategori: WORKSHOP MANUAL\nMain oil press. 1.8~2.1 MPa at 2400 rpm.';
-    const { d } = mockDeps([[{ text: 'Tekanan clutch 1.8~2.1 MPa.', usageMetadata: USAGE, live: true, finishReason: 'STOP' }]], {
+    const CLUTCH = 'Section: T/C & T/M C&A - Clutch Oil Pressure\nModel: KCM 60ZV\nKategori: WORKSHOP MANUAL\nMain oil press. 1.3~1.6 MPa at 2300 rpm.';
+    const { d } = mockDeps([[{ text: 'Tekanan clutch 1.3~1.6 MPa.', usageMetadata: USAGE, live: true, finishReason: 'STOP' }]], {
       supabase: caSupabase([CLUTCH]),
       generate: async body => {
         const sys = body.systemInstruction?.parts?.[0]?.text ?? '';
@@ -169,7 +169,7 @@ module.exports = async function () {
     d.stream = (b, m, cb, o) => { sentBody = b; return origStream(b, m, cb, o); };
     await runWithDeps(d, () => generateResponseStream('KCM 60ZV', 'Farid', [], 'Unit tidak bisa maju maupun mundur', () => {}));
     const userPrompt = sentBody?.contents?.[sentBody.contents.length - 1]?.parts?.[0]?.text ?? '';
-    t(userPrompt.includes('Clutch Oil Pressure') && userPrompt.includes('1.8~2.1 MPa'), 'end-to-end KCM 60ZV: tekanan clutch ikut terkirim ke model');
+    t(userPrompt.includes('Clutch Oil Pressure') && userPrompt.includes('1.3~1.6 MPa'), 'end-to-end KCM 60ZV: tekanan clutch ikut terkirim ke model');
   }
 
   return done();

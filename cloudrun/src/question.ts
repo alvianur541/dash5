@@ -12,7 +12,10 @@ export interface ManualTopic {
   kategori: string;
   heading?: string;
   relatedHeading?: string;
+  subheading?: string;
+  relatedSubheading?: string;
   matchFigureHeading?: boolean;
+  bucketReseal?: boolean;
   figureDetail?: RegExp;
 }
 
@@ -54,15 +57,61 @@ function functionComponent(raw: string, component: string | null): string | unde
   return english[subject] ?? subject;
 }
 
+function zx138ManualTopic(raw: string, context: readonly string[]): ManualTopic | undefined {
+  const follow = (s: string) => drawingOnlyRequest(s) || repeatingDrawing(s, context);
+  const subject = follow(raw) ? [...context].reverse().find(s => !follow(s)) ?? '' : raw;
+  const name = subject.toLowerCase().replace(/\bzx138mf[- ]?5g\b|[?!.,]/g, ' ').replace(/-/g, ' ')
+    .replace(/\b(?:tolong|coba|apa|bagaimana|jelaskan|jelasin|fungsi(?:nya)?|(?:cara|prinsip) (?:kerja|krja)|kirim(?:kan)?|tampilkan|gambar(?:nya|ny)?|diagram|skema|di|pada)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const op = { purpose: 'cara_kerja', kategori: 'OPERATIONAL PRINCIPLE', matchFigureHeading: true } as const;
+  if (/^(?:(?:swing(?: motor| device)?|motor swing) make ?up valve|make ?up valve (?:swing(?: motor| device)?|motor swing))$/.test(name)) {
+    return { ...op, component: 'make-up valve', query: 'swing device valve unit make-up valve operation',
+      heading: 'SECTION 3 COMPONENT OPERATION - Group 2 Swing Device', subheading: 'Valve Unit', figureDetail: /\bswing device\b/i };
+  }
+  const flow = name.replace(/\bpompa\b/g, 'pump').replace(/\b(?:pengontrolan|kontrol)\b/g, 'control');
+  const valve = 'SECTION 3 COMPONENT OPERATION - Group 6 Signal Control Valve';
+  const valveTitle = 'Pump 1 Flow Rate Control Valve, Pump 2 Flow Rate Control Valve';
+  const limit = 'SECTION 2 SYSTEM - Group 2 Control System';
+  const limitTitle = 'Pump 2 Flow Rate Limit Control';
+  if (/^(?:pump 2 flow rate limit control|(?:limit control|pembatasan) flow rate pump 2)$/.test(flow)) {
+    return { ...op, component: 'maximum pump 2 flow rate limit control solenoid valve', query: limitTitle,
+      heading: limit, subheading: limitTitle, figureDetail: /pump control system layout|\bTDCR-02-02-012\b/i };
+  }
+  const pump = /^(?:pump ([12]) flow rate control(?: valve)?|control flow rate pump ([12])|flow rate control valve pump ([12]))$/.exec(flow);
+  if (!pump) return;
+  const component = 'pump ' + (pump[1] ?? pump[2] ?? pump[3]) + ' flow rate control valve';
+  return { ...op, component, query: 'signal control valve ' + component, heading: valve, subheading: valveTitle,
+    ...(!flow.includes('valve') && flow.includes('pump 2') ? { relatedHeading: limit, relatedSubheading: limitTitle } : {}) };
+}
+
 function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQuestion['manualTopic'] {
   const normalize = (s: string) => s.toLowerCase().replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim();
   const visualOnly = (s: string) => /\b(?:gamb[ar]+\w*|gmbr\w*|gbr\w*|foto\w*)\b/.test(s)
     && !s.replace(/\b(?:gamb[ar]+\w*|gmbr\w*|gbr\w*|foto\w*|nga?k?|nggak|belum|blm|ada?|mana|mna|kirim\w*|tolong|dong|kok|yg|yang|tadi|nya|nih)\b/g, '').trim();
   const current = normalize(raw);
   const previous = [...context].reverse().map(normalize);
+  const asksSteps = /^(?:(?:klo|kalau|kalo|gimana|bagaimana|terus|lalu|apa|saja|tolong|jelaskan|urutan) )*(?:[pl]angkah(?:[- ]langkah)?|prosedur|tahapan)(?: ?nya?)?(?: (?:pekerjaan|kerja|pengerjaan|reseal)(?: ?nya?)?)?$/.test(current);
+  const priorJob = /^(?:kyb|hengli)(?: standar)?$/.test(previous[0] ?? '') ? previous[1] : previous[0];
+  const job = asksSteps ? priorJob ?? '' : current;
+  if (/\b(?:reseal(?:ing)?|ganti seal|penggantian seal)\b/.test(job)
+      && /\b(?:(?:cyl|silinder|cylinder) bucket|bucket (?:cyl|silinder|cylinder))\b/.test(job)
+      && !/\b(?:arm|boom|swing|travel|harga|kit|pn|biaya|berapa|gambar|jadwal|lama|waktu)\b/.test(job)
+      && (asksSteps || /\b(?:langkah|prosedur|cara|tahapan)\b/.test(current))) {
+    return { component: 'bucket cylinder', query: 'bucket cylinder disassembly and assembly seal replacement',
+      purpose: 'urai', kategori: 'WORKSHOP MANUAL', bucketReseal: true,
+      heading: 'ARM CYLINDER - DISASSEMBLY', relatedHeading: 'ARM & BUCKET CYLINDER - ASSEMBLY' };
+  }
   const visualFollowup = (s: string) => drawingOnlyRequest(s) || visualOnly(s);
   const retry = repeatingDrawing(current, context);
   const topic = visualFollowup(current) || retry ? previous.find(t => !visualFollowup(t) && !RETRY_REQUEST.test(t)) ?? '' : current;
+  if (/^(?:(?:cek|berapa|brapa|brpa|standar[d/t]?|gambar|diagram)\s+)*(?:(?:hydraulic )?cylinder )?(?:cycle time|waktu siklus)(?:\s+(?:silinder(?: hidrolik)?|hydraulic cylinder|standar[dt]?(?:nya|ny)?|berapa|brapa|brpa))*$/.test(topic)) {
+    return { component: 'hydraulic cylinder cycle time', query: 'hydraulic cylinder cycle time operational performance test', purpose: 'tes',
+      kategori: 'TROUBLESHOOTING', heading: 'PERFORMANCE STANDARD - MAIN TABLE', relatedHeading: 'MACHINE TEST - HYDRAULIC CYLINDER CYCLE TIME', matchFigureHeading: true };
+  }
+  if (/^(?:(?:tolong|coba|kirim\w*|carikan|tampilkan|lihat)\s+)*(?:gambar\w*|diagram|skema)\s+(?:swing\s+make[- ]?up valve|make[- ]?up valve\s+(?:(?:di|pada)\s+)?swing(?: motor| device)?)(?:\s+masa\b.*)?$/.test(topic)) {
+    return { component: 'make-up valve', query: 'swing device valve unit make-up valve operation', purpose: 'cara_kerja',
+      kategori: 'OPERATIONAL PRINCIPLE', heading: 'SWING DEVICE - VALVE UNIT', matchFigureHeading: true, figureDetail: /\bswing device\b/i };
+  }
   if (!isPartsQuery(topic) && !/\b(?:harga|stok|pn|part number|bandingkan|dan|sekalian|serta|vs)\b/.test(topic)) {
     const seat = /\b(?:valve seat|seat (?:klep|katup)|dudukan (?:klep|katup)|valve insert|(?:valve|klep|katup)\b.*\bseat(?:nya|ny)?)\b/.test(topic);
     const height = /\b(?:ketinggian|keyinggian|tinggi|kedalaman|depression)\b/.test(topic);
@@ -119,7 +168,10 @@ function zx200ManualTopic(raw: string, context: readonly string[]): ResolvedQues
 }
 
 export function drawingOnlyRequest(text: string): boolean {
-  const words = text.toLowerCase().replace(/\b(?:d?workshop|shop|engine|operator|technical)\s+(?:manual|kanual)\b/g, ' ')
+  const words = text.toLowerCase()
+    .replace(/\b(?:beri(?:kan)?|liatin|perlihatkan|lihatkan|tunjuk(?:kan|in)?|bagi(?:kan)?|minta|carikan)\b/g, 'kirim')
+    .replace(/\b(?:sensor|komponen|part|benda|alat)(?:nya|ny)\b/g, 'itu')
+    .replace(/\b(?:d?workshop|shop|engine|operator|technical)\s+(?:manual|kanual)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/);
   const picture = /^(?:g+amb?a?[rt](?:nya|ny)?|g[bm]r(?:nya|ny)?|gmbr(?:nya|ny)?|diagram(?:nya|ny)?|foto(?:nya|ny)?|pictures?|images?|photos?|drawings?|schematics?)$/;
   return words.some(w => picture.test(w)) && words.every(w => picture.test(w)
@@ -135,6 +187,14 @@ export function repeatingDrawing(raw: string, context: readonly string[]): boole
 }
 
 function zx48ManualTopic(operation: string | undefined, raw: string, context: readonly string[]): ManualTopic | undefined {
+  const request = drawingOnlyRequest(raw) ? context.at(-1) ?? raw : raw;
+  if (/\b(?:fuel\s+injection\s+pump|injection\s+pump|pompa\s+injeksi|fip)\b/i.test(request)
+      && /\b(?:pasang|memasang|pemasangan|masang|install|installation|reinstall|reinstallation)(?:nya|ny)?\b/i.test(request)
+      && !/\b(?:bongkar\w*|lepas\w*|remov\w*|ganti\w*|penggantian|replac\w*|tes|cek|ukur\w*|adjust\w*|setel\w*|torsi|torque|harga|pn|part\s*(?:no|number))\b/i.test(request)) {
+    return { component: 'injection pump', query: 'installation of fuel injection pump', purpose: 'rakit', kategori: 'ENGINE MANUAL',
+      heading: 'FUEL SYSTEM › Fuel Injection Pump › Installation of Fuel Injection Pump', matchFigureHeading: true,
+      figureDetail: /Installation of Fuel Injection Pump[^\n]*?— Figure 7-(?:23|25)\b/i };
+  }
   if (operation === 'travel motor' || operation === 'unload valve') {
     return { component: operation, query: operation + ' operation', purpose: 'cara_kerja', kategori: 'TECHNICAL MANUAL',
       heading: operation === 'travel motor' ? 'TRAVEL DEVICE - Travel Motor' : 'CONTROL VALVE - Unload Valve' };
@@ -185,7 +245,8 @@ export function resolveQuestion(raw: string, history: Message[], model: string, 
   const measurements = [...text.matchAll(/\d+(?:[.,]\d+)?\s*(?:MPa|kPa|bar|psi|V|mA|A|Ω|ohm|mm|L|rpm|kg|°C)\b|\d+(?:[.,]\d+)?\s*Ω/g)].map(m => m[0]);
   return Object.freeze<ResolvedQuestion>({ raw, text, model, component: explicit ?? COMPONENT_RE.exec(userContext.join(' '))?.[0] ?? null,
     manualTopic: model === 'ZX48U-5A' && !acceptedOffer ? zx48ManualTopic(operation, raw, userContext)
-      : model === 'ZX200-5G' && !acceptedOffer ? zx200ManualTopic(raw, userContext) : undefined,
+      : model === 'ZX200-5G' && !acceptedOffer ? zx200ManualTopic(raw, userContext)
+      : model === 'ZX138MF-5G' && !acceptedOffer ? zx138ManualTopic(raw, userContext) : undefined,
     functionComponent: text === raw ? operation : undefined,
     changedOperation: !!operation && newComponent && !!priorComponent && !acceptedOffer && !allPrior.some(p => SYMPTOM_RE.test(p)),
     ...(assemblies.length === 1 ? { assembly: assemblies[0] } : {}),

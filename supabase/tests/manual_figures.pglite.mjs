@@ -1,8 +1,3 @@
-// Uji lokal migration manual_figures di PGlite (Postgres WASM) — tanpa menyentuh Supabase.
-// Pemakaian: node supabase/tests/manual_figures.pglite.mjs <manifest.json>
-//   (butuh `npm i @electric-sql/pglite` di folder mana pun yang ada di NODE_PATH)
-// Menguji: migration bisa jalan 2x, RLS (anon ditolak, authenticated tanpa email ditolak),
-// isolasi model, pencocokan PN, dan RPC match_manual_figures untuk query golden.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -27,7 +22,6 @@ const db = new PGlite({ extensions: { vector, pg_trgm } });
 let ok = 0, fail = 0;
 const t = (pass, label, extra = '') => { pass ? ok++ : fail++; console.log(`  ${pass ? 'PASS' : 'FAIL'}  ${label}${extra ? ` — ${extra}` : ''}`); };
 
-// Stub minimal lingkungan Supabase: role, auth.email(), schema storage.
 await db.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   create schema auth; create schema storage; create schema extensions;
@@ -54,7 +48,6 @@ for (const r of manifest) {
     cols.map(c => (c === 'focus' ? JSON.stringify(r[c]) : r[c] ?? null)));
   await db.query(`insert into storage.objects (bucket_id, name) values ('manual-figures', $1)`, [r.storage_path]);
 }
-// baris model lain untuk uji isolasi
 await db.query(`insert into public.manual_figures (model,kategori,doc_name,page_num,kind,title,part_numbers,keywords,storage_path,width,height,source_hash)
   values ('ZX48U-5A','Circuit Diagram','x',1,'component','Fuse Box ZX48U', '{4436534}', '{"kotak sekring","fuse box"}','zx48u-5a/x/p0001_fuse_00000000.webp',100,100,repeat('a',64))`);
 t((await db.query('select count(*)::int n from public.manual_figures')).rows[0].n === manifest.length + 1, `insert ${manifest.length} baris manifest`);
@@ -64,7 +57,6 @@ const asRole = async (role, email, sql, params = []) => {
   try { return await db.query(sql, params); } finally { await db.exec('reset role;'); }
 };
 
-// RLS
 let anonErr = '';
 try { await asRole('anon', '', 'select count(*) from public.manual_figures'); } catch (e) { anonErr = e.message; }
 t(/permission denied/.test(anonErr), 'anon tidak bisa membaca manual_figures', anonErr.slice(0, 60));
@@ -78,13 +70,11 @@ t(/permission denied/.test(anonFn), 'anon tidak bisa memanggil RPC');
 const bucket = (await db.query("select public, allowed_mime_types from storage.buckets where id='manual-figures'")).rows[0];
 t(bucket && bucket.public === false && bucket.allowed_mime_types[0] === 'image/webp', 'bucket privat, hanya image/webp');
 
-// Disabled figure tidak tampil
 await db.exec(`update public.manual_figures set enabled=false where title='Konektor QOS'`);
 const rpc = (model, terms, pns = []) => asRole('authenticated', 'a@b.c',
   'select * from public.match_manual_figures($1, $2, $3, null, 30)', [model, terms, pns]).then(r => r.rows);
 t(!(await rpc('ZX200-5G', ['qos'])).some(r => r.title === 'Konektor QOS'), 'figure enabled=false tidak ikut hasil');
 
-// Golden: kandidat teratas harus memuat judul yang diharapkan
 const golden = [
   [['fuse', 'box'], /FUSE BOX/],
   [['kotak sekring'], /FUSE BOX/],
@@ -111,7 +101,6 @@ t(none.length === 0, 'istilah tak dikenal → 0 kandidat');
 const leg = await rpc('ZX200-5G', ['center', 'joint', 'center joint']);
 t(leg.some(r => r.kategori === 'OPERATIONAL PRINCIPLE' && typeof r.legend === 'string' && r.legend.length > 5), 'RPC mengembalikan kolom legend (migration b)');
 
-// Parts Catalog (gambar urai) — hanya bila manifest parts ikut dimuat
 if (manifest.some(r => r.kind === 'exploded')) {
   const reg = await rpc('ZX200-5G', ['regulator', 'pompa', 'regulator pompa']);
   t(reg.slice(0, 24).some(r => r.kind === 'exploded' && /REGULATOR;PUMP/.test(r.title)), 'RPC regulator pompa → gambar urai REGULATOR;PUMP dalam 24 kandidat');
@@ -128,7 +117,6 @@ if (manifest.some(r => r.kind === 'exploded')) {
   t(sleeve.slice(0, 24).some(r => r.kind === 'exploded' && /REGULATOR;PUMP/.test(r.title)), 'nama part di legenda (sleeve) ikut mencari lewat caption');
 }
 
-// Workshop Manual & Troubleshooting — hanya bila manifest-nya ikut dimuat
 if (manifest.some(r => r.kategori === 'WORKSHOP MANUAL')) {
   const plain = await rpc('ZX200-5G', ['regulator', 'pompa', 'regulator pompa']);
   const firstWs = plain.findIndex(r => r.kategori === 'WORKSHOP MANUAL');
@@ -144,7 +132,6 @@ if (manifest.some(r => r.kategori === 'TROUBLESHOOTING')) {
   t(ts[0]?.kategori === 'TROUBLESHOOTING', "'#troubleshooting' mendahulukan gambar Troubleshooting", ts[0]?.title);
 }
 
-// Operator's Manual & brosur (foto) — hanya bila manifest-nya ikut dimuat
 if (manifest.some(r => r.kind === 'photo')) {
   const ph = await rpc('ZX200-5G', ['kabin', '#foto']);
   t(ph[0]?.kind === 'photo', "'#foto' mendahulukan foto brosur (kind photo lolos constraint)", ph[0]?.title);
