@@ -24,7 +24,8 @@ for (const [component, className] of [['LoginPage', 'login-logo'], ['Sidebar', '
 
 test('nama aplikasi menonjol di bawah logo halaman masuk', () => {
   const login = read('components/LoginPage.tsx');
-  assert.match(login, /className="login-title">\s*Hexindo Technical Assistant/);
+  assert.match(login, /className="login-title">\s*<VideoDemoLink>Hexindo Technical Assistant<\/VideoDemoLink>/);
+  assert.doesNotMatch(login, /<VideoDemoLink\s*\/>/);
   assert.doesNotMatch(login, /PT Hexindo/);
   assert.match(css, /\.login-title \{[^}]*font: 700 /);
   assert.doesNotMatch(login + css, /login-glow/);

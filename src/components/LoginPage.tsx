@@ -93,7 +93,7 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
             <img src="/landcros-logo-v1.svg" alt="LANDCROS" width={1167} height={259} className="login-logo" fetchPriority="high" />
           </m.div>
           <m.h1 variants={rise} className="login-title">
-            Hexindo Technical Assistant
+            <VideoDemoLink>Hexindo Technical Assistant</VideoDemoLink>
           </m.h1>
         </div>
 
@@ -185,10 +185,6 @@ export function LoginPage({ theme, onThemeToggle }: LoginPageProps) {
             </m.button>
           </m.div>
         </form>
-
-        <m.div variants={rise}>
-          <VideoDemoLink />
-        </m.div>
       </m.div>
     </div>
   );

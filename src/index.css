@@ -1475,7 +1475,8 @@ html[data-keyboard] .step-jump { display: none; }
 }
 .help-contact { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; padding: 12px 12px 12px 20px; }
 .video-demo { display: grid; place-items: center; flex: none; width: 56px; height: 48px; border-radius: var(--r-m); }
-.video-demo:focus-visible { outline: 2px solid var(--accent-main); outline-offset: 2px; }
+.login-video-link { color: inherit; text-decoration: none; }
+.login-video-link:focus-visible, .video-demo:focus-visible { outline: 2px solid var(--accent-main); outline-offset: 2px; }
 .help-contact > span { display: grid; flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--text-muted); }
 .help-contact strong { overflow-wrap: anywhere; color: var(--text-primary); font-size: 16px; font-weight: 600; }
 .help-contact > svg:first-child { flex: none; color: var(--accent-ink); }
