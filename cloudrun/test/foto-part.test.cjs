@@ -1,7 +1,7 @@
-const { kodePart, pilihFotoPart, selectFigures, suite } = require('./helpers.cjs');
+const { kodePart, fotoPartUntuk, lookupFigures, pilihFotoPart, selectFigures, mockDeps, runWithDeps, generateResponseStream, suite } = require('./helpers.cjs');
 
 const foto = (pn, nama, extra = {}) => ({
-  id: pn, kind: 'photo', kategori: 'FOTO PART', doc_name: 'Foto part Blibli - PT Hexindo Adiperkasa Tbk Flagship Store',
+  id: pn, kind: 'photo', kategori: 'FOTO PART', doc_name: 'Foto part Blibli — PT Hexindo Adiperkasa Tbk Flagship Store',
   title: `Foto part: ${nama} — P/N ${pn}`, page_num: 1, fig_code: 'PTH-70008-00001', storage_path: `zx200-5g/foto-part-blibli/${pn}.webp`,
   part_numbers: [pn], keywords: ['foto part', nama.toLowerCase(), pn.toLowerCase()], caption: '', width: 800, height: 800,
   focus: null, legend: null, pn_hit: false, lex_rank: 0.1, trgm_sim: 0, cos_sim: null, ...extra,
@@ -42,5 +42,38 @@ module.exports = async function () {
   const komp = selectFigures({ ...INTENT, component: 'thermo sensor' }, [thermo1, thermo2, filterAc]);
   t(komp.figures.length >= 1 && komp.figures.every(f => /SENSOR THERMO/.test(f.title)), 'minta foto komponen → foto part yang cocok saja', JSON.stringify(komp.figures.map(f => f.title)));
 
+  const zx138 = 'ZX138MF-5G';
+  const shared = foto('4436535', 'SENSOR PRESSURE');
+  const blibli = [shared, foto('4436537', 'SENSOR THERMO'), foto('4436535PS', 'SENSOR VARIAN')];
+  const conditions = [];
+  const sb = {
+    from() {
+      const filters = {};
+      return {
+        select() { return this; },
+        eq(k, v) { filters[k] = v; return this; },
+        neq(k, v) { filters['not_' + k] = v; return this; },
+        overlaps(_, values) { filters.parts = values; return this; },
+        limit() {
+          conditions.push(filters);
+          const rows = filters.kategori === 'PARTS CATALOG' ? [shared] : filters.doc_name ? blibli : [];
+          return Promise.resolve({ data: rows.filter(row => row.part_numbers.some(pn => filters.parts.includes(pn))) });
+        },
+      };
+    },
+  };
+  const { d } = mockDeps([], { supabase: sb });
+  const hasil = await runWithDeps(d, () => fotoPartUntuk(zx138, ['4436535', '4436537', '4436535PS']));
+  t(hasil.length === 1 && hasil[0].id === shared.id, 'foto Blibli lintas indeks hanya untuk PN persis di katalog ZX138');
+  t(pilihFotoPart(hasil, '4436535PS').length === 0, 'varian/sufiks tidak memakai foto lintas indeks PN dasar');
+  t(conditions.some(f => f.model === zx138 && f.kategori === 'PARTS CATALOG' && f.enabled)
+    && conditions.some(f => f.doc_name === shared.doc_name && f.kind === 'photo' && f.enabled), 'bukti katalog aktif dan sumber toko resmi dibatasi');
+  const byPn = await runWithDeps(d, () => lookupFigures(zx138, { ...INTENT, partNumbers: ['4436535'] }));
+  t(byPn.figures.length === 1 && byPn.figures[0].storagePath === shared.storage_path, 'permintaan foto oleh PN mengambil foto asli');
+  const missing = await runWithDeps(d, () => lookupFigures(zx138, { ...INTENT, partNumbers: ['4436537'] }));
+  t(!missing.figures.length && missing.reason === 'no_match', 'PN yang tidak terkonfirmasi tidak mengambil foto unit lain');
+  const { d: stream } = mockDeps([], { supabase: { ...sb, rpc: async () => ({ data: [] }) }, figures: { enabled: true, auto: true } });
+  const response = await runWithDeps(stream, () => generateResponseStream(zx138, 'Teknisi', [], 'Foto part 4436535 dari Blibli', () => {}));
+  t(stream.meta.figures?.[0]?.storagePath === shared.storage_path && /Blibli/.test(response), 'foto tetap tampil saat jalur jawaban teks tidak menemukan rincian PN');
   return done();
 };

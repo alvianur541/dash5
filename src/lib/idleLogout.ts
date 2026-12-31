@@ -1,4 +1,4 @@
-export const IDLE_LIMIT_MS = 60 * 60 * 1000;
+const IDLE_LIMIT_MS = 60 * 60 * 1000;
 const KEY = 'dash-last-active';
 const WRITE_GAP_MS = 30_000;
 const ACTIVITY = ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const;

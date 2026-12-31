@@ -1,5 +1,10 @@
 const KURS_IDR = 17977;
-const { GOOGLE_RANK_MODEL, SUPABASE_ANON_KEY, SUPABASE_URL, USAGE_LOG_ON } = require('./config');
+const { alamatData, kepalaData } = require('./alamat-data');
+const { GOOGLE_RANK_MODEL, USAGE_LOG_ON } = require('./config');
+const { providerInfo } = require('./upstream');
+const { antreanDb } = require('./antrean-db');
+const { simpananDb } = require('./simpanan-db');
+const { korpusDb } = require('./korpus');
 
 const { namaModel } = require('../dist/orchestrator.cjs');
 
@@ -40,6 +45,9 @@ function registerMetrics(app) {
       intent: namaDaftar(process.env.INTENT_MODEL || 'gemini-3.5-flash-lite'),
       model_id: process.env.VERTEX_MODEL || '-',
       fallback_id: process.env.FALLBACK_MODELS || '-',
+      provider: providerInfo().aktif,
+      provider_diminta: providerInfo().diminta,
+      kunci_gemini_api: providerInfo().kunci,
       reranker: `google ${GOOGLE_RANK_MODEL}`,
       usage_log: USAGE_LOG_ON ? 'on' : 'off',
       uji_model: /^[a-z0-9.-]{3,60}$/.test(process.env.UJI_MODEL || '') ? process.env.UJI_MODEL : '-',
@@ -49,7 +57,7 @@ function registerMetrics(app) {
       web_pelengkap: ['off', 'medium'].includes((process.env.WEB_PELENGKAP || '').toLowerCase()) ? process.env.WEB_PELENGKAP.toLowerCase() : 'low',
     };
     const uptime = Math.round((Date.now() - _stat.mulai) / 1000);
-    if (!operator(req)) return res.json({ status: 'ok', uptime_detik: uptime, config: { model: config.model, fallback: config.fallback } });
+    if (!operator(req)) return res.json({ status: 'ok', uptime_detik: uptime, config: { model: config.model, fallback: config.fallback, provider: config.provider } });
     const batas = Date.now() - JENDELA_MS;
     const r = _stat.req.filter(x => x.t >= batas);
     const e = _stat.err.filter(x => x.t >= batas);
@@ -99,6 +107,9 @@ function registerMetrics(app) {
         error: e.length,
         error_terakhir: e.slice(-3).map(x => ({ sebab: x.sebab, unit: x.unit, menit_lalu: Math.round((Date.now() - x.t) / 60000) })),
       },
+      antrean_db: antreanDb.keadaan(),
+      simpanan_db: simpananDb.keadaan(),
+      korpus_db: korpusDb.keadaan(),
       biaya: {
         token_in: tokenIn, token_out: tokenOut,
         usd: Number(biaya.toFixed(4)),
@@ -127,8 +138,9 @@ function barisPemakaian(req, d, pakaiKolomBaru) {
     input_tokens: d.usage.input,
     output_tokens: d.usage.output,
     llm_calls: d.usage.calls,
-    tools_used: [d.meta.route, d.meta.confidence, d.meta.modelUsed, d.source === 'live' && 'live_tool',
-      d.meta.figureTrigger && `figures:${d.meta.figureTrigger}`].filter(Boolean),
+    tools_used: [d.meta.route, d.meta.niat && `niat:${d.meta.niat}`, d.meta.baca && `baca:${d.meta.baca}`, d.meta.confidence, d.meta.modelUsed, d.source === 'live' && 'live_tool',
+      d.meta.figureTrigger && `figures:${d.meta.figureTrigger}`, d.meta.hedgesStarted && `hedge_started:${d.meta.hedgesStarted}`,
+      ...(Array.isArray(d.tahap) ? d.tahap.slice(0, 16) : [])].filter(Boolean),
     cost_usd: Number(d.biaya.toFixed(6)),
     cost_idr: Math.round(d.biaya * KURS_IDR),
   };
@@ -148,11 +160,10 @@ function barisPemakaian(req, d, pakaiKolomBaru) {
 }
 
 async function kirimPemakaian(req, d, pakaiKolomBaru) {
-  return fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/usage_logs`, {
+  return fetch(`${alamatData(req.authToken)}/rest/v1/usage_logs`, {
     method: 'POST',
     headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${req.authToken}`,
+      ...kepalaData(req.authToken),
       'Content-Type': 'application/json',
       Prefer: 'return=minimal',
     },
@@ -162,7 +173,7 @@ async function kirimPemakaian(req, d, pakaiKolomBaru) {
 }
 
 async function catatPemakaian(req, d) {
-  if (!USAGE_LOG_ON || !SUPABASE_URL || !SUPABASE_ANON_KEY || !req.authToken) return;
+  if (!USAGE_LOG_ON || !req.authToken || !alamatData(req.authToken)) return;
   try {
     const kolomBaru = Date.now() - kolomBaruGagal > COBA_LAGI_MS;
     let r = await kirimPemakaian(req, d, kolomBaru);
@@ -189,13 +200,13 @@ async function catatPemakaian(req, d) {
 const LIVE_COLS = ['session_id', 'model', 'unit', 'duration_ms', 'ready', 'tools', 'reason', 'billed_turns', 'prompt_tokens', 'response_tokens', 'thoughts_tokens', 'input_tokens', 'output_tokens', 'cost_idr', 'cost_complete'];
 async function catatLive(req, u) {
   const nik = (req.authUser && req.authUser.email || '').split('@')[0];
-  if (!USAGE_LOG_ON || !SUPABASE_URL || !SUPABASE_ANON_KEY || !req.authToken || !nik) return;
+  if (!USAGE_LOG_ON || !req.authToken || !alamatData(req.authToken) || !nik) return;
   const row = { session_id: u.session_id, user_nik: nik };
   for (const k of LIVE_COLS.slice(1)) row[k] = u[k] ?? null;
   try {
-    const r = await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/live_sessions`, {
+    const r = await fetch(`${alamatData(req.authToken)}/rest/v1/live_sessions`, {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${req.authToken}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      headers: { ...kepalaData(req.authToken), 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify(row), signal: AbortSignal.timeout(5_000),
     });
     if (!r.ok) console.warn('[live-store] tolak HTTP %d: %s', r.status, (await r.text().catch(() => '')).slice(0, 200));

@@ -5,6 +5,7 @@ const { createRequire } = require('module');
 const path = require('path');
 const express = require('express');
 const { suite } = require('./helpers.cjs');
+const { alamatUji, butuhAuth } = require('./alamat-uji.cjs');
 
 module.exports = async () => {
   const { t, done } = suite('demo normal authenticated HTTP pipeline');
@@ -21,7 +22,7 @@ module.exports = async () => {
   ];
   const authModule = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../server/auth.js'), 'utf8'), {
-    module: authModule, require: () => config, console, process, AbortSignal,
+    module: authModule, require: butuhAuth(config), console, process, AbortSignal,
     fetch: async (_url, options) => {
       const token = options.headers.Authorization.slice(7);
       const user = users[Number(token.split('.')[1])];
@@ -33,6 +34,7 @@ module.exports = async () => {
     if (name === 'express') return Object.assign(() => app, express);
     if (name === './server/auth') return authModule.exports;
     if (name === './server/config' || name === './config') return config;
+    if (name === './server/alamat-data') return alamatUji(config);
     if (name === './dist/orchestrator.cjs') return {
       ...realRequire(name),
       runWithDeps: (_deps, fn) => fn(),

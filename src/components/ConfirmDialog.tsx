@@ -1,11 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { m, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
+import { useBackClose } from '../hooks/useBackClose';
 
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
-  body: string;
+  body: ReactNode;
   confirmLabel: string;
   danger?: boolean;
   onConfirm: () => void;
@@ -13,6 +14,7 @@ interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({ open, title, body, confirmLabel, danger = false, onConfirm, onCancel }: ConfirmDialogProps) {
+  useBackClose(open, onCancel);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
@@ -38,7 +40,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, danger = false,
             role="alertdialog"
             aria-modal="true"
             aria-label={title}
-            className="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-2xl p-5 w-full max-w-[320px] shadow-2xl"
+            className="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-3xl p-5 w-full max-w-[320px] shadow-2xl"
             onClick={e => e.stopPropagation()}
           >
             <p className="text-[var(--text-primary)] font-heading font-semibold text-[17px] mb-1">{title}</p>
@@ -46,14 +48,14 @@ export function ConfirmDialog({ open, title, body, confirmLabel, danger = false,
             <div className="flex gap-2.5">
               <button
                 onClick={onCancel}
-                className="flex-1 h-10 rounded-xl border border-[var(--border-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[13px] font-medium transition-colors"
+                className="flex-1 h-11 rounded-full border border-[var(--border-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[13px] font-medium transition-colors"
               >
                 Batal
               </button>
               <button
                 onClick={onConfirm}
                 className={cn(
-                  'flex-1 h-10 rounded-xl text-white text-[13px] font-semibold transition-colors',
+                  'flex-1 h-11 rounded-full text-white text-[13px] font-semibold transition-colors',
                   danger ? 'bg-red-600 hover:bg-red-700' : 'bg-[var(--accent-main)] hover:bg-[var(--accent-active)]',
                 )}
               >

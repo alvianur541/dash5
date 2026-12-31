@@ -5,6 +5,7 @@ const { createRequire } = require('module');
 const path = require('path');
 const express = require('express');
 const { suite } = require('./helpers.cjs');
+const { alamatUji } = require('./alamat-uji.cjs');
 
 module.exports = async () => {
   const { t, done } = suite('SSE ev:figures (server.js)');
@@ -25,6 +26,7 @@ module.exports = async () => {
       verifyToken: (req, _res, next) => { req.authUser = { id: 'u1', email: 'h1@dash5.internal' }; req.authToken = 'tok'; next(); },
     };
     if (name === './server/config' || name === './config') return config;
+    if (name === './server/alamat-data') return alamatUji(config);
     if (name === './dist/orchestrator.cjs') return {
       ...realRequire(name),
       runWithDeps: (_deps, fn) => fn(),
@@ -66,8 +68,14 @@ module.exports = async () => {
     t(seen.at(-1)?.enabled === false && !live.some(e => e.ev === 'figures'), 'Live Voice: figures mati');
     await ask({ model: 'ZX48U-5A', userInput: 'gambar mesin' });
     t(seen.at(-1)?.enabled === true, 'ZX48U aktif dalam konfigurasi bawaan');
-    const other = await ask({ model: 'ZX65USB-5A', userInput: 'gambar fuse box' });
-    t(seen.at(-1)?.enabled === false && !other.some(e => e.ev === 'figures'), 'model di luar canary: figures mati');
+    await ask({ model: 'ZX138MF-5G', userInput: 'gambar regulator pompa' });
+    t(seen.at(-1)?.enabled === true, 'ZX138MF aktif dalam konfigurasi bawaan');
+    await ask({ model: 'ZX65USB-5A', userInput: 'gambar fuse box' });
+    t(seen.at(-1)?.enabled === true, 'ZX65USB aktif dalam konfigurasi bawaan');
+    await ask({ model: 'ZW140', userInput: 'gambar fuse box' });
+    t(seen.at(-1)?.enabled === true, 'ZW140 aktif dalam konfigurasi bawaan');
+    await ask({ model: 'KCM 60ZV', userInput: 'gambar fuse box' });
+    t(seen.at(-1)?.enabled === true, 'KCM 60ZV aktif dalam konfigurasi bawaan');
   } finally {
     await new Promise(resolve => server.close(resolve));
     if (saved.on === undefined) delete process.env.ENABLE_MANUAL_FIGURES; else process.env.ENABLE_MANUAL_FIGURES = saved.on;

@@ -68,6 +68,21 @@ test('penyimpanan penuh saat sinkron riwayat tidak melempar error', async () => 
   assert.doesNotThrow(() => s.replaceSessionList('u1', [], []));
 });
 
+test('logout removes synced data only and ignores stale acknowledgments', async () => {
+  const values = new Map();
+  const s = await loadStorage(values);
+  const first = [{ role: 'user', content: 'one' }];
+  s.saveSession('u1','a','ZX200-5G',first,'first');
+  s.markSessionSynced('u1','a',first);
+  s.saveSession('u1','b','ZX200-5G',[],'second');
+  s.markSessionSynced('u1','b',first);
+  s.saveSession('u2','a','ZX200-5G',first,'other');
+  s.clearSyncedHistory('u1');
+  assert.equal(s.loadSessionData('u1','a'),null);
+  assert.ok(s.loadSessionData('u1','b'));
+  assert.ok(s.loadSessionData('u2','a'));
+});
+
 test('hapus semua membersihkan juga isi sesi yatim akun itu', async () => {
   const values = new Map([
     ['dash-session-list-u1', JSON.stringify([{ id: 'a' }])], ['dash-session-u1-a', 'x'], ['dash-session-u1-yatim', 'x'], ['dash-session-u2-b', 'x'],
@@ -75,4 +90,37 @@ test('hapus semua membersihkan juga isi sesi yatim akun itu', async () => {
   const s = await loadStorage(values);
   s.deleteAllSessionData('u1');
   assert.deepEqual([...values.keys()], ['dash-session-u2-b']);
+});
+
+test('penyimpanan penuh tidak membuang catatan hapus dan mendahulukan sesi yang sudah tersimpan di server', async () => {
+  const body = synced => JSON.stringify({ id: 'x', model: 'ZX200-5G', messages: [], ...(synced ? { synced: true } : {}) });
+  const values = new Map([
+    ['dash-session-del-u1', '{"lama":1}'],
+    ['dash-session-list-u1', JSON.stringify([{ id: 'aman', title: 'a' }, { id: 'belum', title: 'b' }])],
+    ['dash-session-u1-aman', body(true)], ['dash-session-u1-belum', body(false)],
+  ]);
+  const s = await loadStorage(values, () => values.has('dash-session-u1-aman'));
+  s.setPendingClear('u1', 5);
+  assert.equal(s.pendingClearAt('u1'), 5);
+  assert.equal(values.has('dash-session-u1-belum'), true);
+  assert.equal(values.has('dash-session-del-u1'), true);
+  const penuh = await loadStorage(values, () => true);
+  assert.doesNotThrow(() => penuh.setPendingClear('u1', 9));
+  assert.equal(values.has('dash-session-del-u1'), true);
+});
+
+test('data riwayat rusak dirapikan, bukan dibiarkan mematikan aplikasi', async () => {
+  const baik = { id: 'a', role: 'user', content: 'halo', timestamp: 1 };
+  const values = new Map([
+    ['dash-session-list-u1', JSON.stringify([null, { id: 5 }, { id: 's', title: 't' }])],
+    ['dash-session-u1-s', JSON.stringify({ id: 's', model: 'UNIT-LAIN', messages: [baik, null, { role: 'assistant', content: null, figures: 'x' }] })],
+  ]);
+  const s = await loadStorage(values);
+  assert.equal(s.loadSessionList('u1').length, 1);
+  const data = s.loadSessionData('u1', 's');
+  assert.equal(data.model, 'ZX200-5G');
+  assert.deepEqual(JSON.parse(JSON.stringify(data.messages)), [baik, { id: 'pesan-2', role: 'assistant', content: '', timestamp: 0 }]);
+  assert.ok(s.loadUnsyncedSession('u1', 's'));
+  s.markSessionSynced('u1', 's', data.messages);
+  assert.equal(s.loadUnsyncedSession('u1', 's'), null);
 });

@@ -29,15 +29,15 @@ module.exports = async function () {
     t(texts.at(-1) === EN, 'EN caption, no codes: English directive is the last part'); }
 
   {
-    let query = '';
+    let niat = null;
     await photo('bagaimana kondisinya', [], async body => {
       const system = body.systemInstruction.parts[0].text;
-      if (system.includes('query classifier')) query = body.contents[0].parts[0].text;
+      if (system.includes('You read a technician')) niat = body.contents[0].parts;
       const answer = system.includes('TEPAT 2 baris') ? 'PN: NONE\nCOMPONENT: swing motor'
-        : system.includes('query classifier') ? '{"shouldSearch":true,"searchType":"technical","optimizedQuery":"swing motor condition"}' : 'NONE';
+        : system.includes('You read a technician') ? '{"shouldSearch":true,"searchType":"technical","optimizedQuery":"swing motor condition"}' : 'NONE';
       return { candidates: [{ content: { parts: [{ text: answer }] } }] };
     });
-    t(query.includes('bagaimana kondisinya swing motor'), 'komponen yang terbaca dari foto masuk kueri pencarian manual');
+    t(niat?.[0]?.inlineData && /bagaimana kondisinya/.test(niat[1].text), 'penyortir membaca foto bersama pertanyaannya');
   }
   { const { texts } = await photo('', HIST_EN, reads('NONE'));
     t(texts.at(-1) === EN, 'no caption in an English session: English directive'); }
@@ -46,7 +46,7 @@ module.exports = async function () {
     const { prompt } = await photo('how to measure the pressure?', [], async body => {
       const sys = body.systemInstruction.parts[0].text;
       const answer = sys.includes('TEPAT 2 baris') ? 'PN: YA00001400\nCOMPONENT: pilot pump'
-        : sys.includes('query classifier') ? '{"searchType":"technical","optimizedQuery":"pilot pump pressure measurement"}' : 'NONE';
+        : sys.includes('You read a technician') ? '{"searchType":"technical","optimizedQuery":"pilot pump pressure measurement"}' : 'NONE';
       return { candidates: [{ content: { parts: [{ text: answer }] } }] };
     });
     t(!prompt.includes('# PARTS & '), 'caption pengukuran tetap dijawab dengan manual meski label foto memuat PN');

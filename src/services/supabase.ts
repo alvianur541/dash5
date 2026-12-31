@@ -1,18 +1,34 @@
+import { markSessionSynced } from './storage';
 import { createClient } from '@supabase/supabase-js';
 import { Message, UnitModel } from '../types';
+import { buatAuthFetch } from '../lib/authFetch';
+import { normalizeMessages, normalizeModel } from '../lib/normalizeSession';
 
-const supabaseUrl     = resolveSupabaseUrl(import.meta.env.VITE_SUPABASE_URL);
+export const supabaseUrl = resolveSupabaseUrl(alamatData(import.meta.env.VITE_SUPABASE_URL));
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+export function alamatData(raw: string | undefined): string | undefined {
+  return raw && /^\/supabase\/?$/.test(raw) ? '/api/google' : raw;
+}
 
 export function resolveSupabaseUrl(raw: string | undefined, origin = typeof window !== 'undefined' ? window.location.origin : ''): string | undefined {
   if (!raw || !raw.startsWith('/') || !origin) return raw;
   return new URL(raw, origin).toString().replace(/\/$/, '');
 }
 
-export function adoptAuthToken(storageKey: string, store: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined): void {
+const milikGoogle = (key: string) => key.endsWith('-google-auth-token');
+
+export function kunciSesi(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  const { hostname, pathname } = new URL(url);
+  const google = /\/google$/.test(pathname) ? '-google' : '';
+  return `sb-${hostname.split('.')[0]}${google}-auth-token`;
+}
+
+function adoptAuthToken(storageKey: string, store: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined): void {
   try {
     if (!store || store.getItem(storageKey) !== null) return;
-    const other = Object.keys(store).find(k => k !== storageKey && /^sb-.+-auth-token$/.test(k));
+    const other = Object.keys(store).find(k => k !== storageKey && /^sb-.+-auth-token$/.test(k) && milikGoogle(k) === milikGoogle(storageKey));
     if (!other) return;
     const value = store.getItem(other);
     if (value !== null) store.setItem(storageKey, value);
@@ -20,17 +36,23 @@ export function adoptAuthToken(storageKey: string, store: Storage | undefined = 
   } catch {}
 }
 
-const storageKey = supabaseUrl ? `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token` : undefined;
+const storageKey = kunciSesi(supabaseUrl);
 if (storageKey) adoptAuthToken(storageKey);
 
 export const supabase = (supabaseUrl && supabaseAnonKey)
-  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: false, storageKey } })
+  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: false, storageKey }, global: { fetch: buatAuthFetch() } })
   : null;
 
 export async function getAuthToken(): Promise<string | null> {
   if (!supabase) return null;
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? null;
+}
+
+export async function refreshAuth(): Promise<boolean> {
+  if (!supabase) return false;
+  const { data } = await supabase.auth.refreshSession();
+  return !!data.session;
 }
 
 export async function saveOrUpdateChatSession(
@@ -57,7 +79,7 @@ export async function saveOrUpdateChatSession(
 
   if (error) {
     console.error('Failed to save chat session to Supabase:', error.message);
-  }
+  } else markSessionSynced(userId, id, messages);
 }
 
 export async function fetchUserSessionList(userId: string): Promise<import('../types').SessionMeta[] | null> {
@@ -96,16 +118,30 @@ export async function fetchUserSessionList(userId: string): Promise<import('../t
   }));
 }
 
+const SESSION_TIMEOUT_MS = 15_000;
+
 export async function fetchSessionData(sessionId: string, userId: string): Promise<import('../types').ChatSession | 'gone' | null> {
   if (!supabase) return null;
 
-  const { data, error } = await supabase
-    .from('chat_sessions')
-    .select('id, model, messages')
-    .eq('id', sessionId)
-    .eq('user_id', userId)
-    .is('deleted_at', null)
-    .maybeSingle();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SESSION_TIMEOUT_MS);
+  let result;
+  try {
+    result = await supabase
+      .from('chat_sessions')
+      .select('id, model, messages')
+      .eq('id', sessionId)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .abortSignal(ctrl.signal)
+      .maybeSingle();
+  } catch (err) {
+    console.error('Failed to fetch session data:', err instanceof Error ? err.message : String(err));
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+  const { data, error } = result;
 
   if (!error && !data) return 'gone';
   if (error || !data) {
@@ -115,8 +151,8 @@ export async function fetchSessionData(sessionId: string, userId: string): Promi
 
   return {
     id: data.id,
-    model: data.model as UnitModel,
-    messages: data.messages as Message[],
+    model: normalizeModel(data.model),
+    messages: normalizeMessages(data.messages),
   };
 }
 

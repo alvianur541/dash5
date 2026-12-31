@@ -1,4 +1,4 @@
-const { findSpecLines, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
+const { findSpecLines, findUnitSpecs, runWithDeps, mockDeps, suite } = require('./helpers.cjs');
 
 const SPEC = 'Section: COMPONENT SPECS - BATTERY (Fan Pump, Fan Motor, Fan Valve, Hst Pump)\nModel: ZW140\nKategori: TECHNICAL MANUAL\nHST PUMP Type: Variable Displacement Axial Plunger Charge Pump: Trochoid Type\nHigh-Pressure Relief Valve Set Pressure .........44.6±1.0 MPa (455±10 kgf/cm2, 6480±145 psi)\nLow-Pressure Relief Valve Set Pressure..........2.5±0.1 MPa (26±1 kgf/cm2, 360±14.5 psi)';
 const FAR = `Section: CONTROL SYSTEM - OUTLINE\nModel: ZW140\nThe HST control unit controls the machine.${' Lorem.'.repeat(300)}\nPilot Relief Valve Set Pressure .........3.7 MPa`;
@@ -30,6 +30,17 @@ module.exports = async function () {
     t(!calls.some(c => c[0] === 'filter' && /\{\d+,(\d{3,})\}/.test(c[2]) && Number(c[2].match(/\{\d+,(\d+)\}/)[1]) > 255), 'regex database tanpa pengulangan > 255 (batas Postgres)');
     const dup = await runWithDeps(d, () => findSpecLines('ZW140', 'HST relief pressure', SPEC));
     t(dup === null, 'chunk yang sudah ada di konteks tidak digandakan');
+  }
+
+  {
+    const isi = (judul, unit) => `Section: ${judul}\nModel: ZX138MF-5G\nDocument: Operator's Manual ZX130-5G / ZX138MF-5G\nModel | ${unit}\nOperating Weight | kg | 15300\nOverall Width | mm | 2840\nMinimum Ground Clearance | mm | 575\n[Source: ZX138MF-5G Operator Manual]`;
+    const milik = isi('SPECIFICATIONS - Specifications', 'ZX138MF-5G');
+    const lain = isi('SPECIFICATIONS - Specifications', 'ZX130-5G');
+    const opsi = isi('OPTIONAL ATTACHMENT - Specification', 'ZX138MF-5G');
+    const cari = q => runWithDeps(mockDeps([[]], { supabase: fakeSupabase([lain, opsi, milik]) }).d, () => findUnitSpecs('ZX138MF-5G', q));
+    t(await cari('machine specifications overall width') === milik, 'ukuran unit: hanya tabel milik unit itu, bukan varian lain atau attachment');
+    t(await cari('cek dimensi unitnya') === milik, 'pertanyaan ukuran unit dalam bahasa Indonesia memakai tabel yang sama');
+    t(await cari('main pump relief pressure') === null && await cari('travel speed slow') === null, 'pertanyaan komponen dan keluhan tidak membawa tabel ukuran unit');
   }
 
   {

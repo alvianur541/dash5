@@ -37,7 +37,7 @@ module.exports = async function () {
     && /sudah menjawab pertanyaannya, JANGAN menelusuri web/.test(sedang.kirim) && sedang.kirim.includes('[CONFIDENCE: MEDIUM'), 'sedang → web hanya bila manual belum menjawab');
   t(/Angka, standar ukur, PN, torque, tekanan, fault code, dan urutan prosedur HANYA dari data manual/.test(sedang.kirim), 'angka & prosedur tetap hanya dari manual');
   t(sedang.sistem.includes('# SUMBER EKSTERNAL') && sedang.sistem.includes('[SUMBER EKSTERNAL — PELENGKAP]'), 'seksi aturan web ikut di prompt');
-  t(sedang.hasil.endsWith('Rujukan web: hitachicm.com · isuzu.co.jp') && sedang.layar.includes('Rujukan web: hitachicm.com'), 'situs rujukan ditulis di akhir jawaban, tanpa kembar & tanpa tautan sementara');
+  t(!/Rujukan web|hitachicm\.com|isuzu\.co\.jp/.test(sedang.hasil + sedang.layar) && sedang.hasil.includes('Regulator mengatur flow pump'), 'situs rujukan web tidak ditampilkan ke teknisi');
   t(sedang.meta.route === 'rag_web' && sedang.meta.cacheable !== true, 'tercatat sebagai rag_web dan tidak di-cache');
   t(!sedang.hasil.includes('SUMBER EKSTERNAL'), 'label sistem tidak bocor');
 

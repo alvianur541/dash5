@@ -64,5 +64,8 @@ module.exports = async () => {
     const user2 = sent2.contents[sent2.contents.length - 1].parts.map(p => p.text).join('\n');
     t(user2.includes('CONFIDENCE: MEDIUM'), 'situs tanpa harga satu pun → catatan "CONFIDENCE: MEDIUM" tetap dikirim');
   }
+  const TABEL_OLI = '\n\n| Part Number | Nama Part | Harga |\n| --- | --- | --- |\n| `4448336` | OIL FILTER | Rp 250.000 |';
+  const daftar = await runWithDeps(mockDeps([], { webPrice: async () => [] }).d, () => lengkapiHarga('Part number untuk filter (Transmission Oil Filter, Fuel Filter, dan Engine Oil Filter) harganya belum tersedia.' + TABEL_OLI, new Map([['4448336', new Set(['250000'])]]), '', 'id'));
+  t(!/Fuel Filter\.|Fuel Filter$/m.test(daftar), 'kalimat berisi daftar tidak dipotong di tengah', daftar);
   return done();
 };

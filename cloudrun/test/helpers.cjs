@@ -5,6 +5,7 @@ const USAGE = { promptTokenCount: 10, candidatesTokenCount: 5 };
 
 function mockDeps(script, extra = {}) {
   bundle.resetPemutus();
+  bundle.resetSymptomIndex();
   let n = 0;
   const d = {
     supabase: null,

@@ -1,7 +1,10 @@
 import { deps, type RerankSource } from '../deps';
 import { stage } from '../telemetry';
 import { evidenceFor, registerEvidence, type EvidenceDocument } from '../evidence';
+import { travelEvidence, crossTravel } from './travel';
+import { motionConflict, sistemLain } from './motionFit';
 import { getEmbedding } from './embed';
+import { type BarisManual, type Petikan, intiBaris, susunPetikan, tambahanPetikan } from './petikan';
 import { RERANK_RETURN_N, capRerankPayload, computeConfidence, mmrSelect, rerankDocs } from './rerank';
 import { NUMERIC_INTENT_RE, SHARED_SUBCOMPONENT_RE, SPEC_TERMS, STOP_WORDS, SYMPTOM_RE, batangKata, escapeLike, manualAssemblies, manualTestPoints, singleManualAssembly, stripModelFromQuery } from './terms';
 
@@ -31,6 +34,7 @@ export interface RAGResult {
 interface Candidates {
   rankedDocs: string[];
   allDocs: string[];
+  petikan: Petikan[];
   usedLooseFallback: boolean;
   embedFailed: boolean;
   embedError?: string;
@@ -50,6 +54,7 @@ export async function gatherCandidates(
   model: string,
   faultCode: boolean,
   strictFilter: Record<string, string>,
+  allowLooseFault: boolean,
 ): Promise<Candidates> {
   const tMulai = Date.now();
   const primaryQuery = queries[0].trim();
@@ -57,7 +62,7 @@ export async function gatherCandidates(
 
   const normalizedQueries = [...new Set(queries.map(q => q.trim()).filter(Boolean))];
 
-  type KwRows = { data: Array<{ content?: string }> | null; error?: { message?: string } | null };
+  type KwRows = { data: Array<{ content?: string; metadata?: { Kategori?: string } }> | null; error?: { message?: string } | null };
   const ilikeOnce = (filter: Record<string, string>, limit: number): Promise<KwRows> =>
     Promise.resolve(sb().from('documents').select('id, content, metadata')
       .or(normalizedQueries.map(sq => `content.ilike.%${escapeLike(sq)}%`).join(','))
@@ -179,9 +184,11 @@ export async function gatherCandidates(
   }
 
   let usedLooseFallback = false;
-  if (faultCode && strictFilter.Kategori && allDocs.length === 0 && !kwError) {
+  if (faultCode && allowLooseFault && strictFilter.Kategori && allDocs.length === 0 && !kwError) {
     const fb = await ilikeAny(looseFilter, 5 * normalizedQueries.length).then(r => r.data ?? []);
     for (const d of fb) {
+      const source = d.metadata?.Kategori ?? '';
+      if (DAFTAR_PART_RE.test(source) || DATA_JUAL_RE.test(source)) continue;
       if (!d?.content || !matchesFaultCode(d.content, primaryQuery)) continue;
       registerEvidence([d]);
       pushUnik(d.content);
@@ -194,8 +201,20 @@ export async function gatherCandidates(
   const embedError = vectorSettled.status === 'rejected'
     ? ((vectorSettled.reason as Error)?.message ?? 'Embedding service error')
     : searchFailed ? kwError : undefined;
-  return { rankedDocs, allDocs, usedLooseFallback, embedFailed, embedError, msCari };
+  const baris = faultCode ? null : deps().manual?.(model);
+  const petikan = baris ? tambahanPetikan(baris, primaryQuery, deps().resolvedQuestion?.text ?? '', vecDocs,
+    b => Object.entries(strictFilter).every(([k, v]) => b.metadata?.[k] === v) && !(deps().niat && deps().niat?.need !== 'fact' && DATA_JUAL_RE.test(b.metadata?.Kategori ?? ''))) : [];
+  return { rankedDocs, allDocs, petikan, usedLooseFallback, embedFailed, embedError, msCari };
 }
+
+function barisDari(content: string): BarisManual | undefined {
+  const { model, document_id } = evidenceFor(content);
+  return model && document_id !== null ? deps().manual?.(model)?.find((b: BarisManual) => String(b.id) === String(document_id) && b.content === content && !DAFTAR_PART_RE.test(b.metadata?.Kategori ?? '')) : undefined;
+}
+
+const INTI_CHUNK = 2700;
+const DAFTAR_PART_RE = /PARTS CATALOG|OH PACKAGE|PROMO|CPM/i;
+const DATA_JUAL_RE = /^(?:OH PACKAGE|PROMO|CPM|FUEL CONSUMPTION|SALES|BROSUR)/i;
 
 function matchesFaultCode(text: string, query: string): boolean {
   const code = /^([A-Z]{1,3})?\s*:?\s*([0-9A-F]+)(?:-([0-9A-F]+))?$/i.exec(query);
@@ -215,7 +234,19 @@ export async function rankAndSelect(
   usedLooseFallback: boolean,
   topN: number,
   msCari: number,
+  petikan: Petikan[] = [],
 ): Promise<RAGResult> {
+  const complaint = deps().resolvedQuestion?.text ?? primaryQuery;
+  if (crossTravel(complaint)) {
+    const exact = filteredDocs.filter(c => travelEvidence(c) === 'match');
+    filteredDocs = exact.length ? exact : filteredDocs.filter(c => travelEvidence(c) === 'context');
+    rankedDocs = rankedDocs.filter(c => filteredDocs.includes(c));
+    petikan = [];
+  } else if (deps().niat?.need === 'complaint' || deps().niat?.need === 'result') {
+    filteredDocs = filteredDocs.filter(c => !motionConflict(complaint, c));
+    rankedDocs = rankedDocs.filter(c => !motionConflict(complaint, c));
+    petikan = petikan.filter(p => !motionConflict(complaint, p.baris.content));
+  }
   const rerankInput = capRerankPayload(filteredDocs);
   const rerankPool = Math.min(rerankInput.length, RERANK_RETURN_N);
   const tRerank = Date.now();
@@ -285,24 +316,40 @@ export async function rankAndSelect(
       registerEvidence((data ?? []).filter(d => missingIds.some(m => m.content === d.content)));
     } catch {}
   }
-  const content = top.map(t => t.content).join('\n\n---\n\n');
-  return { content, hasResults: top.length > 0, evidence: top.map(t => ({ ...evidenceFor(t.content, wantsNumericAnswer && rankedDocs.slice(0, 2).includes(t.content) ? 'numeric' : 'retrieved'), score: t.score, score_source: reranked.some(r => r.content === t.content) ? rerankSource : undefined })), rerankSource, confidence: effectiveConfidence, topScore, ...(rerankErr ? { ragError: rerankErr } : {}) };
+  const dipakai = new Set(top.map(t => t.content));
+  const kutipan = susunPetikan(petikan.filter(p => !dipakai.has(p.baris.content) && inScope(p.baris.content) && !sistemLain(primaryQuery, `${p.judul}\n${p.teks}`)).slice(0, topN >= 4 ? 4 : 3));
+  registerEvidence(kutipan);
+  if (kutipan.length) console.info('[petikan] %s', kutipan.map(k => k.id).join(','));
+  const need = deps().niat?.need;
+  const utuh = need === 'procedure' || need === 'damage' ? top.length : 1;
+  const isi = top.map((t, i) => {
+    const baris = i >= utuh && t.content.length > INTI_CHUNK + 700 ? barisDari(t.content) : undefined;
+    if (!baris) return t.content;
+    const inti = susunPetikan(intiBaris(deps().manual?.(baris.metadata?.Model) ?? [], baris, [primaryQuery, complaint], INTI_CHUNK));
+    registerEvidence(inti);
+    return inti[0].content;
+  });
+  const content = [...isi, ...kutipan.map(k => k.content)].join('\n\n---\n\n');
+  return { content, hasResults: top.length > 0, evidence: [...top.map((t, i) => ({ ...evidenceFor(isi[i], wantsNumericAnswer && rankedDocs.slice(0, 2).includes(t.content) ? 'numeric' : 'retrieved'), score: t.score, score_source: reranked.some(r => r.content === t.content) ? rerankSource : undefined })), ...kutipan.map(k => evidenceFor(k.content))], rerankSource, confidence: effectiveConfidence, topScore, ...(rerankErr ? { ragError: rerankErr } : {}) };
 }
 
 export type HybridResult = { content: string; similarity?: number; match_type?: string; metadata?: any };
 
 const warmAfter = new Map<string, number>();
-const WARM_INTERVAL_MS = 30_000;
+const WARM_INTERVAL_MS = 180_000;
 
-export function hangatkanDb(model: string): void {
+export async function hangatkanIsi(model: string): Promise<void> {
   if (!sb()) return;
   const now = Date.now();
   if (now < (warmAfter.get(model) ?? 0)) return;
   warmAfter.set(model, now + WARM_INTERVAL_MS);
-  void stage('db_search', async () => {
-    const vektor = await getEmbedding(`${model} hydraulic excavator service manual`);
-    await sb().rpc('match_documents', { query_embedding: vektor, match_count: 1, filter: { Model: model } });
+  await stage('db_search', async () => {
+    await sb().from('documents').select('id').contains('metadata', { Model: model }).like('content', '%zzhangatzz%').limit(1);
   }, { op: 'warm' }).catch(() => {});
+}
+
+export function hangatkanDb(model: string): void {
+  void hangatkanIsi(model);
 }
 
 export function hybrid(

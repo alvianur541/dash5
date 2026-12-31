@@ -31,7 +31,7 @@ module.exports = function registerTranscribe(app, { verifyToken, rateLimit, bigJ
     ]);
 
     try {
-      const { url, headers } = await bounded(() => resolveUpstream(TRANSCRIBE_MODEL, { stream: false }));
+      const { url, headers } = await bounded(() => resolveUpstream(TRANSCRIBE_MODEL, { stream: false, provider: 'vertex' }));
       const upstream = await bounded(() => fetch(url, {
         method: 'POST',
         headers,

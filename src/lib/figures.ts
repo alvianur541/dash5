@@ -1,29 +1,24 @@
-// Gambar manual resmi: ambil byte WebP dari bucket privat `manual-figures` memakai sesi Supabase user
-// (RLS storage), simpan di Cache Storage. Yang disimpan di chat/bookmark hanya storagePath — tidak pernah
-// signed URL (kedaluwarsa) atau base64 (membengkakkan chat_sessions).
 import type { ManualFigureRef } from '../types';
 import { supabase } from '../services/supabase';
 
-export const FIGURE_BUCKET = 'manual-figures';
+const FIGURE_BUCKET = 'manual-figures';
 const RECENT_CACHE = 'dash5-figures-v1';
 const POCKET_CACHE = 'dash5-pocket-figures';
 const RECENT_MAX = 60;
 const PATH_RE = /^[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9_.-]+\.webp$/;
 const KINDS = new Set(['sheet', 'component', 'connector', 'tile', 'exploded', 'photo']);
-// Kunci cache sintetis (bukan URL yang bisa di-fetch): satu nama per storagePath.
 const keyOf = (path: string) => `https://figures.dash5.invalid/${path}`;
 
 const objectUrls = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 
-export function isFigurePath(p: unknown): p is string {
+function isFigurePath(p: unknown): p is string {
   return typeof p === 'string' && p.length <= 200 && PATH_RE.test(p) && !p.includes('..');
 }
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 const int = (v: unknown, lo: number, hi: number) => (Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi ? (v as number) : null);
 
-/** Validasi frame SSE / data riwayat: buang yang tidak sesuai bentuk, maksimal 4. */
 export function sanitizeFigures(raw: unknown): ManualFigureRef[] {
   if (!Array.isArray(raw)) return [];
   const out: ManualFigureRef[] = [];
@@ -82,13 +77,11 @@ async function remember(cacheName: string, path: string, blob: Blob): Promise<vo
     await c.put(keyOf(path), new Response(blob, { headers: { 'Content-Type': 'image/webp', 'X-Saved-At': String(Date.now()) } }));
     if (cacheName === RECENT_CACHE) {
       const keys = await c.keys();
-      // Cache.keys() mengikuti urutan sisip → buang yang paling lama
       for (const k of keys.slice(0, Math.max(0, keys.length - RECENT_MAX))) await c.delete(k);
     }
-  } catch { /* kuota penuh / mode privat: abaikan, gambar tetap tampil dari memori */ }
+  } catch { return; }
 }
 
-/** Object URL untuk gambar; dari memori (LRU) → Cache Storage → unduh (sesi user). */
 export function figureObjectUrl(path: string): Promise<string> {
   if (!isFigurePath(path)) return Promise.reject(new Error('Path gambar tidak valid'));
   const known = objectUrls.get(path);
@@ -121,7 +114,6 @@ export function figureObjectUrl(path: string): Promise<string> {
   return p;
 }
 
-/** Simpan permanen untuk Bookmark supaya bisa dibuka offline di site. */
 export async function pinFiguresOffline(figures: ManualFigureRef[] | undefined): Promise<void> {
   if (!figures?.length) return;
   const c = await openCache(POCKET_CACHE);
@@ -132,7 +124,7 @@ export async function pinFiguresOffline(figures: ManualFigureRef[] | undefined):
       if (await c.match(keyOf(f.storagePath))) continue;
       const blob = (await fromCaches(f.storagePath)) ?? (await download(f.storagePath));
       await remember(POCKET_CACHE, f.storagePath, blob);
-    } catch { /* offline saat bookmark: akan dicoba lagi saat sinkron berikutnya */ }
+    } catch { return; }
   }
 }
 
@@ -142,13 +134,12 @@ export async function unpinFigures(figures: ManualFigureRef[] | undefined, still
   for (const f of figures) if (!stillPinned.has(f.storagePath)) await c?.delete(keyOf(f.storagePath)).catch(() => false);
 }
 
-/** Dipanggil saat logout: gambar manual Hitachi tidak boleh tertinggal di HP yang dipakai bergantian. */
 export async function clearFigureCaches(): Promise<void> {
   for (const url of objectUrls.values()) URL.revokeObjectURL(url);
   objectUrls.clear();
   try {
     if (typeof caches !== 'undefined') await Promise.all([caches.delete(RECENT_CACHE), caches.delete(POCKET_CACHE)]);
-  } catch { /* abaikan */ }
+  } catch { return; }
 }
 
 function cleanPhotoLabel(title: string): string {

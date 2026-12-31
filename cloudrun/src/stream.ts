@@ -1,5 +1,5 @@
 import { deps } from './deps';
-import { VRequest, clampThinking, addUsage, MODEL, MODEL_CHAIN } from './vertex';
+import { VRequest, clampThinking, addUsage, MODEL, MODEL_CHAIN, namaModel } from './vertex';
 
 function collapseDegenerateLoops(text: string): string {
   let out = text;
@@ -25,20 +25,25 @@ export const STREAM_LONG_NOTE =
   '\n\n> ⚠️ Daftarnya terlalu panjang dan terpotong di sini. Ketik "lanjutkan", atau sebut section/komponen yang dicari supaya daftarnya lebih pendek.';
 
 interface UsageMeta {
+  trafficType?: string;
+  vertexLocation?: string;
   promptTokenCount?: number; candidatesTokenCount?: number;
   thoughtsTokenCount?: number; cachedContentTokenCount?: number;
 }
 
 const SAKIT_MS = 5 * 60_000;
 const sakitSampai = new Map<string, number>();
-export function resetPemutus(): void { sakitSampai.clear(); }
+const kuotaPenuh = new Set<string>();
+export function resetPemutus(): void { sakitSampai.clear(); kuotaPenuh.clear(); }
 function tandaiSakit(model: string, sebab: string): void {
   if (!sakitSampai.has(model)) console.warn('[pemutus] %s ditandai sakit %d mnt (%s)', model, SAKIT_MS / 60_000, sebab);
   sakitSampai.set(model, Date.now() + SAKIT_MS);
+  if (sebab === '429') kuotaPenuh.add(model);
+  else kuotaPenuh.delete(model);
 }
 function urutanModel(): string[] {
   const now = Date.now();
-  for (const [m, t] of sakitSampai) if (t <= now) sakitSampai.delete(m);
+  for (const [m, t] of sakitSampai) if (t <= now) { sakitSampai.delete(m); kuotaPenuh.delete(m); }
   const sehat = MODEL_CHAIN.filter(m => !sakitSampai.has(m));
   if (sehat.length === MODEL_CHAIN.length || !sehat.length) return [...MODEL_CHAIN];
   console.warn('[pemutus] lewati dulu %s → %s', MODEL_CHAIN.filter(m => sakitSampai.has(m)).join(','), sehat[0]);
@@ -74,6 +79,7 @@ export async function callProxyStream(
   let usage: UsageMeta | null = null;
   const uji = deps().modelUji;
   const chain = uji ? [uji, ...urutanModel().filter(m => m !== uji)] : urutanModel();
+  const heliumTrial = MODEL === 'gemini-helium' && process.env.VERTEX_PRIORITY === 'on';
   const modelAt = (n: number) => chain[Math.min(n - 1, chain.length - 1)];
 
   while (true) {
@@ -120,6 +126,7 @@ export async function callProxyStream(
     const ambil = (lane: Lane) => {
       if (winner) return;
       winner = lane;
+      sakitSampai.delete(lane.model);
       for (const l of lanes) if (l !== lane) l.ctrl.abort();
       if (lane.model !== modelUsed) {
         console.warn('[hedge] %s lebih dulu menjawab dari %s', lane.model, modelUsed);
@@ -128,18 +135,26 @@ export async function callProxyStream(
         catatSebab('hedge');
       }
     };
-    const masihAdaLain = (lane: Lane) => !winner && lanes.some(l => l !== lane && !l.done);
+    const masihAdaLain = (lane: Lane) => !winner && lanes.some(l => l !== lane && !l.done && !l.ctrl.signal.aborted);
     const startLane = (m: string) => {
       const lane: Lane = { model: m, ctrl: new AbortController(), done: false };
       lanes.push(lane);
       if (ctrl.signal.aborted) lane.ctrl.abort();
       ctrl.signal.addEventListener('abort', () => lane.ctrl.abort());
-      running.push(deps().stream(clampThinking(body, m), m, c => {
+      const stopped = new Promise<void>(resolve => lane.ctrl.signal.addEventListener('abort', () => resolve(), { once: true }));
+      const request = clampThinking(body, m);
+      const last = request.contents.at(-1);
+      const tag = last?.parts.findIndex(p => 'text' in p && p.text.startsWith('[Teknisi:')) ?? -1;
+      const payload = m !== MODEL && last?.role === 'user' && tag >= 0 ? {
+        ...request, contents: [...request.contents.slice(0, -1), { ...last, parts: last.parts.map((p, i) =>
+          i === tag && 'text' in p ? { ...p, text: p.text.replace(` | Model AI: ${namaModel(MODEL)} |`, ` | Model AI: ${namaModel(m)} |`) } : p) }],
+      } : request;
+      const task = deps().stream(payload, m, c => {
         if (lane.ctrl.signal.aborted || (winner && winner !== lane)) return;
         if (c.error && masihAdaLain(lane)) { lane.ctrl.abort(); return; }
 
         if (c.error) {
-          if (c.code === 429) { quotaFull = true; ctrl.abort(); return; }
+          if (c.code === 429 && !firstTokenSeen) { quotaFull = true; ctrl.abort(); return; }
           upstreamError = String(c.error);
           ctrl.abort();
           return;
@@ -167,14 +182,19 @@ export async function callProxyStream(
           if (lane.ctrl.signal.aborted || masihAdaLain(lane)) return;
           if (!ctrl.signal.aborted) upstreamError = (err as Error)?.message ?? 'Stream gagal';
         },
-      ));
+      );
+      running.push(Promise.race([task, stopped]));
     };
-    const cadangan = chain.find(m => m !== modelUsed);
+    const alternatif = chain.filter(m => m !== modelUsed && !(heliumTrial && attempt > 1 && m === MODEL));
+    const cadangan = alternatif.find(m => !sakitSampai.has(m)) ?? alternatif.find(m => !kuotaPenuh.has(m));
     const lvl = clampThinking(body, modelUsed).generationConfig?.thinkingConfig?.thinkingLevel;
-    const hedgeMs = Number(process.env.HEDGE_MS) || (lvl === 'low' || lvl === 'minimal' ? 10_000 : 20_000);
+    const fast = lvl === 'low' || lvl === 'minimal';
+    const hedgeMs = Number(process.env.HEDGE_MS) || (!fast ? 20_000 : enableGoogleSearch ? 10_000 : 7_500);
     const hedgeTimer = cadangan ? setTimeout(() => {
       if (!winner && !ctrl.signal.aborted && !lanes[0]?.done && !pastDeadline()) {
         console.warn('[hedge] %s belum menjawab %d dtk — kirim %s paralel', modelUsed, hedgeMs / 1000, cadangan);
+        const meta = deps().meta;
+        meta.hedgesStarted = (meta.hedgesStarted ?? 0) + 1;
         startLane(cadangan);
       }
     }, hedgeMs) : null;
@@ -194,7 +214,7 @@ export async function callProxyStream(
       if (attempt < MAX_ATTEMPT && !pastDeadline()) {
         console.warn('[fallback] %s 429 (kapasitas penuh) — pindah model', modelUsed);
         catatSebab('429');
-        tandaiSakit(modelUsed, '429');
+        if (!heliumTrial || modelUsed !== MODEL) tandaiSakit(modelUsed, '429');
         continue;
       }
       throw new Error('KUOTA_PENUH');
@@ -217,7 +237,7 @@ export async function callProxyStream(
       if (attempt < MAX_ATTEMPT && !pastDeadline()) {
         console.warn('[stream] upstream gagal (%s) — percobaan %d/%d, pindah model', upstreamError, attempt, MAX_ATTEMPT);
         catatSebab('error');
-        await tunggu(300);
+        if (!heliumTrial || modelUsed !== MODEL) await tunggu(300);
         continue;
       }
       throw new Error(`Stream terputus: ${upstreamError}`);
@@ -227,8 +247,10 @@ export async function callProxyStream(
     if (!firstTokenSeen && !fullText.trim() && canRetry) {
       console.warn('[stream] tak ada token sama sekali — percobaan %d/%d, pindah model', attempt, MAX_ATTEMPT);
       catatSebab('hang');
-      tandaiSakit(modelUsed, 'hang');
-      await tunggu(300);
+      if (!heliumTrial || modelUsed !== MODEL) {
+        tandaiSakit(modelUsed, 'hang');
+        await tunggu(300);
+      }
       continue;
     }
     if (!finishReason && fullText.trim()) {
@@ -264,7 +286,8 @@ export async function callProxyStream(
   }
 
   const u = usage as UsageMeta | null;
-  addUsage(u?.promptTokenCount, u?.candidatesTokenCount, u?.thoughtsTokenCount, u?.cachedContentTokenCount, modelUsed);
+  addUsage(u?.promptTokenCount, u?.candidatesTokenCount, u?.thoughtsTokenCount, u?.cachedContentTokenCount, modelUsed, u?.trafficType, u?.vertexLocation);
+  if (modelUsed === 'gemini-helium') console.info('[vertex-tier] model=%s tier=%s', modelUsed, u?.trafficType ?? 'unknown');
   const inp = u?.promptTokenCount ?? 0;
   const cache = u?.cachedContentTokenCount ?? 0;
   deps().meta.modelUsed = modelUsed;

@@ -86,6 +86,15 @@ module.exports = async function () {
     try { await googleRerank('q', ['a'], 1); } catch (e) { err = e; }
     t(err && err.status === 403, 'Google menolak → melempar error (urutan asli dipakai, jawaban ditandai degraded)');
 
+    let ke = 0;
+    global.fetch = (_url, { signal }) => {
+      if (++ke === 1) return new Promise((_, tolak) => signal.addEventListener('abort', () => tolak(new Error('dibatalkan')), { once: true }));
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ records: [{ id: '0', score: 0.5 }] }) });
+    };
+    const mulaiRank = Date.now();
+    const hasilRank = await googleRerank('q', ['a'], 1);
+    t(hasilRank[0].score === 0.5 && ke === 2 && Date.now() - mulaiRank < 2000, 'ranking menggantung → koneksi cadangan menolong di bawah 2 detik (dulu menunggu batas 4 detik)');
+
     global.fetch = fetchAsli;
     GoogleAuth.prototype.getClient = asliClient;
   }

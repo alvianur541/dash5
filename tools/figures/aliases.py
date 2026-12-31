@@ -5,7 +5,6 @@ yang dicari di label gambar (huruf besar, dinormalisasi tanpa '_' '/' '-').
 """
 
 ALIASES: dict[str, list[str]] = {
-    # Kelistrikan — suplai daya & start
     "KEY SW": ["kunci kontak", "key switch", "kontak"],
     "KEY SWITCH": ["kunci kontak", "key switch", "kontak"],
     "BATTERY RELAY": ["relay baterai", "battery relay", "relay aki"],
@@ -24,7 +23,6 @@ ALIASES: dict[str, list[str]] = {
     "GLOW PLUG": ["glow plug", "busi pemanas", "preheat"],
     "LOAD DUMP": ["load dump relay", "relay load dump"],
     "SEC RELAY": ["relay security", "immobilizer"],
-    # Controller
     "MC": ["main controller", "controller utama", "MC"],
     "MONITOR CONTROLLER": ["monitor controller", "monitor", "layar monitor"],
     "MONITOR": ["monitor", "layar monitor"],
@@ -37,7 +35,6 @@ ALIASES: dict[str, list[str]] = {
     "EC ANGLE": ["EC angle sensor", "sensor sudut governor"],
     "STEPPING MOTOR": ["stepping motor", "motor governor"],
     "POWER DIG SW": ["power digging switch", "tombol power dig"],
-    # Sensor & switch engine
     "ENG OIL PRESSURE SW": ["switch tekanan oli engine", "oil pressure switch"],
     "WATER TEMP SW": ["switch suhu air", "water temperature switch"],
     "WATER TEMP S": ["sensor suhu air", "water temperature sensor", "sensor coolant"],
@@ -51,13 +48,11 @@ ALIASES: dict[str, list[str]] = {
     "HIGH PRESS S": ["sensor tekanan tinggi", "pressure sensor pompa", "delivery pressure"],
     "LOW PRESS S": ["sensor tekanan rendah", "pressure sensor pilot", "control pressure"],
     "PRESSURE SW": ["pressure switch", "switch tekanan"],
-    # Hidrolik elektrik
     "PILOT SHUT OFF": ["pilot shut-off", "gate lock", "lock lever", "tuas pengaman", "solenoid pilot"],
     "PILOT SHUT OFF SW": ["switch gate lock", "switch lock lever", "pilot shut-off switch"],
     "PILOT SHUT OFF VALVE": ["solenoid pilot shut-off", "solenoid gate lock"],
     "PILOT SHUT OFF SOL": ["solenoid pilot shut-off", "solenoid gate lock"],
     "LEARNING SW": ["learning switch"],
-    # Aksesori
     "WIPER": ["wiper"],
     "WIPER MOTER": ["motor wiper"],
     "WIPER MOTOR": ["motor wiper"],
@@ -85,7 +80,6 @@ ALIASES: dict[str, list[str]] = {
     "DIODE": ["dioda"],
     "CAB EARTH": ["ground kabin", "massa", "earth"],
     "MAIN GND": ["ground utama", "massa"],
-    # Hidrolik
     "BOOM CYL": ["silinder boom", "boom cylinder"],
     "ARM CYL": ["silinder arm", "arm cylinder", "stick"],
     "BKT CYL": ["silinder bucket", "bucket cylinder"],
@@ -112,7 +106,6 @@ ALIASES: dict[str, list[str]] = {
     "THREE WAY VALVE": ["three way valve", "katup 3 arah"],
     "ATT FLOW CONT": ["attachment flow control", "flow control breaker"],
     "2ND BREAKER RELIEF": ["relief breaker"],
-    # Harness
     "CAB HARNESS": ["harness kabin", "cab harness", "wiring kabin"],
     "ENGINE HARNESS": ["harness engine", "engine harness", "wiring engine"],
     "MONITOR HARNESS": ["harness monitor"],
@@ -132,7 +125,6 @@ def norm(s: str) -> str:
 
 _NORM_KEYS = sorted(((norm(k), v) for k, v in ALIASES.items()), key=lambda kv: -len(kv[0]))
 
-# Operational Principle / komponen hidrolik (judul topik manual, bahasa Inggris → istilah teknisi)
 ALIASES.update({
     "MAIN PUMP": ["pompa utama", "pompa hidrolik", "main pump"],
     "PILOT PUMP": ["pompa pilot", "pilot pump"],
@@ -210,7 +202,6 @@ ALIASES.update({
 })
 _NORM_KEYS = sorted(((norm(k), v) for k, v in ALIASES.items()), key=lambda kv: -len(kv[0]))
 
-# Parts Catalog: nama grup katalog (REGULATOR;PUMP, CYL.;BOOM (R), T.MISSION (SWING), …)
 ALIASES.update({
     "REGULATOR PUMP": ["regulator pompa", "pengatur pompa"],
     "PUMP UNIT": ["pompa utama", "pompa hidrolik", "main pump"],
@@ -249,8 +240,6 @@ def aliases_for(*labels: str) -> list[str]:
                         found.append(w)
     return found
 
-# Workshop Manual / Troubleshooting: nama umum dalam judul prosedur ("Disassembly of Boom, Arm, Bucket Cylinder",
-# "Removal and Installation of Cab") → padanan Indonesia yang dipakai teknisi
 ALIASES.update({
     "CYLINDER": ["silinder"],
     "BOOM CYLINDER": ["silinder boom"],
@@ -291,7 +280,6 @@ ALIASES.update({
 })
 _NORM_KEYS = sorted(((norm(k), v) for k, v in ALIASES.items()), key=lambda kv: -len(kv[0]))
 
-# Operator's Manual: nama filter & titik perawatan
 ALIASES.update({
     "FULL FLOW FILTER": ["filter oli hidrolik", "filter hidrolik", "full flow filter", "return filter"],
     "HYDRAULIC OIL FILTER": ["filter oli hidrolik", "filter hidrolik"],

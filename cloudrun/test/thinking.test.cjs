@@ -15,14 +15,15 @@ async function configFor(question) {
 }
 
 module.exports = async function () {
-  const { t, done } = suite('thinking: semua low, diagnosa & penjelasan tetap dapat ruang token lebih');
+  const { t, done } = suite('thinking: diagnosis adaptif, diagnosa & penjelasan tetap dapat ruang token lebih');
 
   const santai = await configFor('halo');
   t(santai.thinkingConfig.thinkingLevel === 'low', `sapaan → low (${santai.thinkingConfig.thinkingLevel})`);
   t(santai.maxOutputTokens === 1536, `sapaan → batas 1536 tanpa tambahan (${santai.maxOutputTokens})`);
 
   const teknis = await configFor('auto idle ngga fungsi');
-  t(teknis.thinkingConfig.thinkingLevel === 'low', `keluhan/diagnosa → low (${teknis.thinkingConfig.thinkingLevel})`);
+  const diagnosis = process.env.THINKING_DIAGNOSA === 'medium' ? 'medium' : 'low';
+  t(teknis.thinkingConfig.thinkingLevel === diagnosis, `keluhan/diagnosa → ${diagnosis} (${teknis.thinkingConfig.thinkingLevel})`);
   t(teknis.maxOutputTokens >= 2048 + 4096, `diagnosa → batas panjang jawaban tidak berkurang (${teknis.maxOutputTokens})`);
 
   const fungsi = await configFor('coba jelaskan fungsi dari regenerative valve');

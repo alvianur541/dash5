@@ -22,6 +22,11 @@ module.exports = async function () {
     const r = await run(d);
     t(calls() === 2 && r === UTUH, 'RECITATION in trailing chunk: retried'); }
 
+  { const { d, calls } = mockDeps([[{ text: POTONG, live: true }, { error: 'busy', code: 429 }], stop(UTUH)]);
+    let out = '';
+    const r = await runWithDeps(d, () => callProxyStream(BODY, c => { out += c; }));
+    t(calls() === 1 && out === r && r.endsWith(STREAM_CUT_NOTE), '429 setelah teks keluar tidak mencampur jawaban kedua'); }
+
   { const { d, calls } = mockDeps([stop(UTUH)]);
     const r = await run(d);
     t(calls() === 1 && r === UTUH, 'STOP: single attempt'); }

@@ -5,6 +5,31 @@ const path = require('node:path');
 const { transformSync } = require('esbuild');
 const vm = require('node:vm');
 
+test('optional unit images are cached on demand, never required to install the shell', () => {
+  const cfg = workbox();
+  assert.ok(cfg.globPatterns.every(pattern => !pattern.includes('webp')));
+  for (const host of ['dash5.my.id', 'app.dash5.id']) {
+    const route = cfg.runtimeCaching.find(rule => rule.urlPattern.test(`https://${host}/unit-models/zx48u-2.webp`));
+    assert.equal(route?.handler, 'CacheFirst');
+    assert.ok(route.options.expiration.maxEntries <= 16);
+    assert.equal(route.urlPattern.test(`https://${host}/api/unit-models/p.webp`), false);
+  }
+});
+
+test('login does not eagerly execute tools or warm the chat backend', () => {
+  const read = file => readFileSync(path.join(__dirname, file), 'utf8');
+  assert.doesNotMatch(read('main.tsx'), /preloadChunks/);
+  assert.doesNotMatch(read('hooks/useChat.ts'), /warmupProxy\(\)/);
+  assert.match(read('App.tsx'), /lazy\(\(\) => import\('\.\/components\/ChatWindow'/);
+});
+
+test('failed unit photos retain a placeholder and retry on reconnect', () => {
+  const icons = readFileSync(path.join(__dirname, 'components/UnitIcons.tsx'), 'utf8');
+  assert.match(icons, /onError=/);
+  assert.match(icons, /addEventListener\('online'/);
+  assert.match(icons, /removeEventListener\('online'/);
+});
+
 function workbox() {
   let options;
   const context = { module: { exports: {} }, __dirname: path.resolve(__dirname, '..'), require(name) {

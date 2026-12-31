@@ -30,7 +30,28 @@ test('echo gate blocks mic while AI audio plays and for a short tail after', () 
   assert.equal(g.open(2300), false);
   assert.equal(g.open(2401), true);
   g.speakingUntil(5000); g.cut(3000);
-  assert.equal(g.open(3401), true);
+  assert.equal(g.open(3001), true);
+});
+test('barge-in: sustained speech over the echo threshold cuts in, short noise and quiet echo do not', () => {
+  const { createBargeIn, rms, BARGE_IN } = mod.exports;
+  const feedRun = (levels, step = 43) => { const b = createBargeIn(); let t = 1000; return levels.map(l => b.feed(l, t += step)); };
+  assert.ok(!feedRun(Array(20).fill(0.02)).some(Boolean), 'gema pelan yang lolos AEC tidak memotong');
+  assert.ok(!feedRun([0.2, 0.2, 0.2, 0.01, 0.01, 0.01, 0.01, 0.2, 0.2]).some(Boolean), 'bunyi pendek (ketukan, klakson) tidak memotong');
+  const talk = feedRun(Array(12).fill(0.12));
+  assert.ok(talk.some(Boolean) && talk.findIndex(Boolean) * 43 >= BARGE_IN.holdMs - 43, 'bicara ±0,3 dtk memotong');
+  assert.ok(feedRun([0.12, 0.12, 0.12, 0.03, 0.12, 0.12, 0.12, 0.12, 0.12]).some(Boolean), 'jeda antarsuku kata tidak mereset');
+  assert.equal(rms(new Float32Array([0.5, -0.5])), 0.5);
+  assert.equal(rms(new Float32Array(0)), 0);
+});
+test('Live bar has no manual "Sela" button; the hook cuts in from the microphone', () => {
+  const fs = require('node:fs');
+  const bar = fs.readFileSync('src/components/LiveVoice.tsx', 'utf8');
+  assert.doesNotMatch(bar, /Sela jawaban|live-cut|onInterrupt/);
+  assert.match(bar, /Bicara saja untuk menyela/);
+  const hook = fs.readFileSync('src/hooks/useLiveVoice.ts', 'utf8');
+  assert.match(hook, /barge\.feed\(rms\(chunk\), now\)/);
+  assert.match(hook, /if \(playing\.size\) interruptRef\.current\(\); else gate\.cut\(now\)/);
+  assert.match(hook, /pending\.push\(\.\.\.preroll\.splice\(0\)\)/);
 });
 test('resamples stereo 48k to mono 16k and clamps little-endian PCM', () => {
  const a = new Float32Array(1920).fill(1); const b = new Float32Array(1920).fill(-1);
@@ -48,4 +69,10 @@ test('Live playback goes through a boost and a limiter before the speaker', () =
   assert.equal(out.name, 'boost');
   assert.deepEqual(chain, ['boost->limit', 'limit->speaker']);
   assert.ok(out.gain.value > 1);
+});
+
+test('jawaban suara panjang yang datang cepat tidak memutus Live', () => {
+  const hook = require('node:fs').readFileSync(require('node:path').join(__dirname, '../hooks/useLiveVoice.ts'), 'utf8');
+  assert.ok(Number(/MAX_AUDIO_QUEUE_SEC = (\d+)/.exec(hook)?.[1]) >= 120);
+  assert.match(hook, /type: 'stop', reason/);
 });

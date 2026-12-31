@@ -1,46 +1,29 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
+
+const BACK_MS = 3500;
 
 export function useNetwork() {
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [showOffline, setShowOffline] = useState(false);
-  const [showBackOnline, setShowBackOnline] = useState(false);
-  const wasOfflineRef = useRef(false);
-  const offlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const onlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [state, setState] = useState(() => ({ isOnline: navigator.onLine, drops: navigator.onLine ? 0 : 1, back: false }));
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const handleOffline = () => {
-      setIsOnline(false);
-      wasOfflineRef.current = true;
-      setShowBackOnline(false);
-      setShowOffline(true);
-      if (offlineTimerRef.current) clearTimeout(offlineTimerRef.current);
-      offlineTimerRef.current = setTimeout(() => setShowOffline(false), 4000);
+      clearTimeout(timer);
+      setState(s => (s.isOnline ? { isOnline: false, drops: s.drops + 1, back: false } : s));
     };
-
     const handleOnline = () => {
-      setIsOnline(true);
-      setShowOffline(false);
-      if (offlineTimerRef.current) clearTimeout(offlineTimerRef.current);
-      if (wasOfflineRef.current) {
-        setShowBackOnline(true);
-        if (onlineTimerRef.current) clearTimeout(onlineTimerRef.current);
-        onlineTimerRef.current = setTimeout(() => {
-          setShowBackOnline(false);
-          wasOfflineRef.current = false;
-        }, 3500);
-      }
+      clearTimeout(timer);
+      setState(s => (s.isOnline ? s : { ...s, isOnline: true, back: true }));
+      timer = setTimeout(() => setState(s => (s.back ? { ...s, back: false } : s)), BACK_MS);
     };
-
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
     return () => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
-      if (offlineTimerRef.current) clearTimeout(offlineTimerRef.current);
-      if (onlineTimerRef.current) clearTimeout(onlineTimerRef.current);
+      clearTimeout(timer);
     };
   }, []);
 
-  return { isOnline, showOffline, showBackOnline };
+  return state;
 }

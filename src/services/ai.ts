@@ -1,6 +1,7 @@
 import { UnitModel, Message, AgentEvent, ManualFigureRef } from '../types';
 import { sanitizeFigures } from '../lib/figures';
-import { getAuthToken } from './supabase';
+import type { InlinePhoto } from '../lib/fotoLalu';
+import { getAuthToken, refreshAuth } from './supabase';
 
 const ASK_IDLE_TIMEOUT_MS = 130_000;
 const RETRY_DELAY_MS = 700;
@@ -26,8 +27,18 @@ export async function authHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-export function warmupProxy(): void {
-  fetch(`${PROXY_URL}/health`).catch(() => { });
+const SIAP_JEDA_MS = 4 * 60_000;
+const siapSampai = new Map<UnitModel, number>();
+
+export async function siapkanUnit(model: UnitModel): Promise<void> {
+  if (!navigator.onLine || Date.now() < (siapSampai.get(model) ?? 0)) return;
+  siapSampai.set(model, Date.now() + SIAP_JEDA_MS);
+  try {
+    const headers = await authHeaders();
+    if (!headers.Authorization) { siapSampai.delete(model); return; }
+    const res = await fetch(`${PROXY_URL}/v1/siap?unit=${encodeURIComponent(model)}`, { headers });
+    if (!res.ok) siapSampai.delete(model);
+  } catch { siapSampai.delete(model); }
 }
 
 interface AskBody {
@@ -37,11 +48,13 @@ interface AskBody {
   userInput: string;
   think?: ThinkLevel;
   uji?: boolean;
-  attachments?: Array<{ mimeType: string; data: string }>;
+  attachments?: InlinePhoto[];
+  previousPhoto?: InlinePhoto;
   sessionId?: string;
 }
 
 interface AskOptions {
+  previousPhoto?: InlinePhoto;
   sessionId?: string;
   signal?: AbortSignal;
 }
@@ -51,6 +64,15 @@ interface AIResponse {
   text: string;
   figures?: ManualFigureRef[];
   figureSuggestions?: ManualFigureRef[];
+}
+
+function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new DOMException('Dibatalkan', 'AbortError'));
+    if (signal.aborted) { stop(); return; }
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
 }
 
 async function ask(
@@ -75,7 +97,7 @@ async function ask(
   let serverError: string | null = null;
   try {
     const send = async () => fetch(`${PROXY_URL}/v1/ask`, {
-      method: 'POST', headers: await authHeaders(), body: JSON.stringify(body), signal: ctrl.signal,
+      method: 'POST', headers: await orAbort(authHeaders(), ctrl.signal), body: JSON.stringify(body), signal: ctrl.signal,
     });
     let res: Response;
     try {
@@ -90,6 +112,7 @@ async function ask(
         throw ctrl.signal.aborted ? abortReason() : e;
       }
     }
+    if (res.status === 401 && await orAbort(refreshAuth().catch(() => false), ctrl.signal)) res = await send();
     if (!res.ok) {
       let detail = '';
       try { detail = (await res.json())?.error ?? ''; } catch {}
@@ -163,10 +186,10 @@ export async function generateResponseStream(
   userInput: string,
   onChunk: (text: string) => void,
   onAgentEvent?: (event: AgentEvent) => void,
-  { sessionId, signal }: AskOptions = {},
+  { sessionId, signal, previousPhoto }: AskOptions = {},
 ): Promise<AIResponse> {
   return ask(
-    { model, userName, history, userInput, think: THINK_OVERRIDE ?? undefined, uji: UJI_MODEL || undefined, sessionId },
+    { model, userName, history, userInput, previousPhoto, think: THINK_OVERRIDE ?? undefined, uji: UJI_MODEL || undefined, sessionId },
     onChunk, onAgentEvent, signal,
   );
 }

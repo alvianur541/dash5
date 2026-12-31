@@ -140,7 +140,7 @@ module.exports = async function () {
         const sys = body?.systemInstruction?.parts?.[0]?.text ?? '';
         const text = sys.includes('TEPAT 2 baris')
           ? 'PN: NONE\nCOMPONENT: NONE\nTOPIC: track sag adjustment specification'
-          : sys.includes('query classifier')
+          : sys.includes('You read a technician')
             ? JSON.stringify({ shouldSearch: true, searchType: 'technical', optimizedQuery: 'track sag adjustment specification' })
             : 'NONE';
         return { candidates: [{ content: { parts: [{ text }] } }], usageMetadata: USAGE };
@@ -156,7 +156,7 @@ module.exports = async function () {
   }
 
   {
-    for (const s of ['Ngga ad gmbrnya', 'Give me the detail picture', 'show me the diagram please', 'mana gmbrny', 'kirim gambarnya dong']) {
+    for (const s of ['Ngga ad gmbrnya', 'Give me the detail picture', 'show me the diagram please', 'mana gmbrny', 'kirim gambarnya dong', 'ngga muncul gambarnya', 'kenapa gambarnya tidak tampil', 'the picture is not showing']) {
       t(drawingOnlyRequest(s), `drawingOnlyRequest cocok: "${s}"`);
     }
     for (const s of ['Foto unitny', 'Monitor on cuma tidak ada gambarnya', 'kirim gambar fuse box']) {

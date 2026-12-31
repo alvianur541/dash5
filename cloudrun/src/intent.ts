@@ -1,14 +1,28 @@
 import { Message } from './types';
-import { callProxy, getText, INTENT_MODEL } from './vertex';
+import { callProxy, getText, INTENT_MODEL, type InlineDataPart } from './vertex';
 import { stage } from './telemetry';
-import { extractCatalogCode, manualTerms, manualTestPoints, stripModelFromQuery, translateWorkshopQuery, type ManualAssembly } from './rag/terms';
+import { SYMPTOM_RE, extractCatalogCode, manualTerms, manualTestPoints, stripModelFromQuery, translateWorkshopQuery, type ManualAssembly } from './rag/terms';
 import { weightComponent } from './rag/manual';
 
-interface IntentAnalysis {
+const NEEDS = ['fact', 'explain', 'procedure', 'complaint', 'result', 'analysis', 'damage', 'finding'] as const;
+export type Need = typeof NEEDS[number];
+
+export interface IntentAnalysis {
   shouldSearch: boolean;
-  searchType: 'technical' | 'parts' | 'general' | 'off_topic';
+  searchType: 'technical' | 'parts' | 'general' | 'company' | 'off_topic';
   optimizedQuery: string;
+  need: Need;
+  component: string;
+  assembly: string;
+  photo: boolean;
+  question: string;
+  asks: string[];
+  repeat: boolean;
 }
+
+const ALASAN_RE = /\b(?:kenapa|knapa|kenpa|knpa|knp|mengapa|kok\s+bisa|why|penyebab\w*|sebab\w*|anali[sz]\w*|analy[sz]\w*|akibat\w*|efek\w*|dampak\w*|risiko|resiko|gara[- ]gara|causes?|caused|bandingkan|perbandingan|compare|what\s+if)\b/i;
+export const mintaAlasan = (teks: string): boolean => ALASAN_RE.test(teks);
+export const tebakNeed = (teks: string): Need => SYMPTOM_RE.test(teks) ? 'complaint' : mintaAlasan(teks) ? 'analysis' : 'fact';
 
 function cleanOptimizedQuery(query: string): string {
   if (!query.trim()) return query;
@@ -90,56 +104,93 @@ export function fastPartsQuery(raw: string): string | null {
   return cleanOptimizedQuery(query);
 }
 
-const INTENT_SYS_PROMPT = `You are the query classifier for Hitachi/KCM service documentation. Read the technician's latest request (including Indonesian typos/slang) and return ONLY one line of JSON: {"shouldSearch":<bool>,"searchType":"technical"|"parts"|"general"|"off_topic","optimizedQuery":"<2-10 words>"}.
+const INTENT_SYS_PROMPT = `You read a technician's message before the Hitachi/KCM service assistant answers it. Work out from the whole conversation what the person really wants, the way an experienced workshop foreman would, then return ONLY one line of JSON:
+{"question":"","searchType":"technical"|"parts"|"general"|"company"|"off_topic","need":"fact"|"explain"|"procedure"|"complaint"|"result"|"analysis"|"damage"|"finding","optimizedQuery":"<2-10 words>","asks":[],"repeat":false,"component":"","assembly":"","photo":false}
+
+question = what the technician asks or reports in the LATEST MESSAGE, as ONE complete request that still makes sense without the conversation, in the language of the message, max 40 words. The AI's closing question or offer is background: never return it as the technician's request unless the message answers or accepts it.
+- Repair typos, slang spelling and speech-to-text mistakes from the machine context ("wilerny ngga nyala" → "wiper tidak menyala").
+- Fill in what the message leaves out: part, assembly, side, variant and the kind of request. Only carry over test conditions and readings explicitly reported by the technician. Narrowing the affected component during diagnosis is complaint, not result; a channel number is not a reading. "klo arm" after a boom cylinder price → "berapa harga arm cylinder"; "yg reman" after a swing motor price → "berapa harga swing motor reman"; a bare yes to the AI's offer → the offered request itself; an answer to the AI's question → component + symptom + the new detail; a check result → that result plus the complaint being diagnosed.
+- A message that names its own request ("cek harga swing device assy") keeps that request, whatever the AI asked or offered last. A message that opens a new subject takes nothing from the conversation.
+- Copy every number, unit, code, PN, brand, S/N and machine model exactly as written. Never add a cause, value, symptom or wish nobody mentioned. Nothing to repair → repeat the message as it is.
+The other fields describe this question.
 
 searchType:
-- technical: diagnosis, fault, operation, repair/overhaul steps, weight/dimensions, torque, pressure, clearance, wiring, fluids/grades (solar/Dexlite/B50), electrical concepts, spec calculations. Failure after service/at stated hours = technical.
-- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list, or scheduled service parts ("<N> hour service maintenance parts"). Separate parts list (parts) from install steps (technical).
-- general: greetings, assistant/user/time questions, translation/language switch. off_topic: unrelated/corporate/rumor. Both → shouldSearch=false, optimizedQuery="".
+- technical: anything about the machine, its systems, faults, operation, repair, measurement, specification, weight, torque, wiring, fluids and grades (solar/Dexlite/B50), tools, workshop work, operating habits, job safety and basic theory, even when oddly phrased or not covered by a manual.
+- parts: literal PN, price/promo, compatibility, catalog, overhaul/reseal parts list, or scheduled service parts ("<N> hour service maintenance parts"). Keep the exact noun: travel motor ≠ travel device, bucket ≠ bucket parts. Internals or kits only if named.
+- company: facts about Hexindo Adiperkasa (branches, addresses, contacts, opening hours, services, programs), Hitachi Construction Machinery company/products/news, LANDCROS, ConSite, Global e-Service, KCM/Kawasaki brand → optimizedQuery = short web query (e.g. "Hexindo Adiperkasa cabang Sampit alamat").
+- general: greetings, thanks, translation/language switch, and anything about the assistant itself (its name, maker, AI model, abilities), the user or the time, even in the middle of a diagnosis. Asking for a picture, or saying that a picture did not appear, is about what the picture shows: technical or parts, never general. off_topic: clearly not about the machine or the work around it: general knowledge (geography, history, science trivia), news, politics, sports, entertainment, health, religion, personal matters, homework, cars, phones, or a machine of another brand asked about on its own (engine, attachment and component brands fitted to the unit stay technical). A possible typo, workshop term, special tool, or continuation of the technical conversation is never off_topic. general/off_topic → optimizedQuery="".
 
-optimizedQuery (English manual terms, no model name): host assembly + component + attribute/action/symptom. Keep literal PN/codes, named doc, pump/port/pin number, side, mode, trigger. Never drop measurement attributes (berat→weight, diameter, panjang→length, tekanan→pressure, torsi→torque, clearance, kapasitas→capacity). Weight/dimension/clearance = technical.
-Short answers to AI's last question ("iya di gigi 2", "yang kiri") must restate component + symptom + new detail. Use prior turns only for references/accepted offer/short follow-up; topic change follows new request.
-Symptoms → manual wording: ngedrop/anjlok→"speed drops"/"stalls", mati→"stops", lemah/ngempos→"weak", lambat→"slow", tersendat/mbrebet→"hesitation"/"hunting", berisik→"abnormal noise", warning/buzzer→"warning indicator lights buzzer". Keep triggering operation.
-Examples: "berat main pump"→"pump device weight"; "diameter pin bucket"→"bucket pin diameter"; "make up valve di swing"→"swing make-up valve"; "spesifikasi umum"/"general specification"→"machine specifications operating weight dimensions engine power"; "handle travel mesin ngedrop"→"engine speed drops when traveling"; "harga seal kit swing"→parts,"swing motor seal kit price"; "parts 1000 jam"→parts,"1000 hour service maintenance parts".`;
+need = what kind of answer helps this person. Judge the meaning, never single words:
+- fact: one thing that can be copied from a manual, catalog or list: value, PN, price, location, specification, parts list, meaning of an indicator, a picture.
+- explain: wants to understand something that is not broken: what it is, its function, how or why it works, the basic principle, a term, how two things differ in the way they work.
+- procedure: wants to do a job: remove, install, disassemble, reseal, adjust, bleed, set, replace, maintain, or how to check or measure a named item.
+- complaint: the machine or a function of it misbehaves and the cause is not known yet (does not move, weak, slow, leaks, hot, noisy, will not start, warning on), however it is phrased: "why is my swing slow", "analisa kerusakan bunyi di area swing", "engine cant start how to fix it".
+- result: while a complaint is being diagnosed in this conversation, the technician reports what was found, measured, replaced or observed, or asks what that means or what to do next.
+- analysis: nothing has failed, but the answer needs judgement beyond copying: consequences ("what if", "apa akibatnya"), whether something is allowed, safe, necessary or worth it, choosing between options, why something is designed or done that way, whether two things are related, how to prevent something.
+- damage: one part is physically broken, cracked, bent, worn, scored or burnt, and the technician wants to know why it failed or asks to analyse it (or sends a photo of the broken part without another question). A function that stops working is complaint. Asking its price is fact, how to replace it is procedure.
+- finding: the AI already analysed why a part failed ("Dugaan 1", "Cause 1") and the technician now reports what they see on that part or its neighbours.
+Only for damage/finding fill component (failed part, 1-5 words) and assembly (the assembly it belongs to, 1-4 words) with English manual names; latest failed part wins; unknown → "". Example: component "second stage planetary carrier", assembly "swing reduction gear", optimizedQuery "swing reduction gear second stage carrier planetary gear shaft".
+
+asks: only when the message holds two or more separate requests that need different lookups (torque of X and price of Y; weight of two parts): 2-4 short English queries, one per request, no model name. Otherwise []: one problem with several symptoms, PN and price of the same part, one job, or a comparison is a single request.
+repeat: true when the technician asks again about something the AI just answered because that answer missed, was unclear or not enough (rephrased, "maksudnya", "basicnya", "cek lagi", "masa tidak ada"). A new detail or a next step is not a repeat.
+photo: true only if a photo is attached here and it shows what the latest request is about. It may come from an earlier message; ignore it when the request is about something else.
+
+optimizedQuery (English manual terms, no model name): host assembly + component + attribute/action/symptom. Keep literal PN/codes, named doc, pump/port/pin number, side, mode, trigger. Never drop measurement attributes (berat→weight, diameter, panjang→length, tekanan→pressure, torsi→torque, clearance, kapasitas→capacity).
+Symptoms → manual wording: ngedrop/anjlok→"speed drops"/"stalls", mati→"stops", lemah/ngempos→"weak", lambat→"slow", tersendat/mbrebet→"hesitation"/"hunting", berisik→"abnormal noise", warning/buzzer→"warning indicator lights buzzer". Keep the triggering operation.
+Examples: "berat main pump"→"pump device weight"; "diameter pin bucket"→"bucket pin diameter"; "make up valve di swing"→"swing make-up valve"; the machine as a whole ("dimensi unitnya", "tinggi angkat", "spesifikasi umum")→"machine specifications" + the attributes meant, or "operating weight dimensions engine power" when none is named; "handle travel mesin ngedrop"→"engine speed drops when traveling"; "harga seal kit swing"→parts,"swing motor seal kit price"; "parts 1000 jam"→parts,"1000 hour service maintenance parts".`;
+
+const rapikanTeks = (v: unknown): string => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+const namaBagian = (v: unknown): string => stripModelFromQuery(String(v ?? '').replace(/[^\p{L}\p{N} /-]/gu, ' ')).replace(/\s+/g, ' ').trim().slice(0, 90);
 
 export async function analyzeIntent(
   userInput: string,
   history: Message[],
+  foto?: InlineDataPart,
+  model?: string,
 ): Promise<IntentAnalysis> {
   const ctx = history.slice(-6)
     .filter(m => m.content?.trim())
     .map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${ctxSnippet(m)}`)
     .join('\n');
 
-  const prompt = `${ctx ? `Context (AI turns are conversation only, not evidence):\n${ctx}\n\n` : ''}Query: "${userInput}"`;
+  const jenis = model ? `MACHINE TYPE: ${/^(?:ZW|KCM)/.test(model) ? 'wheel loader' : 'excavator'} (background, never write it in the output)\n\n` : '';
+  const prompt = `${jenis}${ctx ? `CONVERSATION BEFORE THIS MESSAGE (background; AI turns are not evidence and not requests):\n${ctx}\n\n` : ''}LATEST MESSAGE FROM THE TECHNICIAN, the only one to read:\n"${userInput}"`;
 
   try {
     const res = await stage('intent', () => callProxy({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: [...(foto ? [foto] : []), { text: prompt }] }],
       systemInstruction: { parts: [{ text: INTENT_SYS_PROMPT }] },
-      generationConfig: { maxOutputTokens: 160, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
+      generationConfig: { maxOutputTokens: 420, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } },
     }, false, INTENT_MODEL));
     const raw = getText(res.candidates?.[0]?.content?.parts ?? []).trim();
     const jsonStart = raw.indexOf('{');
     const jsonEnd   = raw.lastIndexOf('}');
     const jsonStr   = jsonStart !== -1 && jsonEnd > jsonStart ? raw.slice(jsonStart, jsonEnd + 1) : '';
     if (!jsonStr) throw new Error('No JSON in INTENT_MODEL output');
-    const parsed = JSON.parse(jsonStr) as IntentAnalysis;
-    const validTypes = ['technical', 'parts', 'general', 'off_topic'] as const;
-    const searchType = validTypes.includes(parsed.searchType) ? parsed.searchType : 'technical';
+    const parsed = JSON.parse(jsonStr) as Partial<IntentAnalysis>;
+    const validTypes = ['technical', 'parts', 'general', 'company', 'off_topic'] as const;
+    const searchType = validTypes.find(v => v === parsed.searchType) ?? 'technical';
     const rawQuery = parsed.optimizedQuery?.trim() || userInput;
+    const need = NEEDS.find(n => n === parsed.need) ?? tebakNeed(userInput);
     return {
       shouldSearch: searchType === 'technical' || searchType === 'parts',
       searchType,
       optimizedQuery: cleanOptimizedQuery(rawQuery),
+      need,
+      component: namaBagian(parsed.component || (need === 'finding' ? rawQuery : '')),
+      assembly: namaBagian(parsed.assembly),
+      photo: !!foto && parsed.photo === true,
+      question: rapikanTeks(parsed.question),
+      asks: Array.isArray(parsed.asks) ? [...new Set(parsed.asks.map(rapikanTeks).filter(Boolean))].slice(0, 4) : [],
+      repeat: parsed.repeat === true,
     };
   } catch (err) {
     console.warn('[analyzeIntent] failed, fallback to raw input:', (err as Error)?.message);
-    return { shouldSearch: true, searchType: 'technical', optimizedQuery: userInput };
+    return { shouldSearch: true, searchType: 'technical', optimizedQuery: userInput, need: tebakNeed(userInput), component: '', assembly: '', photo: false, question: '', asks: [], repeat: false };
   }
 }
 
-export const FIGURE_PURPOSES = ['letak', 'cara_kerja', 'wiring', 'konektor', 'bongkar', 'rakit', 'lepas_pasang', 'urai', 'tes',
+const FIGURE_PURPOSES = ['letak', 'cara_kerja', 'wiring', 'konektor', 'bongkar', 'rakit', 'lepas_pasang', 'urai', 'tes',
   'troubleshooting', 'foto_unit', 'spesifikasi', 'perawatan', 'pengoperasian', 'umum'] as const;
 export type FigurePurpose = typeof FIGURE_PURPOSES[number];
 
@@ -150,6 +201,7 @@ export interface FigureIntent {
   assembly?: ManualAssembly;
   source?: string;
   matchHeading?: boolean;
+  points?: string[];
   detail?: RegExp;
   system: 'hidrolik' | 'listrik' | '';
   partNumbers: string[];
@@ -172,6 +224,7 @@ Map: pompa utama→main pump, motor swing→swing motor, EC motor/motor gas→st
 Engine valve train: seat/dudukan klep→valve seat insert; tinggi/kedalaman klep→valve depression; lebar kontak→valve contact width; skir klep→valve seat insert (tes). Never bare "valve" for engine.
 Keep distinguishing assembly ("make up valve di swing"→"swing make-up valve"). Path "dari X ke Y"→"X + Y". Empty "" only for whole-machine photos or full spec/circuit sheets.
 Specific symptoms never bare "engine"/"smoke": asap putih→white exhaust smoke; asap hitam→dark exhaust smoke; setel klep→valve clearance (tes).
+Machine performance standards (cycle time, drift, travel/swing speed, track deviation) → helpful/tes with that item ("cycle time standar"→helpful/tes/hydraulic cylinder cycle time). Never helpful/spesifikasi with empty component.
 Cylinder brand ID→foto_unit + "HENGLI + KYB". S/N changeover table→spesifikasi + "serial number break".
 system: "hidrolik" | "listrik" | "". partNumbers: literal PNs/HPB codes in message only, else []. optional: true only if attachment/breaker/optional mentioned.
 fullSheet: true ONLY when asking for complete diagram sheet ("diagram hidrolik lengkap", "full circuit", "lembar penuh", named harness sheet like "overload alarm harness 2" or option "air conditioner"); else false.
@@ -218,7 +271,7 @@ export async function analyzeFigureIntent(userInput: string, history: Message[])
 function ctxSnippet(m: Message): string {
   const c = m.content.trim();
   if (m.role === 'user' || c.length <= 420) return c.slice(0, 420);
-  return `${c.slice(0, 200)} … ${c.slice(-220)}`;
+  return `${c.slice(0, 260)} … ${c.slice(-300)}`;
 }
 
 const AFFIRM_RE = /^(?:(?:ya|iya|oke?|okay|okey|sip|siap|boleh|mau|yoi|yup|yes|yep|lanjut|lanjutkan|sekalian|tampilkan|coba|silakan|silahkan|gas|yuk|ayo|tolong|please|sure|dong|deh|aja|saja)[\s.!,]*){1,4}$/i;
@@ -251,14 +304,17 @@ export function resolveAffirmative(trimmed: string, history: Message[]): string 
 }
 
 const MULTI_CONNECTOR_RE =
-  /\b(?:dan|and|plus|sambil|bersamaan|juga|sekaligus|sekalian|lalu|kemudian|serta|beserta|trus|terus)\b|[+&]|(?<!\b(?:yang|yg)\s+)\b(?:sama|ama|sm)\b(?!\s+(?:dengan|dgn|persis|kaya|kyk|seperti))/i;
+  /\b(?:dan|dn|and|plus|sambil|bersamaan|juga|sekaligus|sekalian|lalu|kemudian|serta|beserta|trus|terus)\b|[+&]|(?<!\b(?:yang|yg)\s+)\b(?:sama|ama|sm)\b(?!\s+(?:dengan|dgn|persis|kaya|kyk|seperti))/i;
 const MULTI_TECH_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|ukuran|size|tekanan|pressure|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|spec|stroke|bore|pn|part\s*number|partnumber|harga|price|promo|motor|pump|valve|cylinder|silinder|filter|seal|gasket|bearing|rotor|stator|pin|bushing|shaft|swing|boom|arm|bucket|blade|track|engine|mesin|hydraulic|hidrolik|sensor|relay|solenoid|controller|alternator|starter|nozzle|injector|turbo|radiator|coupling|reduction|gear)\w*/i;
 const MULTI_ATTR_RE = /\b(?:berat|weight|diameter|panjang|length|lebar|width|tinggi|height|tebal|thickness|tekanan|pressure|torque|torsi|clearance|displacement|kapasitas|capacity|rpm|harga|price|part\s*number|partnumber|pn|spec|ukuran|size)\w*/gi;
 
 const VISUAL_ONLY_CLAUSE_RE = /(?:,|&|\b(?:dan|and|sama|ama|sm|plus|sekalian|beserta)\b)\s*(?:coba\s+|tolong\s+|minta\s+|please\s+)?(?:kirim\w*|tampil\w*|lihat\w*|kasih|show|send)?\s*(?:(?:a|the|its)\s+)?\b(?:gambar\w*|g[bm]r|gbar|gmbr|foto\w*|ilustrasi\w*|pictures?|photos?|images?)\b/gi;
-const PN_AND_PRICE_RE = /\b(?:(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n)\s*(?:dan|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:harga\w*|price\w*|promo)|(?:harga\w*|price\w*|promo)\s*(?:dan|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n))\b/gi;
+const PN_AND_PRICE_RE = /\b(?:(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n)\s*(?:dan|dn|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:harga\w*|price\w*|promo)|(?:harga\w*|price\w*|promo)\s*(?:dan|dn|and|sama|ama|sm|plus|serta|beserta|&|\+)\s*(?:part\s*(?:number|no\.?)|partnumber|pn|p\/n))\b/gi;
+
+const NEXT_STEP_RE = /(?:^|[\s,.;])(?:terus|trus|lalu|kemudian|jadi|then|selanjutnya|next)\s+(?:(?:harus|perlu|mesti)\s+)?(?:(?:cek|periksa|check)\s+)?(?:apa|mana|ngapain|gimana|gmna|bagaimana|what)(?:\s+(?:lagi|lg|ya|dong|selanjutnya|next|now|yang|yg|harus|perlu|mesti|di\s?(?:cek|periksa)))*\s*[?.!]*\s*$/i;
 
 export function isMultiAspectQuery(q: string): boolean {
+  if (NEXT_STEP_RE.test(q)) return false;
   const cleaned = q.replace(VISUAL_ONLY_CLAUSE_RE, ' ').replace(PN_AND_PRICE_RE, 'part number price').replace(/\s+/g, ' ').trim();
   if (!MULTI_CONNECTOR_RE.test(cleaned)) return false;
   if (!MULTI_TECH_RE.test(cleaned)) return false;
@@ -267,14 +323,16 @@ export function isMultiAspectQuery(q: string): boolean {
   return words >= 5 || attrCount >= 2;
 }
 
-const ASPECT_PARTS_RE = /\b(part\s*number|partnumber|part\s*no|pn|price|harga|promo|catalog|kit|reman)\b/i;
+export const tanyaAtribut = (q: string): boolean => (q.match(MULTI_ATTR_RE) ?? []).length > 0;
+
+const ASPECT_PARTS_RE = /\b(part\s*number|partnumber|part\s*no|pn|prices?|pricelist|hrg\w*|harga(?:nya|ny)?|promo|catalog|kit|reman)\b/i;
 const ASPECT_SPEC_RE  = /\b(weight|berat|diameter|length|panjang|width|lebar|height|tinggi|thickness|tebal|pressure|tekanan|torque|torsi|clearance|displacement|capacity|kapasitas|rpm|stroke|bore|procedure|prosedur|removal|installation|disassembly|assembly|adjust\w*|interval|slow|leak|bocor|lambat|overheat|noise|vibrat\w*|not\s+working|troubleshoot\w*|symptom|spec\w*)\b/i;
 
 type AspectKind = 'parts' | 'spec' | 'both';
 
 export function classifyAspect(sub: string): AspectKind {
   const p = ASPECT_PARTS_RE.test(sub);
-  const t = ASPECT_SPEC_RE.test(sub);
+  const t = ASPECT_SPEC_RE.test(p ? sub.replace(/\bassembly\b(?!\s+(?:procedure|steps|instructions))/gi, '') : sub);
   if (p && !t) return 'parts';
   if (t && !p) return 'spec';
   return 'both';
@@ -312,10 +370,12 @@ export function fallbackDecompose(query: string): string[] {
 
 const DECOMPOSE_SYS = `Split a heavy-equipment query into independent English sub-queries (ONE info-need each, no model names). Output ONLY a JSON array of strings (max 4).
 Split across kinds even on the same component: PN/price · procedure (removal/installation/disassembly/adjustment) · numeric spec (weight/pressure/torque/capacity/clearance) · symptom · interval. Connectors: dan, sama, ama, sm, plus, trus, sekalian, beserta, serta, juga, "+".
-Resolve references (itu/ini/nya/tadi) from context. Keep named doc, assembly, test point, and condition on each applicable sub-query.
+Resolve references (itu/ini/nya/tadi) from context. Keep named doc, assembly, test point, and condition on each applicable sub-query. Price of X and Y → X price, Y price. Do not expand the named item into related parts.
 Examples: "PN valve swing motor sama cara pasangnya"→["swing valve part number","swing device removal installation procedure"]; "berat swing motor dan PN rotor"→["swing motor weight","rotor part number"]; "harga filter oli sekalian interval gantinya"→["engine oil filter price","engine oil filter replacement interval"]; single need ("kenapa swing lambat")→["swing motor slow response"].`;
 
 export async function decomposeAspects(query: string, history: Message[] = []): Promise<string[]> {
+  const pair = /^(?:berapa\s+)?(?:berat|bobot|weight)\s+(?:of\s+)?([a-z][a-z -]{1,48}?)\s+(?:dan|dn|and|&|\+)\s+(?:berapa\s+)?(?:harga(?:nya|ny)?|price)[?.!\s]*$/i.exec(query);
+  if (pair && !MULTI_CONNECTOR_RE.test(pair[1]) && !pair[1].match(MULTI_ATTR_RE)) return [pair[1] + ' weight', pair[1] + ' price'];
   const ctx = history.slice(-4)
     .filter(m => m.content?.trim())
     .map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${m.content.slice(0, 300)}`)

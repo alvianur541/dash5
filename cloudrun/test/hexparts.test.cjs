@@ -23,7 +23,7 @@ function fakeFetch(calls) {
 
 function fakeSupabase(rows, rpcRows = () => []) {
   const q = {
-    select() { return q; }, contains() { return q; }, ilike() { return q; }, filter() { return q; }, limit() { return q; }, or() { return q; },
+    select() { return q; }, contains() { return q; }, in() { return q; }, order() { return q; }, ilike() { return q; }, filter() { return q; }, limit() { return q; }, or() { return q; },
     then(resolve) { return Promise.resolve({ data: rows, error: null }).then(resolve); },
   };
   return { from: () => q, rpc: (_n, args) => Promise.resolve({ data: rpcRows(args), error: null }) };
@@ -192,6 +192,20 @@ module.exports = async () => {
     await runWithDeps(first, () => hargaWeb(['LIVE1234']));
     const fresh = await runWithDeps(next, () => hargaWeb(['LIVE1234']));
     t(fresh.get('LIVE1234')?.[0]?.harga === 'Rp 200', 'a new request rechecks current site price instead of a six-hour shared result');
+  }
+
+  {
+    const asli = global.fetch;
+    let ke = 0;
+    global.fetch = (_url, { signal }) => {
+      if (++ke === 1) return new Promise((_, tolak) => signal.addEventListener('abort', () => tolak(new Error('dibatalkan')), { once: true }));
+      return Promise.resolve(new Response(JSON.stringify({ products: { data: [{ name: '1234567', price: { amount: 5000 } }] } }), { headers: { 'content-type': 'application/json' } }));
+    };
+    try {
+      const mulai = Date.now();
+      const hasil = await fetchHexParts('1234567');
+      t(hasil[0]?.harga === 'Rp 5.000' && ke === 2 && Date.now() - mulai < 2000, 'situs menggantung → permintaan cadangan dikirim sebelum batas waktu, harga tetap dapat');
+    } finally { global.fetch = asli; }
   }
 
   return done();

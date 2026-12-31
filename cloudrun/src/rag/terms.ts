@@ -1,7 +1,7 @@
 import { UNIT_MODELS } from '../types';
 
 const FAULT_CODE_RE = /^(?:[A-Z]{1,3}\s*:?\s*(?:(?=[0-9A-F]*\d)[0-9A-F]{4,6}-[0-9A-F]{1,4}|\d{2,6}-[0-9A-F]{1,4}|\d{4,6})|\d{3,6}(?:-[0-9A-F]{1,4})?)$/i;
-const NOT_CODE_PREFIX_RE = /^(?:rp|pm|pkt|jam|hm|hr|pn|no|kg|mm|cm|km|hp|kw|rpm)\s|^(?:ps|pms)\s*\d/i;
+const NOT_CODE_PREFIX_RE = /^(?:rp|pm|pkt|jam|hm|hr|pn|no|kg|mm|cm|km|hp|kw|rpm)\s|^(?:ps|pms|zx|zw|kcm)\s*-?\s*\d/i;
 
 export function isFaultCode(query: string): boolean {
   const q = query.trim();
@@ -161,6 +161,7 @@ const EXPAND: Record<string, string> = {
   torsi: 'torque', kecepatan: 'speed', tegangan: 'voltage', resistansi: 'resistance',
   hambatan: 'resistance', tahanan: 'resistance', arus: 'current',
   perawatan: 'maintenance', servis: 'service',
+  velg: 'wheel disc', velk: 'wheel disc', pelek: 'wheel disc', peleg: 'wheel disc', ban: 'tire',
   sistem: 'system', kopling: 'clutch', rem: 'brake', rantai: 'track link',
   maju: 'forward transmission', mundur: 'reverse transmission', transmisi: 'transmission clutch',
   cyl: 'cylinder', cyls: 'cylinders', cilinder: 'cylinder',
@@ -209,7 +210,7 @@ const TECH_TERMS = new Set([
   'cycle', 'time', 'working', 'range', 'ranges', 'standard', 'specification', 'specifications',
   'tightening', 'removal', 'installation', 'disassembly', 'reassembly', 'adjustment', 'inspection',
   'service', 'maintenance', 'interval', 'schedule', 'operational', 'performance', 'consumption',
-  'price', 'promo', 'part', 'parts', 'number', 'assembly',
+  'price', 'promo', 'part', 'parts', 'number', 'assembly', 'tire', 'wheel',
 ]);
 
 export const STOP_WORDS = new Set([
@@ -221,7 +222,7 @@ export const STOP_WORDS = new Set([
 ]);
 
 export const SYMPTOM_RE = new RegExp([
-  '\\b(?:ngga?k?|nggak|gak|ga|tidak|tdk|tak|kurang|belum)\\s+(?:bisa|mau|jalan|nyala|hidup|kuat|normal|berfungsi|fungsi|bekerja|kerja|keluar|naik|turun|stabil|respon\\w*)\\b',
+  '\\b(?:e?ngga?k?|nggak|gak|ga|tidak|tdk|tak|kurang|belum)\\s+(?:bisa|mau|(?:ber)?gerak|jalan|nyala|hidup|kuat|normal|berfungsi|fungsi|bekerja|kerja|keluar|naik|turun|stabil|respon\\w*)\\b',
   '\\b(?:mati\\w*|mogok|macet|lambat|lemot|lemah|loyo|bocor|rembes|overheat\\w*|panas|rusak|error|eror|trouble\\w*|alarm|warning|buzzer|indikator|bunyi|berisik|getar\\w*|goyang|tersendat|mbrebet|brebet|selip|slip|n?gedrop|drop(?:s|ped|ping)?|anjlok|ngempos|asap|berasap|ngasep|hunting|melorot|kedip\\w*|blank|restart|gangguan|keluhan)\\b',
   '\\b(?:susah|sulit)\\s+(?:start|hidup|nyala|distarter)\\b|\\bnaik\\s+turun\\b|\\bturun\\s+sendiri\\b|\\bberat\\s+sebelah\\b|\\b(?:stir|setir|steering)\\s+berat\\b',
   '\\bnot\\s+(?:work\\w*|operat\\w*|start\\w*|mov\\w*|rotat\\w*|function\\w*)\\b|\\b(?:slow|weak|low\\s+power|hard\\s+start\\w*|stall\\w*|leak\\w*|nois[ey]|abnormal|faulty|malfunction\\w*|fail\\w*|hunts?|hunting|drifts?|vibrat\\w*|intermittent\\w*|smoke|does\\s*n[o\']t|won\'t)\\b',
@@ -250,6 +251,8 @@ const WORKSHOP_PHRASES: Array<[RegExp, string]> = [
   [/\bkruk\s+as\b/gi, 'crankshaft'],
   [/\bnoken\s+as\b/gi, 'camshaft'],
   [/\broda\s+gila\b/gi, 'flywheel'],
+  [/\bban\s+luar(?:nya|ny)?\b/gi, 'tire'],
+  [/\b(?:velg|velk|pelek|peleg)\s+ban(?:nya|ny)?\b/gi, 'wheel disc'],
   [/\bmetal\s+jalan\b/gi, 'connecting rod bearing'],
   [/\bmetal\s+duduk\b/gi, 'main bearing'],
   [/\bkuku\s+bucket\b|\bgigi\s+bucket\b|\bbucket\s+teeth\b/gi, 'bucket tooth'],
@@ -273,7 +276,7 @@ const WORKSHOP_PHRASES: Array<[RegExp, string]> = [
   [/\bkunci\s+kontak\b/gi, 'key switch'],
   [/\blampu\s+(?:kerja|depan)\b/gi, 'work light'],
   [/\bkaret\s+mounting\b/gi, 'cushion rubber'],
-  [/\bmotor\s+gas\b|\bec\s+motor\b/gi, 'stepping motor'],
+  [/\bmotor\s+gas\b|\bec\s+motor\b/gi, 'ec motor'],
   [/\bkaca\s+kabin\b/gi, 'cab glass'],
   [/\b(?:kit\s+seal|sealkit|silkit|sil\s+kit|seal\s*kid)\b/gi, 'seal kit'],
   [/\b(?:roller|roler)\s+bawah\b/gi, 'lower roller'],
@@ -298,6 +301,7 @@ const WORKSHOP_WORDS: Record<string, string> = {
   spek: 'specification', suhu: 'temperature', temperatur: 'temperature', putaran: 'rpm',
   torsi: 'torque', kecepatan: 'speed', tegangan: 'voltage', resistansi: 'resistance',
   hambatan: 'resistance', tahanan: 'resistance', arus: 'current', rantai: 'track',
+  velg: 'wheel disc', velk: 'wheel disc', pelek: 'wheel disc', peleg: 'wheel disc', ban: 'tire', roda: 'wheel',
   berat: 'weight', bobot: 'weight', panjang: 'length', lebar: 'width', tinggi: 'height',
   tebal: 'thickness', dimensi: 'dimensions', ukuran: 'dimensions',
   depan: 'front', belakang: 'rear', atas: 'upper', bawah: 'lower', kiri: 'left', kanan: 'right',
@@ -361,6 +365,40 @@ export function expandQuery(query: string): string {
   }
   return extras.length ? `${query} ${extras.join(' ')}` : query;
 }
+
+const EXCAVATOR = /^ZX/;
+const EXCAVATOR_BESAR = /^ZX(?:200|138)/;
+const PENGENDALI_MESIN = String.raw`\b(?:%|engine\s+(?:controller|control\s+(?:unit|module)))\b`;
+const pengendaliMesin = (lain: string): RegExp => new RegExp(PENGENDALI_MESIN.replace('%', lain), 'gi');
+const LOADER_ZW = /^ZW/;
+const LOADER_KCM = /^KCM/;
+const NAMA_MANUAL: ReadonlyArray<[pola: RegExp, nama: string, unit: RegExp]> = [
+  [/\b(?:motor\s+gas|(?:throttle|governor|accelerator|engine\s+(?:speed\s+)?control)\s+(?:motor|actuator))\b/gi, 'EC motor', EXCAVATOR_BESAR],
+  [/\b(?:(?:throttle|accelerator|engine\s+speed)\s+(?:dial|potentiometer)|potensio(?:meter)?\s+gas)\b/gi, 'engine control dial', EXCAVATOR],
+  [pengendaliMesin('ECU|ECM'), 'ECF', EXCAVATOR_BESAR],
+  [pengendaliMesin('ECU|ECF'), 'ECM', LOADER_ZW],
+  [pengendaliMesin('ECF|ECM'), 'ECU', /^ZX(?:48|65)/],
+  [/\b(?:safety|hydraulic)\s+lock\s+lever\b/gi, 'pilot shut-off lever', EXCAVATOR],
+  [/\b(?:carrier|top)\s+roller/gi, 'upper roller', EXCAVATOR],
+  [/\b(?:track|bottom)\s+roller/gi, 'lower roller', EXCAVATOR],
+  [/\b(?:track|chain)\s+(?:tensioner|tension\s+cylinder)\b/gi, 'track adjuster', EXCAVATOR],
+  [/\b(?:slew(?:ing)?\s+(?:ring|bearing)|(?:turntable|swing\s+circle)(?:\s+bearing)?)\b/gi, 'swing bearing', EXCAVATOR],
+  [/\b(?:rotary|swivel)\s+(?:joint|manifold)\b/gi, 'center joint', EXCAVATOR],
+  [/\bslew(?:ing)?\s+(?=motor|device|gear)/gi, 'swing ', EXCAVATOR],
+  [/\b(?:ignition|starter|starting)\s+(?:switch|key)\b/gi, 'key switch', /^Z/],
+  [/\b(?:ignition|key)\s+switch\b/gi, 'starter switch', LOADER_KCM],
+  [/\b(?:starting|cranking)\s+motor\b/gi, 'starter motor', /./],
+  [/\b(?:after\s?cooler|charge\s+air\s+cooler)\b/gi, 'intercooler', /^Z/],
+  [/\bwater\s+pump\b/gi, 'coolant pump', /^ZX48U/],
+  [/\bmain\s+pump\b/gi, 'hydraulic pump', LOADER_KCM],
+  [/\bsteering\s+(?:control\s+)?unit\b/gi, 'orbitrol', LOADER_KCM],
+  [/\bsteering\s+(?:control\s+)?unit\b/gi, 'steering valve', LOADER_ZW],
+  [/\bboom\b(?!\s+kick)/gi, 'lift arm', LOADER_ZW],
+  [/\blift(?:ing)?\s+(?:arm\b(?:\s+(?=cylinder))?|(?=cylinder))/gi, 'boom ', LOADER_KCM],
+];
+
+export const namaManual = (teks: string, model: string): string =>
+  NAMA_MANUAL.reduce((t, [pola, nama, unit]) => unit.test(model) ? t.replace(pola, nama) : t, teks).replace(/ {2,}/g, ' ').trim();
 
 export function manualTerms(q: string): string {
   return /\bmain\s+pump\b/i.test(q) && /\b(?:weight|berat|removal|installation|install|disassembl\w*|assembl\w*|lifting)\b/i.test(q)

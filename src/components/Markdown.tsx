@@ -1,6 +1,8 @@
-import ReactMarkdown, { type Components } from 'react-markdown';
+import { memo } from 'react';
+import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
+import { splitBlocks } from '../lib/streamBlocks';
 
 const SANITIZE_SCHEMA = {
   ...defaultSchema,
@@ -20,12 +22,13 @@ const SANITIZE_SCHEMA = {
   protocols: { href: ['http', 'https', 'mailto', 'tel'] },
 };
 
+const REMARK = [remarkGfm];
+const REHYPE: Options['rehypePlugins'] = [[rehypeSanitize, SANITIZE_SCHEMA]];
+
+const Block = memo(function Block({ text, components }: { text: string; components?: Components }) {
+  return <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE} components={components}>{text}</ReactMarkdown>;
+});
+
 export default function Markdown({ children, components }: { children: string; components?: Components }) {
-  return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      rehypePlugins={[[rehypeSanitize, SANITIZE_SCHEMA]]}
-      components={components}
-    >{children}</ReactMarkdown>
-  );
+  return splitBlocks(children).map((text, i) => <Block key={i} text={text} components={components} />);
 }

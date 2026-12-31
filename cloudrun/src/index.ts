@@ -1,5 +1,6 @@
 export { runWithDeps, newUsage } from './deps';
-export { stage, instrumentDeps } from './telemetry';
+export { siapkanUnit } from './siap';
+export { stage, instrumentDeps, ringkasTahap } from './telemetry';
 export type { Deps, Usage } from './deps';
 export {
   generateResponse,
@@ -7,10 +8,10 @@ export {
   MODEL,
   INTENT_MODEL,
 } from './orchestrator';
-export { boundLiveHistory, liveLookupQuestion, ringkasUntukSuara, panduanSuara } from './liveContext';
+export { boundLiveHistory, liveAmbiguous, liveLookupQuestion, ringkasUntukSuara, panduanSuara } from './liveContext';
 export { detectLang } from './templates';
 export { UNIT_MODELS } from './types';
-export { fetchHexParts } from './rag';
+export { fetchHexParts, fotoDiJawaban } from './rag';
 export { FALLBACK_MODELS, namaModel } from './vertex';
 export type {
   UnitModel, Message, InlineImage, AgentEvent, ManualFigureRef,

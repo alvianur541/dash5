@@ -46,6 +46,28 @@ export function evidenceBlocks(content: string, role: EvidenceRole = 'retrieved'
   if (remainder) return [evidenceFor(content, role)];
   return matches.length ? matches.map(d => ({ ...d, evidence_role: role === 'retrieved' ? d.evidence_role : role })) : [evidenceFor(content, role)];
 }
+export function evidenceDocuments(content: string): EvidenceDocument[] {
+  if (!content) return [];
+  try {
+    return [...(records.get(deps())?.values() ?? [])].filter(d => d.document_id != null && d.content.length > 0
+      && (content.includes(d.content) || (d.content.length > 400 && content.includes(d.content.slice(0, 400)))));
+  } catch { return []; }
+}
+const rapat = (teks: string): string => teks.trim().replace(/\s+/g, ' ');
+const KEPALA_DOKUMEN_RE = /^(?:Section|Topic)\s*:/i;
+
+export function tanpaUlangan<T extends { content: string } & Partial<Pick<EvidenceDocument, 'model' | 'source' | 'document' | 'section'>>>(docs: readonly T[]): T[] {
+  const rows = docs.map(d => d.content.split('\n').map(rapat).filter(Boolean));
+  const bodies = rows.map(lines => lines.filter(line => !KEPALA_DOKUMEN_RE.test(line)).join('\n'));
+  const judul = rows.map(lines => lines.filter(line => KEPALA_DOKUMEN_RE.test(line))
+    .map(line => line.replace(/ - inti$/, '')).join('\n'));
+  return docs.filter((_, i) => !bodies[i] || !bodies.some((other, j) => j !== i && judul[i] === judul[j]
+    && docs[i].model === docs[j].model && docs[i].source === docs[j].source && docs[i].document === docs[j].document
+    && docs[i].section === docs[j].section
+    && (other.length > bodies[i].length || (other === bodies[i] && j < i))
+    && `\n${other}\n`.includes(`\n${bodies[i]}\n`)));
+}
+
 export const assembleEvidence = (docs: readonly EvidenceDocument[]): string => docs.map(d => d.content).join('\n\n---\n\n');
 export function weakestConfidence(values: Array<Confidence | undefined>): Confidence {
   if (!values.length || values.some(v => !v || v === 'unknown')) return 'unknown';

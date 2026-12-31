@@ -40,9 +40,17 @@ test('URL relatif /supabase memakai domain halaman sendiri (tanpa CORS)', async 
   assert.equal(api.resolveSupabaseUrl(undefined, 'https://app.dash5.id'), undefined);
 });
 
+test('alamat /supabase di setelan build dialihkan ke jalur Google, alamat lain tetap', async () => {
+  const { api } = await load({}, 'https://app.dash5.id');
+  assert.equal(api.alamatData('/supabase'), '/api/google');
+  assert.equal(api.alamatData('/supabase/'), '/api/google');
+  assert.equal(api.alamatData('https://apps.contoh.co.id/supabase'), 'https://apps.contoh.co.id/supabase');
+  assert.equal(api.alamatData(undefined), undefined);
+});
+
 test('login lama tetap berlaku saat alamat Supabase pindah domain', async () => {
   const { values } = await load(
-    { VITE_SUPABASE_URL: '/supabase', VITE_SUPABASE_ANON_KEY: 'anon' },
+    { VITE_SUPABASE_URL: 'https://app.dash5.id/supabase', VITE_SUPABASE_ANON_KEY: 'anon' },
     'https://app.dash5.id',
     { 'sb-dash5-auth-token': '{"access_token":"lama"}', 'dash-theme': 'dark' },
   );
@@ -53,10 +61,33 @@ test('login lama tetap berlaku saat alamat Supabase pindah domain', async () => 
 
 test('token yang sudah ada tidak ditimpa', async () => {
   const { values } = await load(
-    { VITE_SUPABASE_URL: '/supabase', VITE_SUPABASE_ANON_KEY: 'anon' },
+    { VITE_SUPABASE_URL: 'https://app.dash5.id/supabase', VITE_SUPABASE_ANON_KEY: 'anon' },
     'https://app.dash5.id',
     { 'sb-app-auth-token': 'baru', 'sb-dash5-auth-token': 'lama' },
   );
   assert.equal(values.get('sb-app-auth-token'), 'baru');
   assert.equal(values.get('sb-dash5-auth-token'), 'lama');
+});
+
+test('jalur Google memakai kunci login sendiri dan tidak mengambil login Supabase', async () => {
+  const { api, values } = await load(
+    { VITE_SUPABASE_URL: '/api/google', VITE_SUPABASE_ANON_KEY: 'anon' },
+    'https://app.dash5.id',
+    { 'sb-app-auth-token': 'supabase' },
+  );
+  assert.equal(api.kunciSesi('https://app.dash5.id/api/google'), 'sb-app-google-auth-token');
+  assert.equal(api.kunciSesi('https://app.dash5.id/supabase'), 'sb-app-auth-token');
+  assert.equal(api.kunciSesi(undefined), undefined);
+  assert.equal(values.has('sb-app-google-auth-token'), false);
+  assert.equal(values.get('sb-app-auth-token'), 'supabase');
+});
+
+test('kembali ke Supabase tidak mengambil login Google', async () => {
+  const { values } = await load(
+    { VITE_SUPABASE_URL: 'https://app.dash5.id/supabase', VITE_SUPABASE_ANON_KEY: 'anon' },
+    'https://app.dash5.id',
+    { 'sb-app-google-auth-token': 'google' },
+  );
+  assert.equal(values.has('sb-app-auth-token'), false);
+  assert.equal(values.get('sb-app-google-auth-token'), 'google');
 });

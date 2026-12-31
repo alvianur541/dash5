@@ -33,6 +33,21 @@ module.exports = async () => {
   const d2 = { ...d, meta: {}, stream: (_b, model, onChunk) => { m2.push(model); return new Promise(res => setTimeout(() => { onChunk({ text: 'Utama.', usageMetadata: USAGE, live: true, finishReason: 'STOP' }); res(); }, 10)); } };
   const r2 = await runWithDeps(d2, () => callProxyStream(BODY, () => {}));
   t(r2 === 'Utama.' && m2.join() === UTAMA, 'model utama yang cepat tidak memicu cadangan');
+  const stalled = { ...d, meta: {}, stream: (body, model, send, opts) => model === UTAMA
+    ? new Promise(() => {}) : d.stream(body, model, send, opts) };
+  const r3 = await runWithDeps(stalled, () => Promise.race([
+    callProxyStream(BODY, () => {}), new Promise(resolve => setTimeout(() => resolve('timeout'), 800)),
+  ]));
+  t(r3 === 'Jawaban cadangan.', 'final tidak menunggu koneksi kalah yang mengabaikan abort');
+  const m4 = [];
+  const busy = { ...d, meta: {}, stream: (_body, model, send) => {
+    m4.push(model);
+    if (model === UTAMA) { send({ error: 'busy', code: 429 }); return Promise.resolve(); }
+    return new Promise(resolve => setTimeout(() => { send({ text: 'Selesai.', finishReason: 'STOP' }); resolve(); }, 140));
+  } };
+  const r4 = await runWithDeps(busy, () => callProxyStream(BODY, () => {}));
+  t(r4 === 'Selesai.' && m4.filter(m => m === UTAMA).length === 1, 'tidak mengulang hedge ke model yang baru 429');
+  resetPemutus();
   delete process.env.HEDGE_MS;
   return done();
 };

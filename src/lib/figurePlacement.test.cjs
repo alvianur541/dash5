@@ -6,9 +6,19 @@ const { transformSync } = require('esbuild');
 const vm = require('node:vm');
 const context = { module: { exports: {} } };
 vm.runInNewContext(transformSync(readFileSync(path.join(__dirname, 'figurePlacement.ts'), 'utf8'), { loader: 'ts', format: 'cjs' }).code, context);
-const { placeFigures, uniqueFigures, figureTokens } = context.module.exports;
+const { placeFigures, uniqueFigures, figureTokens, citedFigure } = context.module.exports;
 
 const fig = (title, kind = 'component') => ({ id: title, title, kind, storagePath: `p/${title}`, kategori: 'WORKSHOP MANUAL', docName: 'WM', pageNum: 1, width: 10, height: 10 });
+
+test('rujukan hanya membuka satu gambar dengan dokumen dan halaman yang pasti', () => {
+  const a = { ...fig('A'), docName: 'Workshop Manual', pageNum: 7 };
+  const b = { ...fig('B'), docName: a.docName, pageNum: 70 };
+  assert.equal(citedFigure('Sumber: Workshop Manual — Hal. 7', [a, b]), a);
+  assert.equal(citedFigure('Workshop Manual, page 70', [a, b]), b);
+  assert.equal(citedFigure('Manual, hal. 7', [a]), undefined);
+  assert.equal(citedFigure('Workshop Manual, hal. 7–8', [a]), undefined);
+  assert.equal(citedFigure('Workshop Manual, hal. 7', [a, { ...b, pageNum: 7 }]), undefined);
+});
 const JAWAB = [
   'Berikut urutan pembongkaran swing motor sesuai Workshop Manual.',
   '### Persiapan\n- Kuras oli dan siapkan special tool.',

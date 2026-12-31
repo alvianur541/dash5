@@ -24,6 +24,7 @@ export interface VRequest {
     maxOutputTokens?: number;
     temperature?: number;
     responseMimeType?: string;
+    responseSchema?: { type: 'ARRAY'; items: { type: 'INTEGER' }; maxItems: string };
     thinkingConfig?: { thinkingLevel: ThinkingLevel };
   };
 }
@@ -68,6 +69,7 @@ export function resetUsage(): void {
   u.input = 0; u.output = 0; u.calls = 0; u.thinking = 0; u.cached = 0;
 }
 const HARGA_MODEL: Record<string, { in: number; out: number }> = {
+  'gemini-helium': { in: 1.50, out: 7.50 },
   'gemini-4-hydrogen': { in: 1.50, out: 7.50 },
   'gemini-3.8-flash': { in: 1.50, out: 7.50 },
   'gemini-3.7-flash': { in: 1.50, out: 7.50 },
@@ -77,15 +79,19 @@ const HARGA_MODEL: Record<string, { in: number; out: number }> = {
 };
 const HARGA_DEFAULT = { in: 1.50, out: 7.50 };
 
-export function biayaPanggilan(model: string | undefined, input = 0, outputPlusThinking = 0, cached = 0): number {
-  const h = (model && HARGA_MODEL[model]) || HARGA_DEFAULT;
+export function biayaPanggilan(model: string | undefined, input = 0, outputPlusThinking = 0, cached = 0, trafficType?: string, location?: string): number {
+  const priority = trafficType === 'ON_DEMAND_PRIORITY';
+  const h = model === 'gemini-helium' && location === 'us'
+    ? (priority ? { in: 2.97, out: 14.85 } : { in: 1.65, out: 8.25 })
+    : model === 'gemini-helium' && priority ? { in: 2.70, out: 13.50 } : (model && HARGA_MODEL[model]) || HARGA_DEFAULT;
+  const cacheRate = model === 'gemini-helium' ? 0.05 : 0.1;
   const c = Math.min(cached, input);
-  return ((input - c) * h.in + c * h.in * 0.1 + outputPlusThinking * h.out) / 1e6;
+  return ((input - c) * h.in + c * h.in * cacheRate + outputPlusThinking * h.out) / 1e6;
 }
 
-export function addUsage(input?: number, output?: number, thoughts?: number, cached?: number, model?: string): void {
+export function addUsage(input?: number, output?: number, thoughts?: number, cached?: number, model?: string, trafficType?: string, location?: string): void {
   const u = deps().usage;
-  u.cost = (u.cost || 0) + biayaPanggilan(model, input || 0, (output || 0) + (thoughts || 0), cached || 0);
+  u.cost = (u.cost || 0) + biayaPanggilan(model, input || 0, (output || 0) + (thoughts || 0), cached || 0, trafficType, location);
   u.input    += input || 0;
   u.output   += (output || 0) + (thoughts || 0);
   u.thinking += thoughts || 0;
@@ -97,7 +103,7 @@ export async function callProxy(body: VRequest, enableGoogleSearch = false, mode
   const modelUsed = modelOverride ?? MODEL;
   const json = await deps().generate(clampThinking(body, modelUsed), modelUsed, enableGoogleSearch);
   const u = json?.usageMetadata ?? {};
-  addUsage(u.promptTokenCount, u.candidatesTokenCount, u.thoughtsTokenCount, u.cachedContentTokenCount, modelUsed);
+  addUsage(u.promptTokenCount, u.candidatesTokenCount, u.thoughtsTokenCount, u.cachedContentTokenCount, modelUsed, u.trafficType);
   return json as VResponse;
 }
 

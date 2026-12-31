@@ -1,9 +1,10 @@
 import { UNIT_MODELS } from './types';
+import { outOfScope } from './scope';
 
 export type Lang = 'id' | 'en';
 
 const EN_RE = /\b(what|who|whose|how|why|when|where|which|could|would|should|do|does|did|is|are|was|were|please|tell|explain|show|about|the|and|for|i|i[’']m|i[’']ve|i[’']ll|i[’']d|am|it|it[’']s|its|my|this|that|these|have|has|had|been|not|still|so|you|your|we|they|with|to|of|but|if|there|already|using|checked|need|want|will|english)\b/gi;
-const ID_RE = /\b(apa|siapa|kenapa|mengapa|gimana|bagaimana|kapan|dimana|yang|itu|ini|nggak|ngga|tidak|bisa|tolong|kamu|aku|saya|untuk|dari|dengan|kalau|sudah|belum|saat|pakai|pake|ganti|masih|udah|gak|enggak|aja|dong|nih|sih|kok|ada|mau|coba|cek|harus|lagi|juga|atau|kalo|klo|dan|berapa|brp|pada|di|ke|semua|hasil|jika|jadi|terus|tapi|karena|nilai|apakah|mana|nya|kadang|terkadang|sering|selalu|ketika|setelah|sesudah|sebelum|sedang|kabel|mesin|nyala|mati|hidup|putus|bocor|lambat|lemah|tekanan|unitnya|seperti|sama)\b/gi;
+const ID_RE = /\b(cek(?:kan|in)|cari(?:kan|in)?|tampil(?:kan|in)|kirim(?:kan|in)?|harga(?:nya|ny)?|berat(?:nya|ny)?|enggak|apa|siapa|kenapa|mengapa|gimana|bagaimana|kapan|dimana|yang|itu|ini|nggak|ngga|tidak|bisa|tolong|kamu|aku|saya|untuk|dari|dengan|kalau|sudah|belum|saat|pakai|pake|ganti|masih|udah|gak|enggak|aja|dong|nih|sih|kok|ada|mau|coba|cek|harus|lagi|juga|atau|kalo|klo|dan|berapa|brp|pada|di|ke|semua|hasil|jika|jadi|terus|tapi|karena|nilai|apakah|mana|nya|kadang|terkadang|sering|selalu|ketika|setelah|sesudah|sebelum|sedang|kabel|mesin|nyala|mati|hidup|putus|bocor|lambat|lemah|tekanan|unitnya|seperti|sama)\b/gi;
 
 const hitung = (re: RegExp, t: string) => t.match(re)?.length ?? 0;
 
@@ -35,8 +36,8 @@ function pick<T>(lang: Lang, opts: { id: T; en: T }): T {
 
 export function langDirective(lang: Lang): string {
   return pick(lang, {
-    id: '[BAHASA: Teknisi menulis dalam bahasa Indonesia. Tulis SELURUH jawaban dalam bahasa Indonesia, walau jawaban sebelumnya berbahasa lain. Istilah teknis (nama komponen, part, sistem, gejala, besaran ukur, item monitor) TETAP English persis seperti di manual/katalog — jangan diterjemahkan dan jangan diberi padanan Indonesia. Salin part number, kode, angka, dan satuan persis.]',
-    en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English — headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly. Fixed labels from the instructions MUST be in English too: price table `| Part Number | Part Name | Qty | Price | Remarks |`; price status cells `Not available` / `Check failed, please resend` / `Type the PN to check`; note lines `Price source: Hexindoparts.com` and `Prices exclude VAT.`; promo dates in English (e.g. 5 November 2026 – 31 December 2026); check-step labels **Preparation**, **Condition**, **How to check**, **Result and action**; fault code labels **Description** · **Condition** · **Symptom on unit** · **Manual action**, headings `## Code X` and `### Check steps`.]',
+    id: '[BAHASA: Teknisi menulis dalam bahasa Indonesia. Narasi, kata kerja, dan penjelasan dalam bahasa Indonesia. Pertahankan technical terms dan nama component dalam English sesuai manual di semua bagian, termasuk heading, tabel, penyebab, langkah, hasil dan kesimpulan. Contoh: swing motor, swing bearing, pilot pressure, case drain, internal leakage, fatigue crack. Pertahankan istilah itu sampai kalimat terakhir, termasuk saat menjelaskan alasan: pump, valve, parking brake, hydraulic circuit. Jangan terjemahkan nama atau membuat padanan ganda. Salin part number, kode, angka, dan satuan persis.]',
+    en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English — headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly. Fixed labels from the instructions MUST be in English too: price table `| Part Number | Part Name | Qty | Price | Remarks |`; price status cells `Not available` / `Check failed, please resend` / `Type the PN to check`; note line `Price source: Hexindoparts.com`; promo dates in English (e.g. 5 November 2026 – 31 December 2026); check-step labels **Before you start**, **Standard**, **If normal**, **If out of standard**, heading `### Next: check …`; fault code labels **Description** · **Condition** · **Symptom on unit** · **Manual action**, headings `## Code X` and `### Check steps`.]',
   });
 }
 
@@ -147,24 +148,12 @@ export function foreignModelTemplate(foreign: string, activeModel: string, lang:
       : `I don't have the **${foreign}** manual in my system yet. I only hold data for: ${UNIT_MODELS.join(', ')}.\n\nI can't help diagnose that unit — my answers have to come from the official manual, not guesswork.\n\nAnything you'd like to check on **${activeModel}**?`;
   }
   return supported
-    ? `Pertanyaan kamu soal **${foreign}**, tapi chat ini di-set ke **${activeModel}**.\n\nGanti dulu unitnya ke ${foreign}, baru aku bisa jawab dari manual unit itu.\n\nAda yang mau dicek di ${activeModel}?`
-    : `Manual **${foreign}** belum ada di sistemku. Aku cuma pegang data unit: ${UNIT_MODELS.join(', ')}.\n\nAku ngga bisa bantu diagnosa unit itu — jawabanku harus dari manual resmi, bukan kira-kira.\n\nAda yang mau dicek di **${activeModel}**?`;
+    ? `Pertanyaan kamu soal **${foreign}**, tapi chat ini di-set ke **${activeModel}**.\n\nGanti dulu unitnya ke ${foreign} supaya saya bisa menjawab dari manual unit itu.`
+    : `Manual **${foreign}** belum tersedia. Unit yang bisa saya bantu: ${UNIT_MODELS.join(', ')}.\n\nJawaban saya harus berdasarkan manual resmi, jadi unit lain belum bisa saya bantu.`;
 }
 
-export function offTopicTemplate(query = '', history: { role: string; content: string }[] = [], hint?: Lang | null): string {
-  const lang = sessionLang(query, history, hint);
-  const pilih = <T,>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
-  if (lang === 'en') {
-    return pilih([
-      "Ha, that one's not in my manuals — I only know the unit: fault codes, troubleshooting, specs, parts.",
-      "Can't help with that one, sorry. Unit stuff though — codes, troubleshooting, specs, parts — I'm on it.",
-    ]);
-  }
-  return pilih([
-    'Wah, kalau itu aku nggak pegang datanya — urusanku cuma seputar unit: fault code, troubleshooting, spec, sama parts.',
-    'Yang itu di luar bahanku. Kalau soal unit — kode error, troubleshooting, spec, atau parts — silakan.',
-    'Aku nggak bisa jawab yang itu, datanya cuma manual unit. Ada yang lagi rewel di unitnya?',
-  ]);
+export function offTopicTemplate(query = '', history: { role: string; content: string }[] = [], hint?: Lang | null, model: string = ''): string {
+  return outOfScope(model)[sessionLang(query, history, hint)];
 }
 
 export const RAG_LABEL = {
@@ -174,28 +163,37 @@ export const RAG_LABEL = {
 
 export const FALLBACK_RESPONSE = 'Maaf, AI tidak berhasil menyusun jawaban kali ini (respons server terlalu lama). Kirim ulang pertanyaanmu.';
 
+const TANPA_DAFTAR_SITUS = '\n- Jangan menulis daftar situs, tautan atau baris sumber web di jawaban.';
+
 export const EXTERNAL_DIRECTIVE = (model: string): string =>
   `[SUMBER EKSTERNAL] Bukti manual ${model} belum cukup; jawab pakai prinsip teknik umum + penelusuran web:
-- Nyatakan sekali di awal ini rujukan umum industri, bukan manual resmi ${model}.
-- DILARANG menulis angka ukur/spec unit (torque, tekanan, PN, clearance, resistansi, tegangan, fault code); beri metode pembanding komponen kembaran + rujuk Technical Support Department.
+- Nyatakan sekali, dalam satu kalimat pendek, bahwa ini pengetahuan umum dan bukan dari manual resmi ${model}.
+- DILARANG menulis angka ukur/spec unit (torque, tekanan, PN, clearance, resistansi, tegangan, fault code); jangan menyusun tes dari web; rujuk Technical Support Department.
 - Fokus: prinsip kerja, diagnosa aman, penyebab probable; sintesiskan ringkas ala rekan teknisi.
-- Cara mencari: kata kunci English komponen persis manual + tipe unit/engine; utamakan situs pabrikan (Hitachi, Isuzu, Yanmar, OEM) & training teknis; abaikan forum/marketplace/video dan merk lain.`;
+- Cara mencari: kata kunci English komponen persis manual + tipe unit/engine; utamakan situs pabrikan (Hitachi, Isuzu, Yanmar, OEM) & training teknis; abaikan forum/marketplace/video dan merk lain.${TANPA_DAFTAR_SITUS}`;
+
+export const COMPANY_DIRECTIVE =
+  `[INFO PERUSAHAAN — telusuri Google Search] Pertanyaan tentang Hexindo Adiperkasa (cabang, alamat, kontak, jam buka, layanan, program), Hitachi Construction Machinery, LANDCROS, ConSite, atau Global e-Service. Info ini boleh untuk semua penanya, termasuk customer.
+- Utamakan situs resmi: hexindo-tbk.co.id, hitachicm.com dan situs resmi Hitachi lainnya. Media berita besar boleh untuk berita; abaikan forum, marketplace dan media sosial.
+- Alamat, nomor telepon, email dan jam buka ditulis PERSIS seperti di sumber. DILARANG menebak, melengkapi atau mengarang nomor/alamat. Kalau sumber tidak memuatnya, katakan belum ketemu dan arahkan ke hexindo-tbk.co.id atau kantor Hexindo terdekat.
+- Alamat cabang: nama cabang tebal, lalu alamat, telepon dan email sebagai butir pendek. Jawab ringkas, tanpa paragraf pengantar panjang.
+- Jangan memberi data teknis unit (angka spesifikasi, prosedur, fault code) dari web dalam jawaban ini.${TANPA_DAFTAR_SITUS}`;
 
 export const HYBRID_DIRECTIVE = (model: string, lemah: boolean): string =>
   `[SUMBER EKSTERNAL — PELENGKAP] Boleh telusuri web untuk melengkapi data manual di atas. ${lemah
     ? 'Data manual di atas hanya yang PALING DEKAT dan relevansinya rendah: pakai bagian yang cocok saja, nyatakan apa yang belum ketemu.'
     : 'Kalau data manual di atas sudah menjawab pertanyaannya, JANGAN menelusuri web dan jangan menambah info luar.'}
 - Manual ${model} selalu menang. Angka, standar ukur, PN, torque, tekanan, fault code, dan urutan prosedur HANYA dari data manual di atas — web tidak boleh mengisi/mengubah angka.
-- Web hanya untuk prinsip kerja, arti istilah, penyebab umum, atau cek aman yang tidak tertulis.
+- Web hanya untuk prinsip kerja, arti istilah, atau kemungkinan penyebab umum, bukan langkah tes tambahan.
 - Cara mencari: kata kunci English komponen manual + tipe unit/engine; utamakan situs pabrikan & training teknis; abaikan forum/marketplace/video.
-- Pisahkan sumber: manual tetap bersitasi manual; web ditaruh sesudahnya di bawah **Rujukan umum (bukan manual ${model}):** singkat. Tidak ada sumber andal → jawab dari manual saja.`;
+- Pisahkan sumber: manual tetap bersitasi manual; web ditaruh sesudahnya di bawah **Rujukan umum (bukan manual ${model}):** singkat. Tidak ada sumber andal → jawab dari manual saja.${TANPA_DAFTAR_SITUS}`;
 
 export const webPelengkap = (): 'off' | 'low' | 'medium' => {
   const v = (process.env.WEB_PELENGKAP ?? 'low').toLowerCase();
   return v === 'off' || v === 'medium' ? v : 'low';
 };
 
-export function barisSumberWeb(sumber: Array<{ title?: string; uri?: string }> | undefined, lang: 'id' | 'en'): string {
+export function situsWeb(sumber: Array<{ title?: string; uri?: string }> | undefined): string[] {
   const nama = (sumber ?? []).map(s => {
     const t = (s.title ?? '').trim().toLowerCase().replace(/^www\./, '');
     if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(t)) return /(?:^|\.)google\.com$|vertexaisearch/.test(t) ? '' : t;
@@ -204,6 +202,5 @@ export function barisSumberWeb(sumber: Array<{ title?: string; uri?: string }> |
       return /vertexaisearch|googleusercontent|google\.com$/.test(h) ? '' : h;
     } catch { return ''; }
   }).filter(Boolean);
-  const unik = [...new Set(nama)].slice(0, 4);
-  return unik.length ? `${lang === 'en' ? 'Web references' : 'Rujukan web'}: ${unik.join(' · ')}` : '';
+  return [...new Set(nama)].slice(0, 4);
 }

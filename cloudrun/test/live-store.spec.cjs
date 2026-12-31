@@ -41,3 +41,12 @@ test('technical lookups from Live are tagged live_tool in usage_logs', async () 
   await catatPemakaian(req, { requestId: 'r', userName: 'T', unit: 'ZW140', usage: { input: 1, output: 1, calls: 1 }, meta: { route: 'rag_found' }, biaya: 0 });
   assert.deepEqual(plain[0].body.tools_used, ['rag_found']);
 });
+
+test('stage timing summary is appended to usage_logs.tools_used so latency can be audited from Supabase', async () => {
+  const calls = capture();
+  await catatPemakaian(req, { requestId: 'r', userName: 'T', unit: 'ZX48U-5A', usage: { input: 1, output: 1, calls: 1 },
+    meta: { route: 'rag_found', confidence: 'medium', modelUsed: 'gemini-3.7-flash', hedgesStarted: 1 },
+    tahap: ['t:intent:820', 't:db_search:1400', 't:rerank:950', 't:pre_model:5300', 't:stream_calls:2'], biaya: 0 });
+  assert.deepEqual(calls[0].body.tools_used, ['rag_found', 'medium', 'gemini-3.7-flash', 'hedge_started:1',
+    't:intent:820', 't:db_search:1400', 't:rerank:950', 't:pre_model:5300', 't:stream_calls:2']);
+});

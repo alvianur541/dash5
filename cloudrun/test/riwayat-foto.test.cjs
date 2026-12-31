@@ -1,4 +1,4 @@
-const { lengkapiRiwayatFoto, resolveQuestion, selectFigures, pilihGambarKatalog, catatanKatalog, suite } = require('./helpers.cjs');
+const { lengkapiRiwayatFoto, catatKasus, blokKasus, resolveQuestion, selectFigures, pilihGambarKatalog, catatanKatalog, suite } = require('./helpers.cjs');
 
 const M = (role, content) => ({ id: String(Math.random()), role, content, timestamp: 0 });
 
@@ -12,11 +12,16 @@ module.exports = async function () {
     M('assistant', 'Keempat fault code ini mengindikasikan gangguan komunikasi CAN bus antara Monitor Controller dan ECF. ## Kode 13007-02 (13007-2) ...'),
   ];
   const isi = lengkapiRiwayatFoto(hist);
-  t(/^\[Foto dari teknisi\] kode 13007-2: Keempat fault code/.test(isi[2].content) && isi[0] === hist[0], 'pesan foto kosong diisi ringkasan jawaban AI sesudahnya (kode dirapikan), pesan lain tak disentuh', isi[2].content);
+  t(/^\[Foto dari teknisi\] kode 13007-02\. Dibaca AI: Keempat fault code/.test(isi[2].content) && isi[0] === hist[0], 'pesan foto kosong diisi bacaan AI sesudahnya, kode ditulis persis dan tidak kembar, pesan lain tak disentuh', isi[2].content);
   const raw = 'coba kirim gambar diagram dan connectrorny mna mna yg dicek';
   t(/COUNTERBALANCE/.test(resolveQuestion(raw, hist, 'ZX200-5G').text), 'sebelum: susulan sesudah foto tersambung ke pertanyaan counterbalance (kasus 18 Nov)');
   const sesudah = resolveQuestion(raw, isi, 'ZX200-5G').text;
   t(/CAN bus/.test(sesudah) && !/COUNTERBALANCE/.test(sesudah), 'sesudah: susulan tersambung ke topik foto (CAN bus / fault code)', sesudah.slice(0, 120));
+  const sapa = lengkapiRiwayatFoto([M('user', 'travel kiri lemah'), M('user', ''), M('assistant', 'Malam, Budi! Selang ini bocor dan seal-nya sudah rusak. Ganti dulu.')]);
+  t(/Dibaca AI: Selang ini bocor/.test(sapa[1].content), 'salam pembuka AI tidak dipakai sebagai isi foto', sapa[1].content);
+  t(!catatKasus(sapa, 'terus gimana').fakta.length && !/bocor/.test(blokKasus(sapa, 'terus gimana')), 'tebakan AI dari foto tidak dicatat sebagai laporan teknisi', catatKasus(sapa, 'terus gimana').fakta.join(' | '));
+  const kodeFoto = lengkapiRiwayatFoto([M('user', ''), M('assistant', 'Monitor menampilkan `E: 1100` dan 00436-04. Mesin rusak.')]);
+  t(!catatKasus(kodeFoto, 'lanjut').fakta.length && kodeFoto[0].content.includes('00436-04'), 'kode AI tetap konteks foto, bukan laporan teknisi');
   t(lengkapiRiwayatFoto([M('user', ''), M('user', 'halo')])[0].content === '', 'foto tanpa jawaban AI sesudahnya → dibiarkan');
 
   const fig = (title, kategori = 'WORKSHOP MANUAL') => ({ id: title, kind: 'component', title, fig_code: null, doc_name: 'WM', kategori, page_num: 1, storage_path: `${title}.webp`,

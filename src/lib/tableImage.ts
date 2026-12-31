@@ -6,32 +6,51 @@ const CELL_PAD_Y = 9;
 const LINE_H = 21;
 const MIN_COL_W = 96;
 
-const INK = '#1A1915';
-const BODY_INK = '#33312C';
-const MUTED = '#6F6C63';
-const LINE = '#E3DFD6';
-const HEAD_BG = '#F3F0E9';
-const ACCENT = '#D97757';
+const INK = '#2D2D2D';
+const BODY_INK = '#2D2D2D';
+const LINE = '#DDDDDD';
+const HEAD_BG = '#F4F4F4';
+const ACCENT = '#FF6600';
 const PAPER = '#FFFFFF';
 
-const SANS = '"Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif';
+const SANS = '"Open Sans", "Helvetica Neue", Arial, sans-serif';
 const MONO = '"Geist Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace';
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9./-]{4,}$/i;
 const NUM_RE = /^(?:rp\.?\s*)?[\d.,%\s-]*\d[\d.,%\s-]*$/i;
 
 const LOGO_H = 26;
+const COMPANY = 'PT Hexindo Adiperkasa Tbk';
+const SHOP = 'Hexindoparts.com';
+const SHOP_H = 24;
+const TAG_PATH = 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42zM8 7.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z';
+
+function drawShop(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(17 / 24, 17 / 24);
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = 'round';
+  ctx.stroke(new Path2D(TAG_PATH));
+  ctx.restore();
+  ctx.fillStyle = INK;
+  ctx.font = font(600, 14);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(SHOP, x + 24, y + 9);
+  ctx.textBaseline = 'top';
+}
 
 function loadLogo(): Promise<HTMLImageElement | null> {
   return new Promise(resolve => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = '/haplogo.png';
+    img.src = '/landcros-logo-v1.svg';
   });
 }
 
-type TableImageOptions = { unit: string; notes?: string[] };
+type TableImageOptions = { unit: string };
 
 type Grid = { head: string[]; rows: string[][] };
 
@@ -133,11 +152,11 @@ export async function renderTablePng(table: HTMLTableElement, opts: TableImageOp
   grid.rows.forEach(r => measureRow(r, 400));
 
   probe.font = font(400, 13);
-  const noteLines = (opts.notes ?? []).filter(Boolean).flatMap(n => wrap(probe, n, tableW));
+  const fromShop = !!table.querySelector('.md-price-col');
 
   const headerH = 80;
   const tableH = rowH.reduce((a, b) => a + b, 0);
-  const footerH = noteLines.length ? 14 + noteLines.length * 19 : 0;
+  const footerH = fromShop ? 14 + SHOP_H : 0;
   const cardH = headerH + tableH + footerH + PAD;
 
   const canvas = document.createElement('canvas');
@@ -151,16 +170,16 @@ export async function renderTablePng(table: HTMLTableElement, opts: TableImageOp
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, cardW, cardH);
 
-  const stamp = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
   const logo = await loadLogo();
   ctx.fillStyle = INK;
-  if (logo) ctx.drawImage(logo, PAD, PAD + 4, LOGO_H * logo.naturalWidth / logo.naturalHeight, LOGO_H);
-  else { ctx.font = font(700, 15); ctx.fillText('HEXINDO', PAD, PAD + 8); }
-  ctx.font = font(600, 13);
-  ctx.fillText(opts.unit, cardW - PAD - ctx.measureText(opts.unit).width, PAD + 19);
-  ctx.fillStyle = MUTED;
-  ctx.font = font(400, 13);
-  ctx.fillText(stamp, cardW - PAD - ctx.measureText(stamp).width, PAD);
+  if (logo) {
+    const logoW = LOGO_H * logo.naturalWidth / logo.naturalHeight;
+    ctx.drawImage(logo, PAD, PAD - 4, logoW, LOGO_H);
+    ctx.font = font(700, 12);
+    if (PAD + logoW + LOGO_H / 2 + ctx.measureText(COMPANY).width + 120 < cardW - PAD) ctx.fillText(COMPANY, PAD + logoW + LOGO_H / 2, PAD + 3);
+  } else { ctx.font = font(700, 15); ctx.fillText('HEXINDO', PAD, PAD + 8); }
+  ctx.font = font(700, 15);
+  ctx.fillText(opts.unit, cardW - PAD - ctx.measureText(opts.unit).width, PAD + 1);
   ctx.fillStyle = ACCENT;
   ctx.fillRect(PAD, headerH - 14, tableW, 2);
 
@@ -188,12 +207,8 @@ export async function renderTablePng(table: HTMLTableElement, opts: TableImageOp
   drawRow(lineCache[0], rowH[0], true, grid.head);
   grid.rows.forEach((row, i) => drawRow(lineCache[i + 1], rowH[i + 1], false, row));
 
-  if (noteLines.length) {
-    y += 13;
-    ctx.fillStyle = MUTED;
-    ctx.font = font(400, 13);
-    noteLines.forEach((line, i) => ctx.fillText(line, PAD, y + i * 19));
-  }
+  y += 13;
+  if (fromShop) drawShop(ctx, PAD, y);
 
   return await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Gagal membuat gambar'))), 'image/png');

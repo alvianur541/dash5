@@ -2,8 +2,29 @@ export function createEchoGate(tailMs: number) {
   let until = 0;
   return {
     speakingUntil(t: number) { until = Math.max(until, t); },
-    cut(t: number) { until = t; },
+    cut(t: number) { until = t - tailMs; },
     open: (t: number) => t > until + tailMs,
+  };
+}
+export const BARGE_IN = { threshold: 0.05, holdMs: 300, gapMs: 150 };
+export function rms(samples: Float32Array): number {
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+  return samples.length ? Math.sqrt(sum / samples.length) : 0;
+}
+export function createBargeIn({ threshold, holdMs, gapMs } = BARGE_IN) {
+  let since = 0, last = 0;
+  return {
+    feed(level: number, t: number): boolean {
+      if (level >= threshold) {
+        if (!since || t - last > gapMs) since = t;
+        last = t;
+        return t - since >= holdMs;
+      }
+      if (since && t - last > gapMs) since = 0;
+      return false;
+    },
+    reset() { since = 0; last = 0; },
   };
 }
 export function louderOutput(ctx: BaseAudioContext, gain = 2.2): AudioNode {

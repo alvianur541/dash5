@@ -28,6 +28,12 @@ module.exports = async () => {
   const STALL = 60;
 
   {
+    const catat = pasangFetch([{ ms: STALL * 3 }, { ms: 5000 }]);
+    const res = await fetchAntiMacet('u', {}, null, 'uji', STALL, 2);
+    t(res.ke === 0 && catat.length === 2 && catat[1].dibatalkan, 'maksimal dua koneksi paralel per model saat streaming');
+  }
+
+  {
     const catat = pasangFetch([{ ms: 10 }]);
     const res = await fetchAntiMacet('u', {}, null, 'uji', STALL);
     await new Promise(r => setTimeout(r, STALL * 2));

@@ -26,6 +26,8 @@ module.exports = async function () {
   t(!adalahLaporan('berapa tekanan relief standar?') && !adalahLaporan('fungsi solenoid sg'), 'pertanyaan bukan laporan');
   t(!adalahLaporan('klo itu rusak gejalanya diunit gmna') && adalahLaporan('unload valve rusak'), 'gejala hipotetis dibedakan dari laporan kerusakan');
 
+  t(!adalahLaporan('kalau 25 MPa normal?') && adalahLaporan('kalau tadi diukur 25 MPa normal?') && adalahLaporan('tekanan 25 MPa'), 'pengandaian bukan hasil ukur, hasil yang sudah diukur tetap laporan');
+
   const banyak = H(...Array.from({ length: 30 }, (_, i) => (i % 2 ? 'Oke.' : `Hasil ukur titik ${i} terbaca ${i + 1} volt`)));
   t(catatKasus(banyak, 'lanjut').fakta.length === 8, 'paling banyak 8 fakta terbaru');
 

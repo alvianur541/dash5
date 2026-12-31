@@ -10,7 +10,8 @@ setGlobalDispatcher(new Agent({
 
 const orch = require('./dist/orchestrator.cjs');
 const { rateLimit, securityHeaders, verifyToken } = require('./server/auth');
-const { ALLOWED_MODELS, BASE64_RE, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, REQUEST_DEADLINE_MS, SUPABASE_ANON_KEY, SUPABASE_URL, UPSTREAM_TIMEOUT_MS, imageMagicMatches } = require('./server/config');
+const { ALLOWED_MODELS, BASE64_RE, HISTORY_MAX_CHARS, HISTORY_MAX_MSG, IMAGE_MAX_BYTES, IMAGE_MIME_ALLOWED, REQUEST_DEADLINE_MS, UPSTREAM_TIMEOUT_MS, imageMagicMatches } = require('./server/config');
+const { GOOGLE_AKTIF, alamatData, alamatUtama, kepalaData } = require('./server/alamat-data');
 const { _stat, catatLive, catatPemakaian, catatStat, registerMetrics, ringkasTanya } = require('./server/observability');
 const { embedQuery, getAccessToken, googleRerank, vertexFetch } = require('./server/upstream');
 const registerTranscribe = require('./server/transcribe');
@@ -18,14 +19,13 @@ const registerTranscribe = require('./server/transcribe');
 const ASK_MODELS = new Set(orch.UNIT_MODELS);
 
 const FIGURES_ON = process.env.ENABLE_MANUAL_FIGURES === 'true';
-const FIGURES_MODELS = new Set((process.env.MANUAL_FIGURES_MODELS ?? 'ZX200-5G,ZX48U-5A').split(',').map(s => s.trim()).filter(Boolean));
+const FIGURES_MODELS = new Set((process.env.MANUAL_FIGURES_MODELS ?? 'ZX200-5G,ZX48U-5A,ZX138MF-5G,ZX65USB-5A,ZW140,KCM 60ZV').split(',').map(s => s.trim()).filter(Boolean));
 const FIGURES_AUTO_ON_PN = process.env.MANUAL_FIGURES_AUTO_ON_PN === 'true';
 const FIGURES_AUTO = process.env.MANUAL_FIGURES_AUTO !== 'false';
 
 const WEB_EXCLUDE_DOMAINS = (process.env.WEB_EXCLUDE_DOMAINS
   ?? 'scribd.com,slideshare.net,studocu.com,manualslib.com,heavyequipmentforums.com,reddit.com,quora.com,youtube.com,facebook.com,instagram.com,tiktok.com,pinterest.com,alibaba.com,aliexpress.com,ebay.com,amazon.com,tokopedia.com,shopee.co.id,bukalapak.com')
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-const webExcludeDitolak = new Set();
 
 const UJI_MODEL = /^[a-z0-9.-]{3,60}$/.test(process.env.UJI_MODEL || '') ? process.env.UJI_MODEL : '';
 const UJI_MODEL_USERS = new Set((process.env.UJI_MODEL_USERS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
@@ -39,9 +39,11 @@ const smallJson = express.json({ limit: '1mb' });
 
 const bigJson   = express.json({ limit: '20mb' });
 
-app.use((req, res, next) => (BIG_BODY_PATHS.has(req.path) ? next() : smallJson(req, res, next)));
-
 securityHeaders(app);
+
+if (GOOGLE_AKTIF) require('./server/google').pasangGoogle(app);
+
+app.use((req, res, next) => (BIG_BODY_PATHS.has(req.path) ? next() : smallJson(req, res, next)));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 app.get('/v1/live/access', verifyToken, rateLimit, (req, res) => res.json({
@@ -53,6 +55,24 @@ registerMetrics(app);
 registerTranscribe(app, { verifyToken, rateLimit, bigJson });
 
 const { PostgrestClient } = require('@supabase/postgrest-js');
+const { antreanDb, buatFetchAntre } = require('./server/antrean-db');
+const { simpananDb } = require('./server/simpanan-db');
+const { korpusDb } = require('./server/korpus');
+
+function sesiTeknisi(token) {
+  const antre = buatFetchAntre(antreanDb, { tunda: 10_000 });
+  return { token, ambil: antre.fetch };
+}
+
+function pembacaKorpus(req) {
+  if (req.authUser.audience !== 'technician' || alamatData(req.authToken) !== alamatUtama()) return null;
+  const sesi = sesiTeknisi(req.authToken);
+  return (url, opsi, selama) => korpusDb.jawabTunggu(url, opsi, sesi, selama);
+}
+
+function pembacaManual(req) {
+  return req.authUser.audience === 'technician' && alamatData(req.authToken) === alamatUtama() ? korpusDb.manual : () => null;
+}
 
 function sseWrite(res, event, payload) {
   if (res.writableEnded) return;
@@ -62,7 +82,7 @@ function sseWrite(res, event, payload) {
 async function vertexStreamParsed(model, body, onChunk, signal, requestId) {
   const t0 = Date.now();
   let tHeader = 0, tChunk1 = 0;
-  const upstream = await vertexFetch(model, body, { stream: true, signal, label: '/v1/ask' });
+  const upstream = await vertexFetch(model, body, { stream: true, signal, label: '/v1/ask', requestId });
   tHeader = Date.now() - t0;
   if (!upstream.ok) {
     const errText = await upstream.text();
@@ -72,6 +92,7 @@ async function vertexStreamParsed(model, body, onChunk, signal, requestId) {
     onChunk({ error: `Upstream ${upstream.status} ${reason}`.trim(), code: upstream.status });
     return;
   }
+  const usHelium = model === 'gemini-helium' && upstream.url?.startsWith('https://aiplatform.us.rep.googleapis.com/');
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -108,6 +129,7 @@ async function vertexStreamParsed(model, body, onChunk, signal, requestId) {
         if (gm && Array.isArray(gm.webSearchQueries) && gm.webSearchQueries.length) {
           console.info('[web] rid=%s cari=%s', requestId, JSON.stringify(gm.webSearchQueries).slice(0, 300));
         }
+        if (usHelium && json.usageMetadata) json.usageMetadata.vertexLocation = 'us';
         onChunk({ text, usageMetadata: json.usageMetadata, live: true, finishReason: cand && cand.finishReason, sources });
       }
     }
@@ -116,11 +138,46 @@ async function vertexStreamParsed(model, body, onChunk, signal, requestId) {
   }
 }
 
+const sedangSiap = new Set();
+app.get('/v1/siap', verifyToken, async (req, res) => {
+  const unit = String(req.query.unit || '');
+  if (!ASK_MODELS.has(unit)) return res.status(400).json({ error: 'Model unit tidak dikenal' });
+  const alamat = alamatData(req.authToken);
+  if (req.authUser.audience !== 'technician' || !alamat || alamat !== alamatUtama() || sedangSiap.has(unit)) return res.sendStatus(204);
+  sedangSiap.add(unit);
+  const t0 = Date.now();
+  let siap = false;
+  try {
+    const gambar = FIGURES_ON && FIGURES_MODELS.has(unit);
+    siap = (await korpusDb.siapkan(unit, sesiTeknisi(req.authToken), gambar)).every(Boolean);
+    const antre = buatFetchAntre(antreanDb, { mulai: t0 + 10_000, korpus: pembacaKorpus(req) });
+    const supabase = new PostgrestClient(`${alamat}/rest/v1`, {
+      headers: kepalaData(req.authToken),
+      fetch: antre.fetch,
+    });
+    await orch.runWithDeps({ supabase, manual: pembacaManual(req), audience: 'technician', usage: orch.newUsage(), meta: {} }, () => orch.siapkanUnit(unit, gambar));
+    if (Date.now() - t0 > 500) console.info('[siap] %s %dms', unit, Date.now() - t0);
+  } catch (err) {
+    siap = false;
+    console.warn('[siap] %s gagal: %s', unit, err.message);
+  } finally {
+    sedangSiap.delete(unit);
+  }
+  res.sendStatus(siap ? 204 : 503);
+});
+
+const FOTO_LALU_MAKS_HURUF = 600_000;
+function bacaFotoLalu(a) {
+  if (!a || typeof a.mimeType !== 'string' || typeof a.data !== 'string' || a.data.length > FOTO_LALU_MAKS_HURUF) return null;
+  return IMAGE_MIME_ALLOWED.has(a.mimeType) && BASE64_RE.test(a.data) && imageMagicMatches(a.mimeType, a.data) ? { mimeType: a.mimeType, data: a.data } : null;
+}
+
 app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
   const b = req.body || {};
   const unit = typeof b.model === 'string' ? b.model : '';
   if (!ASK_MODELS.has(unit)) return res.status(400).json({ error: 'Model unit tidak dikenal' });
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return res.status(503).json({ error: 'Supabase belum dikonfigurasi' });
+  const alamat = alamatData(req.authToken);
+  if (!alamat) return res.status(503).json({ error: 'Database belum dikonfigurasi' });
 
   const rawName = (req.authUser.user_metadata && typeof req.authUser.user_metadata.display_name === 'string' && req.authUser.user_metadata.display_name.trim())
     || (typeof b.userName === 'string' ? b.userName : '');
@@ -144,6 +201,8 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     images.push({ mimeType: mime, data: a.data });
   }
 
+  const fotoLalu = images.length ? null : bacaFotoLalu(b.previousPhoto);
+
   const userInput = typeof b.userInput === 'string' ? b.userInput : '';
   if (userInput.length > HISTORY_MAX_CHARS) return res.status(413).json({ error: `Pertanyaan terlalu panjang (maks ${HISTORY_MAX_CHARS} karakter)` });
   if (!userInput.trim() && images.length === 0) {
@@ -163,18 +222,26 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
   let deadlineHit = false;
   const deadlineTimer = setTimeout(() => { deadlineHit = true; ctrl.abort(); }, REQUEST_DEADLINE_MS);
 
-  const supabase = new PostgrestClient(`${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1`, {
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${req.authToken}` },
+  const antre = buatFetchAntre(antreanDb, { signal: ctrl.signal, simpanan: req.authUser.audience === 'technician' ? simpananDb : null, korpus: pembacaKorpus(req),
+    onAntre: menunggu => sseWrite(res, 'agent_event', { event: { type: 'thinking', message: menunggu ? 'Sebentar, sedang antre…' : 'Antrean selesai' } }) });
+  const supabase = new PostgrestClient(`${alamat}/rest/v1`, {
+    headers: kepalaData(req.authToken),
+    fetch: antre.fetch,
   });
 
   const deps = {
     requestId,
     supabase,
+    manual: pembacaManual(req),
+    antreGambarMs: antre.antreGambarMs,
+    ramai: antre.ramai,
     thinkOverride: think,
     modelUji,
     langHint: ['id', 'en'].includes(b.lang) ? b.lang : undefined,
-    audience: req.authUser.app_metadata?.audience === 'customer' ? 'customer' : 'technician',
-    figures: { enabled: FIGURES_ON && b.source !== 'live' && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN, auto: FIGURES_AUTO },
+    fotoLalu,
+    audience: req.authUser.audience === 'technician' ? 'technician' : 'customer',
+    figures: { photoFault: FIGURES_ON && process.env.PHOTO_FAULT_FIGURES === 'true' && images.length > 0 && b.source !== 'live' && FIGURES_MODELS.has(unit),
+      unavailable: FIGURES_ON && b.source !== 'live' && !FIGURES_MODELS.has(unit), enabled: FIGURES_ON && (b.source !== 'live' || (process.env.LIVE_MANUAL_FIGURES === 'true' && req.authUser.audience === 'technician')) && images.length === 0 && FIGURES_MODELS.has(unit), autoOnPn: FIGURES_AUTO_ON_PN, auto: FIGURES_AUTO },
     usage: orch.newUsage(),
     meta: {},
     deadlineAt,
@@ -208,19 +275,10 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     stream: async (body, model, onChunk, opts = {}) => {
       if (!ALLOWED_MODELS.has(model) && model !== orch.INTENT_MODEL && model !== modelUji) throw new Error(`Model tidak diizinkan: ${model}`);
       const payload = { ...body };
-      const saring = opts.enableGoogleSearch && !webExcludeDitolak.has(model) && WEB_EXCLUDE_DOMAINS.length > 0;
+      const saring = opts.enableGoogleSearch && WEB_EXCLUDE_DOMAINS.length > 0;
       if (opts.enableGoogleSearch) payload.tools = [...(payload.tools || []), { googleSearch: saring ? { exclude_domains: WEB_EXCLUDE_DOMAINS } : {} }];
       const signal = opts.signal ? AbortSignal.any([opts.signal, ctrl.signal]) : ctrl.signal;
-      let ditolak = false;
-      await vertexStreamParsed(model, payload, c => {
-        if (saring && c.code === 400 && (!c.error || /exclude_domains|googleSearch|invalid|unknown/i.test(c.error))) { ditolak = true; return; }
-        onChunk(c);
-      }, signal, requestId);
-      if (ditolak) {
-        webExcludeDitolak.add(model);
-        console.warn('[web] exclude_domains ditolak model %s — pencarian diulang tanpa saringan situs', model);
-        await vertexStreamParsed(model, { ...body, tools: [...(body.tools || []), { googleSearch: {} }] }, onChunk, signal, requestId);
-      }
+      await vertexStreamParsed(model, payload, onChunk, signal, requestId);
     },
   };
 
@@ -243,6 +301,12 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     }, { process_first_request: processFirstRequest }));
     const totalMs = Date.now() - tMulai;
     const m = deps.meta;
+    const tahap = orch.ringkasTahap(m.stages);
+    const tunggu = Object.entries(antre.tungguMs()).map(([nama, ms]) => [nama, Math.round(ms)]);
+    tahap.unshift(...tunggu.filter(([, ms]) => ms >= 100).map(([nama, ms]) => `t:${nama}:${ms}`));
+    console.info('[timings] %s', JSON.stringify({ rid: requestId, auth_ms: req.authMs, ttft_ms: ttft,
+      total_ms: totalMs, hedge_started: m.hedgesStarted ?? 0, hedge_won: m.fallbackSebab === 'hedge',
+      grounding_unknown: m.groundingUnknown, figure_count: m.figures?.length ?? 0, tunggu: { ...Object.fromEntries(tunggu), gambar: Math.round(antre.antreGambarMs()) }, tahap }));
     const jawabanAkhir = modelUji && answer ? `${answer.trimEnd()}\n\nModel uji: ${m.modelUsed || '-'} · huruf pertama ${(ttft / 1000).toFixed(1)} dtk · selesai ${(totalMs / 1000).toFixed(1)} dtk` : answer;
     const biaya = deps.usage.cost || 0;
     console.info(
@@ -256,7 +320,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       (m.degraded ? ' degraded=1' : '') + (m.figureTrigger ? ` figs=${m.figureTrigger}` : ''),
       m.fallbackTo ? ` fallback=${m.fallbackTo}${m.fallbackSebab ? `(${m.fallbackSebab})` : ''}` : '');
     catatPemakaian(req, {
-      requestId, userName, unit, usage: deps.usage, meta: m,
+      requestId, userName, unit, usage: deps.usage, meta: m, tahap,
       ttft, totalMs, biaya, sessionId: typeof b.sessionId === 'string' ? b.sessionId.slice(0, 100) : null, source: b.source === 'live' ? 'live' : undefined,
     });
     catatStat(_stat.req, {
@@ -267,11 +331,13 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
     });
     const usulGambar = Array.isArray(m.figureSuggestions) ? m.figureSuggestions : [];
     if ((Array.isArray(m.figures) && m.figures.length) || usulGambar.length) sseWrite(res, 'figures', { figures: m.figures || [], suggestions: usulGambar });
+    const fotoPart = orch.fotoDiJawaban(m.partPhotos, jawabanAkhir);
     sseWrite(res, 'meta', {
       usage: deps.usage,
       model: deps.meta.modelUsed || orch.MODEL,
       cacheable: deps.meta.cacheable === true && !modelUji,
       full: jawabanAkhir,
+      ...(fotoPart.length ? { partPhotos: fotoPart } : {}),
     });
   } catch (err) {
     if (ctrl.signal.aborted && !deadlineHit) {
@@ -303,7 +369,7 @@ require('./server/live-voice').registerLiveVoice(server, {
     });
     if (!response.ok) throw new Error('Technical agent unavailable');
     const reader = response.body.getReader();
-    let buffer = '', answer = '', bytes = 0;
+    let buffer = '', answer = '', bytes = 0, visual = null;
     const decoder = new TextDecoder();
     try {
       while (true) {
@@ -316,12 +382,16 @@ require('./server/live-voice').registerLiveVoice(server, {
           let event;
           try { event = JSON.parse(line.slice(6)); } catch { continue; }
           if (event.ev === 'error') throw new Error('Technical agent failed');
+          if (event.ev === 'figures' && process.env.LIVE_MANUAL_FIGURES === 'true') {
+            visual = { figures: Array.isArray(event.figures) ? event.figures.slice(0, 4) : [],
+              figureSuggestions: Array.isArray(event.suggestions) ? event.suggestions.slice(0, 3) : [] };
+          }
           if (event.ev === 'meta' && typeof event.full === 'string') answer = event.full;
         }
       }
     } finally { await reader.cancel().catch(() => {}); }
     if (!answer.trim() || answer.length > 24000) throw new Error('No bounded answer');
-    return answer;
+    return visual ? { text: answer, ...visual } : answer;
   },
 });
 server.listen(PORT, () => {

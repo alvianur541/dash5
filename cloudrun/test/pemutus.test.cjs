@@ -35,6 +35,31 @@ module.exports = async () => {
   t(m4.join() === UTAMA, 'sesudah masa sakit habis → kembali ke model utama');
 
   resetPemutus();
+  process.env.HEDGE_MS = '40';
+  const diam = () => new Promise(() => {});
+  const m6 = [];
+  const macet = { ...deps(() => sehat, m6), stream: (_b, model, onChunk, { signal }) => {
+    m6.push(model);
+    if (model === UTAMA) { onChunk({ error: null }); return new Promise(res => { signal.addEventListener('abort', res); setTimeout(res, 20); }); }
+    for (const c of sehat) onChunk(c);
+    return Promise.resolve();
+  } };
+  await runWithDeps(macet, () => callProxyStream(BODY, () => {}));
+  const m7 = [];
+  const d7 = { ...deps(() => sehat, m7), stream: (_b, model, onChunk) => {
+    m7.push(model);
+    if (model === CADANGAN) return diam();
+    for (const c of sehat) onChunk(c);
+    return Promise.resolve();
+  } };
+  const r7 = await runWithDeps(d7, () => Promise.race([callProxyStream(BODY, () => {}), new Promise(res => setTimeout(() => res('timeout'), 900))]));
+  t(m6.join() === `${UTAMA},${CADANGAN}` && m7.join() === `${CADANGAN},${UTAMA}` && r7 === OK, `utama ditandai macet lalu cadangan ikut lambat → utama ditemani paralel (${m7.join(' → ')})`);
+  const m8 = [];
+  await runWithDeps(deps(() => sehat, m8), () => callProxyStream(BODY, () => {}));
+  t(m8.join() === UTAMA, 'utama yang sudah menjawab lagi langsung dianggap sehat');
+  delete process.env.HEDGE_MS;
+
+  resetPemutus();
   const m5 = [];
   const d5 = { ...deps(() => [{ error: 'AbortError: This operation was aborted' }], m5), aborted: () => true };
   let e5 = null;

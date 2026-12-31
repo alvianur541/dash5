@@ -1,4 +1,4 @@
-const { detectLang, sessionLang, offTopicTemplate, faultCodeNotFoundTemplate, partsNotFoundTemplate, foreignModelTemplate, ragErrorTemplate, suite } = require('./helpers.cjs');
+const { detectLang, sessionLang, offTopicTemplate, faultCodeNotFoundTemplate, partsNotFoundTemplate, foreignModelTemplate, ragErrorTemplate, SYSTEM_PROMPT_CASUAL, suite } = require('./helpers.cjs');
 
 const hasID = t => /\b(tidak|kamu|aku|yang|bisa|dari|kalau|dulu|ketemu|saya)\b/i.test(t);
 
@@ -34,10 +34,14 @@ module.exports = async function () {
   t(sessionLang('apa itu relief valve', histEN) === 'id', 'ganti bahasa di tengah sesi diikuti');
   t(sessionLang('halo', []) === 'id', 'tanpa riwayat -> default ID');
 
+  const offID = offTopicTemplate('Puncak tertinggi di dunia', [], null, 'ZX48U-5A');
+  t(/di luar bidang saya/.test(offID) && /pertanyaan teknis seputar unit Hitachi,/.test(offID) && !/nggak|cuma|rewel/.test(offID), 'penolakan ID: sopan, sebut bidangnya');
+  t(offID === offTopicTemplate('Gunung tertinggi di indonesia', [], null, 'ZX48U-5A') && /Hitachi\/KCM/.test(offTopicTemplate('siapa presiden', [], null, 'KCM 60ZV')), 'penolakan seragam, KCM menyebut KCM');
+  t(SYSTEM_PROMPT_CASUAL('ZX48U-5A').includes(offID), 'obrolan memakai kalimat penolakan yang sama');
   const offEN = offTopicTemplate('Who is the president of France?');
-  t(/\b(?:that one|unit)\b/.test(offEN) && !hasID(offEN), 'off-topic EN full English');
+  t(/outside my field/.test(offEN) && !hasID(offEN), 'off-topic EN full English');
   const offOK = offTopicTemplate('ok', [{ role: 'user', content: 'Who is the president of France?' }]);
-  t(/\b(?:that one|unit)\b/.test(offOK) && !hasID(offOK), 'off-topic mengikuti bahasa sesi');
+  t(/outside my field/.test(offOK) && !hasID(offOK), 'off-topic mengikuti bahasa sesi');
 
   const fcEN = faultCodeNotFoundTemplate('11006-2', 'ZX200-5G', 'en');
   t(/was not found/.test(fcEN) && !hasID(fcEN), 'fault-code EN full English');

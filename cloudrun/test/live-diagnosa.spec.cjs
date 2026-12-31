@@ -15,6 +15,7 @@ test('voice guidance: procedures are read one step at a time, reports get meanin
   assert.match(panduanSuara(PROSEDUR), /^\[PANDUAN SUARA\] Ini prosedur bertahap[\s\S]*HANYA langkah pertama/);
   assert.match(panduanSuara(LAPORAN), /^\[PANDUAN SUARA\] Ini tanggapan atas hasil cek[\s\S]*HANYA satu langkah berikutnya/);
   assert.equal(panduanSuara('Kapasitas tangki solar ZX200-5G 400 L (Operator Manual — Specifications).'), '');
+  assert.match(panduanSuara('Berarti pilot valve bukan penyebabnya.\n\n### Berikutnya: cek drainage swing motor\n1. Lepas hose drain.'), /arti hasilnya/);
   assert.equal(panduanSuara('1. Kapasitas tangki oli\n2. Kapasitas sistem'), '');
   assert.equal(panduanSuara('1. Controller\n2. Pressure sensor'), '');
   assert.match(panduanSuara('1. **Disconnect** the harness.\n2. Inspect the connector.'), /HANYA langkah pertama/);

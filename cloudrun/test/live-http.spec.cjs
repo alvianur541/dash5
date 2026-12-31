@@ -8,6 +8,7 @@ const { createRequire } = require('node:module');
 const { createHmac } = require('node:crypto');
 const { EventEmitter, once } = require('node:events');
 const { WebSocket } = require('ws');
+const { alamatUji, butuhAuth } = require('./alamat-uji.cjs');
 
 test('offline Aziz photo-analysis history seeds provider before ready and reaches caller-scoped HTTP tool', async () => {
  const real = createRequire(path.resolve(__dirname, '../server.js'));
@@ -18,7 +19,7 @@ test('offline Aziz photo-analysis history seeds provider before ready and reache
  const token = `${body}.${sign(body)}`;
  const auth = { exports: {} };
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../server/auth.js'), 'utf8'), {
-  module: auth, require: () => config, console, process, AbortSignal, Buffer,
+  module: auth, require: butuhAuth(config), console, process, AbortSignal, Buffer,
   fetch: async (_url, options) => {
    const t = options.headers.Authorization.slice(7), [h, p, s] = t.split('.');
    const valid = s === sign(`${h}.${p}`) && JSON.parse(Buffer.from(p, 'base64url')).exp > Date.now() / 1000;
@@ -34,6 +35,7 @@ test('offline Aziz photo-analysis history seeds provider before ready and reache
   require: name => {
    if (name === './server/auth') return auth.exports;
    if (name === './server/config') return config;
+   if (name === './server/alamat-data') return alamatUji(config);
    if (name === 'node:http') return { createServer: app => {
     server = http.createServer(app); const listen = server.listen.bind(server);
     server.listen = (_port, cb) => listen(0, '127.0.0.1', cb); return server;

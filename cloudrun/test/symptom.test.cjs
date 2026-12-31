@@ -1,4 +1,4 @@
-const { findSymptomSections, isSymptomQuery, resetSymptomIndex, wantsNumeric, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
+const { bacaPertanyaan, gejalaUntuk, kueriGejala, findSymptomSections, isSymptomQuery, resetSymptomIndex, wantsNumeric, generateResponseStream, runWithDeps, mockDeps, suite, USAGE } = require('./helpers.cjs');
 
 const E10 = 'Section: TROUBLESHOOTING E-10 - When traveling or operating front attachment\nModel: ZX200-5G\nKategori: TROUBLESHOOTING\nSymptom: When traveling or operating front attachment with engine running at slow idle, engine hunts.';
 const NGEDROP = 'Section: TROUBLESHOOTING HIDROLIK - Semua Gerakan Lemah / Tenaga Turun / Engine Ngedrop\nModel: ZX200-5G\nKategori: Circuit Diagram\nGejala: seluruh gerakan terasa lemah, engine ngedrop saat beban.';
@@ -66,11 +66,20 @@ module.exports = async function () {
     const { d } = mockDeps([[]], {
       supabase: fakeSupabase([E10, NGEDROP, KORELASI, INDEKS], calls),
       rerank: rankerBy({ 'E-10': 0.41, 'Engine Ngedrop': 0.18 }, seen),
+      audience: 'technician',
       generate: judge('[2]', asked),
     });
     const r = await run(d, 'ZX200-5G', ['engine speed drops when traveling', 'Rpm engine drop saat handle travel digerakkn'], 'Rpm engine drop saat handle travel digerakkn', 'Rpm engine drop');
     t(r.length === 1 && r[0] === NGEDROP, 'skor rendah (0,18) tapi dipilih verifikator → "Engine Ngedrop" disisipkan');
     t(seen.length === 2 && seen.includes('Rpm engine drop saat handle travel digerakkn'), 'kandidat dicari dengan kalimat Inggris DAN kalimat asli teknisi');
+    let schema;
+    d.generate = body => {
+      schema = body.generationConfig.responseSchema;
+      return judge('[[2],[1]]')(body);
+    };
+    const nested = await run(d, 'ZX200-5G', ['engine speed drops when traveling'], 'Rpm engine drop', 'Rpm engine drop');
+    t(schema?.type === 'ARRAY' && schema.items.type === 'INTEGER' && +schema.maxItems === 2, 'batasi output verifikasi ke indeks numerik');
+    t(nested[0] === NGEDROP && nested[1] === E10, 'verifikator: pertahankan kedua indeks dalam array tunggal bersarang');
     t(asked[0]?.includes('Engine Ngedrop') && !asked[0]?.includes('CORRELATION') && !asked[0]?.includes('SYMPTOM INDEX'), 'verifikator melihat judul kandidat; tabel korelasi & daftar gejala tidak ikut');
     t(calls.some(c => c[0] === 'filter' && c[2] === 'imatch' && c[3].startsWith('^Section: (TROUBLESHOOT')), 'indeks diambil lewat regex judul Section');
     t(calls.some(c => c[0] === 'contains' && c[2].Model === 'ZX200-5G'), 'indeks difilter per unit');
@@ -140,6 +149,33 @@ module.exports = async function () {
     const r = await run(restricted, 'ZX200-5G', ['engine drops'], 'mesin ngedrop', 'mesin ngedrop');
     t(r.length === 0, 'a different JWT client cannot reuse documents cached by staff');
   }
+
+  t(kueriGejala('Rpm ngedrop saat handle travelnya digerakkan') === 'rpm speed drops lever travel operating' || /speed drops.*lever travel/.test(kueriGejala('Rpm ngedrop saat handle travelnya digerakkan')), 'keluhan bengkel diterjemahkan ke istilah manual', kueriGejala('Rpm ngedrop saat handle travelnya digerakkan'));
+  t(!/\bha\b/.test(kueriGejala('hanya lambat')), 'kata "hanya" tidak terpotong');
+
+  const jalan = async (pesan, balasan, need, history = [], pilih = '[1]') => {
+    const urutan = [];
+    let lepas;
+    const tahan = new Promise(r => { lepas = r; });
+    const { d } = mockDeps([], { supabase: fakeSupabase([E10, NGEDROP]), audience: 'technician', rerank: async (q, docs, n) => { urutan.push('nilai'); lepas(); return rankerBy({ 'Semua Gerakan': 0.9 })(q, docs, n); } });
+    d.generate = async body => {
+      const sys = body.systemInstruction?.parts?.[0]?.text ?? '';
+      if (sys.includes('troubleshooting sections')) { urutan.push('pilih'); return { candidates: [{ content: { parts: [{ text: typeof pilih === 'function' ? pilih(urutan) : pilih }] } }] }; }
+      urutan.push('baca');
+      if (need === 'complaint' && !history.length) await tahan;
+      return { candidates: [{ content: { parts: [{ text: JSON.stringify({ question: balasan, searchType: 'technical', need, optimizedQuery: 'engine speed drops', asks: [] }) }] } }] };
+    };
+    const hasil = await runWithDeps(d, async () => { await bacaPertanyaan(pesan, history, 'ZX200-5G'); const awal = !!d.gejalaAwal; return { awal, isi: await gejalaUntuk('ZX200-5G', ['engine speed drops', balasan], balasan, pesan) }; });
+    return { ...hasil, urutan };
+  };
+  const cepat = await jalan('mesin ngedrop pas digerakkan semua', 'mesin ngedrop saat digerakkan semua', 'complaint');
+  t(cepat.awal && cepat.isi[0]?.includes('Semua Gerakan') && cepat.urutan.filter(u => u === 'pilih').length === 1, 'tabel gejala dicari bersamaan dengan membaca pertanyaan, hanya sekali', cepat.urutan.join());
+  t(!(await jalan('mesin ngedrop', 'travel motor kiri lemah sesudah ganti pompa', 'complaint', [{ role: 'user', content: 'travel motor kiri' }, { role: 'assistant', content: 'Cek pompa.' }])).awal, 'maksud pesan ternyata lain dari kalimatnya → hasil awal dibuang');
+  t(!(await jalan('mesin ngedrop pas digerakkan semua', 'mesin ngedrop pas digerakkan semua', 'explain')).awal, 'bukan keluhan → hasil awal dibuang');
+  const cadangan = await jalan('mesin ngedrop pas digerakkan semua', 'mesin ngedrop pas digerakkan semua', 'complaint', [], u => u.filter(x => x === 'pilih').length === 1 ? '[]' : '[2]');
+  t(cadangan.isi.length === 1 && cadangan.urutan.filter(u => u === 'pilih').length === 3, 'hasil awal kosong → dipilih lagi dari judul tabel', cadangan.urutan.join());
+  const ulang = await jalan('mesin ngedrop pas digerakkan semua', 'mesin ngedrop pas digerakkan semua', 'complaint', [], (() => { let n = 0; return () => (n++ ? (n === 2 ? '[1]' : '[]') : '[]'); })());
+  t(ulang.isi.length === 1, 'judul tabel juga tidak cocok → memakai pencarian biasa', ulang.urutan.join());
 
   return done();
 };

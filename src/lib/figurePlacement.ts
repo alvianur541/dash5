@@ -1,6 +1,6 @@
 import type { ManualFigureRef } from '../types';
 
-export type FigureSegment = { kind: 'md'; text: string } | { kind: 'fig'; figures: ManualFigureRef[] };
+type FigureSegment = { kind: 'md'; text: string } | { kind: 'fig'; figures: ManualFigureRef[] };
 
 const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'onto', 'using', 'used', 'when', 'while', 'during', 'after', 'before',
   'gambar', 'urai', 'hal', 'langkah', 'foto', 'halaman', 'brosur', 'standard', 'optional', 'hidrolik', 'lembar', 'penuh', 'component',
@@ -83,4 +83,12 @@ export function placeFigures(md: string, figures: ManualFigureRef[]): FigureSegm
 export function uniqueFigures(...lists: Array<ManualFigureRef[] | undefined>): ManualFigureRef[] {
   const seen = new Set<string>();
   return lists.flatMap(l => l ?? []).filter(f => !seen.has(f.storagePath) && !!seen.add(f.storagePath));
+}
+
+export function citedFigure(label: string, figures: ManualFigureRef[]) {
+  const source = label.replace(/^sumber\s*:\s*/i, '').trim().toLowerCase();
+  const page = source.match(/^(.+?)[\s,·—–-]+(?:hal(?:aman)?|page|p)\.?\s*(\d+)\.?$/);
+  if (!page) return;
+  const matches = figures.filter(f => f.docName?.trim().toLowerCase() === page[1] && f.pageNum === Number(page[2]));
+  return matches.length === 1 ? matches[0] : undefined;
 }

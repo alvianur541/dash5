@@ -9,9 +9,13 @@ import type { RerankSource } from '../deps';
 import { stage } from '../telemetry';
 
 
-const ENGINE_CATALOG_MODELS: ReadonlySet<string> = new Set<UnitModel>(['ZX200-5G', 'ZX48U-5A', 'ZX138MF-5G', 'KCM 60ZV']);
+const ENGINE_CATALOG_MODELS: ReadonlySet<string> = new Set<UnitModel>(['ZX200-5G', 'ZX48U-5A', 'ZX65USB-5A', 'ZX138MF-5G', 'KCM 60ZV']);
 
-export const MODELS_WITHOUT_PARTS_CATALOG: ReadonlySet<string> = new Set<UnitModel>(['ZX65USB-5A']);
+export const MODELS_WITHOUT_PARTS_CATALOG: ReadonlySet<string> = new Set<UnitModel>([]);
+
+const LOOKUP_FAILED = 'parts lookup failed';
+const lookupError = (results: PromiseSettledResult<unknown>[]): { ragError?: string } =>
+  results.some(r => r.status === 'rejected' || !!(r.value as { error?: unknown } | null)?.error) ? { ragError: LOOKUP_FAILED } : {};
 
 export async function searchServiceIntervalParts(
   query: string,
@@ -25,7 +29,7 @@ export async function searchServiceIntervalParts(
     embedding = await getEmbedding(stripped);
   } catch (err) {
     console.warn('Embed failed for interval parts search:', err);
-    return { content: '', hasResults: false };
+    return { content: '', hasResults: false, ragError: LOOKUP_FAILED };
   }
 
   const [cpmRes, promoRes] = await Promise.allSettled([
@@ -36,7 +40,7 @@ export async function searchServiceIntervalParts(
     r.status === 'fulfilled' && Array.isArray(r.value.data) ? r.value.data : [];
 
   const all = [...rows(cpmRes), ...rows(promoRes)];
-  if (all.length === 0) return { content: '', hasResults: false };
+  if (all.length === 0) return { content: '', hasResults: false, ...lookupError([cpmRes, promoRes]) };
   return {
     content: all.map(d => d.content).join('\n\n---\n\n'),
     hasResults: true,
@@ -73,28 +77,25 @@ export async function exactPartRows(pn: string, model: string): Promise<HybridRe
   const pas = new RegExp(`(?:^|[^0-9A-Z])#?${literal}${suffix}(?![0-9A-Z])`, 'i');
   const sumber = bulletin ? ['TECHNICAL NEWS'] : SUMBER_PN;
   const urutan = (d: { metadata?: any }) => sumber.indexOf(d.metadata?.Kategori);
-  try {
-    const query = sb().from('documents').select('id, content, metadata')
-      .contains('metadata', bulletin ? { Model: model, Kategori: 'TECHNICAL NEWS' } : { Model: model });
-    const { data } = await (variants.length > 1 && typeof query.or === 'function'
-      ? query.or(variants.map(v => `content.ilike.%${escapeLike(v)}%`).join(','))
-      : query.ilike('content', `%${escapeLike(pn)}%`)).limit(40);
-    const cocok = ((data ?? []) as Array<{ content: string; metadata?: any }>)
-      .filter(d => d?.content && d.metadata?.Model === model && urutan(d) >= 0 && pas.test(d.content))
-      .sort((a, b) => urutan(a) - urutan(b));
-    const perSumber = new Map<string, number>();
-    const pilih = cocok.filter(d => {
-      const k = d.metadata?.Kategori as string;
-      const n = perSumber.get(k) ?? 0;
-      perSumber.set(k, n + 1);
-      return n < (bulletin ? 6 : 2);
-    }).slice(0, 6);
-    registerEvidence(pilih);
-    if (pilih.length) console.info('[parts] PN %s ditemukan di: %s', pn, [...new Set(pilih.map(d => d.metadata?.Kategori))].join(', '));
-    return pilih.map(d => ({ ...d, similarity: 1, match_type: 'exact_part_no' })) as HybridResult[];
-  } catch {
-    return [];
-  }
+  const query = sb().from('documents').select('id, content, metadata')
+    .contains('metadata', bulletin ? { Model: model, Kategori: 'TECHNICAL NEWS' } : { Model: model });
+  const { data, error } = await (variants.length > 1 && typeof query.or === 'function'
+    ? query.or(variants.map(v => `content.ilike.%${escapeLike(v)}%`).join(','))
+    : query.ilike('content', `%${escapeLike(pn)}%`)).limit(40);
+  if (error) throw new Error(LOOKUP_FAILED);
+  const cocok = ((data ?? []) as Array<{ content: string; metadata?: any }>)
+    .filter(d => d?.content && d.metadata?.Model === model && urutan(d) >= 0 && pas.test(d.content))
+    .sort((a, b) => urutan(a) - urutan(b));
+  const perSumber = new Map<string, number>();
+  const pilih = cocok.filter(d => {
+    const k = d.metadata?.Kategori as string;
+    const n = perSumber.get(k) ?? 0;
+    perSumber.set(k, n + 1);
+    return n < (bulletin ? 6 : 2);
+  }).slice(0, 6);
+  registerEvidence(pilih);
+  if (pilih.length) console.info('[parts] PN %s ditemukan di: %s', pn, [...new Set(pilih.map(d => d.metadata?.Kategori))].join(', '));
+  return pilih.map(d => ({ ...d, similarity: 1, match_type: 'exact_part_no' })) as HybridResult[];
 }
 
 const ENGINE_SECTION_TERMS: Array<[RegExp, string]> = [
@@ -155,6 +156,67 @@ async function ohIndeks(model: string): Promise<HybridResult[]> {
   return (data ?? []).map((d: { content: string; metadata?: any }) => ({ ...d, similarity: 1, match_type: 'section_title' }));
 }
 
+export function motorAssembly(query: string): string | null {
+  const match = /\b(swing|travel)\s+motor\b|\bmotor\s+(swing|travel)\b/i.exec(query);
+  if (!match || (/\btravel\b/i.test(query) && /\bswing\b/i.test(query)) || /\b(?:kit|seal|piston|shaft|gear|rotor|bearing|valve|filter|gasket|internal|repair|overhaul|oh|hose|sensor|housing|casing|brake|plate|spring|block)\w*\b/i.test(query)) return null;
+  return (match[1] || match[2]).toUpperCase() + ' DEVICE';
+}
+
+async function motorRows(query: string, model: string): Promise<HybridResult[]> {
+  const title = motorAssembly(query);
+  if (!title) return [];
+  try {
+    const { data } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model, Kategori: 'PARTS CATALOG' })
+      .ilike('content', 'Section: ' + title + '%MOTOR;OIL%').limit(5);
+    const rows = ((data ?? []) as HybridResult[]).filter(r => r.content?.split('\n')[0].trim().toUpperCase() === 'SECTION: ' + title
+      && /^\s*\w+\s*\|\s*[A-Z0-9-]+\s*\|\s*MOTOR;OIL\s*\|/im.test(r.content));
+    registerEvidence(rows);
+    return rows;
+  } catch { return []; }
+}
+
+const BAN_RE = /\b(?:velg|velk|peleg|pelek|pelk|pelg|ban|tires?|tyres?|disc[ ,]wheel|wheel[ ,](?:disc|rim)|rim)(?:nya|ny)?\b/i;
+const BAN_MODELS: ReadonlySet<string> = new Set<UnitModel>(['KCM 60ZV', 'ZW140']);
+const INDEKS_RE = /^Section: (?:INDEX|PARTS INDEX) - /;
+
+async function banRows(query: string, model: string): Promise<HybridResult[]> {
+  if (!BAN_MODELS.has(model) || !BAN_RE.test(query)) return [];
+  try {
+    const { data } = await sb().from('documents').select('id, content, metadata')
+      .contains('metadata', { Model: model, Kategori: 'PARTS CATALOG' })
+      .filter('content', 'imatch', '^Section:[^\\n]*TIRE').limit(6);
+    const rows = ((data ?? []) as HybridResult[]).filter(d => d?.content && /\bTIRE\b/i.test(d.content.split('\n')[0]) && !INDEKS_RE.test(d.content))
+      .slice(0, 3).map(d => ({ ...d, similarity: 1, match_type: 'section_title' }));
+    registerEvidence(rows);
+    return rows;
+  } catch { return []; }
+}
+
+const valvePlate = /\b(?:valve[ ;.-]+plate|plate[ ;.-]+valve)(?:nya?)?\b/i;
+const mainPump = /\b(?:main pump|pompa utama|pump unit)\b/i;
+
+export function mainPumpPlate(query: string, previous = ''): boolean {
+  return valvePlate.test(query) && (mainPump.test(query) ||
+    (!/\b(?:swing|travel|motor|pilot)\b/i.test(query) && valvePlate.test(previous) && mainPump.test(previous)));
+}
+
+async function pumpPlateRows(model: string): Promise<RAGResult> {
+  const { data, error } = await sb().from('documents').select('id, content, metadata')
+    .contains('metadata', { Model: model, Kategori: 'PARTS CATALOG' })
+    .filter('content', 'imatch', '^Section: (PUMP;UNIT|MAIN PUMP|PUMP DEVICE)').limit(30);
+  if (error) return { content: '', hasResults: false, ragError: 'pump plate lookup' };
+  const docs = ((data ?? []) as HybridResult[]).flatMap(doc => {
+    const lines = doc.content.split(/\r?\n/);
+    if (!/^Section: (?:PUMP;UNIT|MAIN PUMP|PUMP DEVICE)(?: - MAIN HYDRAULIC PUMP ASSEMBLY.*|\s*\((?:REINFORCEMENT TYPE|\d+\/\d+)\))?$/i.test(lines[0])) return [];
+    const rows = lines.filter(line => /^\s*\w+\s*\|\s*[A-Z0-9-]+\s*\|\s*(?:PLATE[ ;.-]+VALVE|VALVE[ ;.-]+PLATE)\s*\|/i.test(line));
+    return rows.length ? [{ ...doc, content: [...lines.filter(l => /^(Section|Model|Kategori|Document):/.test(l)), ...rows].join('\n') }] : [];
+  });
+  registerEvidence(docs);
+  return { hasResults: !!docs.length, content: docs.map(d => d.content).join('\n\n---\n\n'),
+    evidence: docs.map(d => evidenceDocument(d)), confidence: 'high' };
+}
+
 export async function searchPartsCatalog(
   query: string,
   model: string,
@@ -166,7 +228,11 @@ export async function searchPartsCatalog(
 
   const partNum = extractPartNumber(query);
   if (partNum) {
-    const exact = await exactPartRows(partNum.toUpperCase(), model);
+    const exact = await exactPartRows(partNum.toUpperCase(), model).catch(err => {
+      console.warn('[parts] PN %s gagal dicari: %s', partNum, (err as Error)?.message);
+      return null;
+    });
+    if (!exact) return { content: '', hasResults: false, ragError: LOOKUP_FAILED };
     if (!exact.length) {
       console.warn('[parts] PN %s tidak ada di katalog/promo/OH/CPM — menolak menyodorkan part mirip', partNum);
       return { content: '', hasResults: false };
@@ -180,6 +246,8 @@ export async function searchPartsCatalog(
     };
   }
 
+  if (mainPumpPlate(query)) return pumpPlateRows(model);
+
   const stripped = stripModelFromQuery(query.trim());
   const embedQuery = skipExpand ? stripped : expandQuery(stripped);
   let embedding: number[];
@@ -187,12 +255,13 @@ export async function searchPartsCatalog(
     embedding = await getEmbedding(embedQuery);
   } catch (err) {
     console.warn('Embed failed for parts search:', err);
-    return { content: '', hasResults: false };
+    return { content: '', hasResults: false, ragError: LOOKUP_FAILED };
   }
 
   const hasEngineCatalog = ENGINE_CATALOG_MODELS.has(model);
 
   const bodyCount = 7;
+  const cadanganIndeks = model === 'KCM 60ZV' ? 5 : 0;
   const engineCount = 3;
   const promoCount = 5;
   const cpmCount = 1;
@@ -208,7 +277,7 @@ export async function searchPartsCatalog(
   const ENGINE_IDX = hasEngineCatalog ? 5 : -1;
 
   const queries = [
-    hybrid(queryText, embedding, bodyCount, { Model: model, Kategori: 'PARTS CATALOG' }, 0.28),
+    hybrid(queryText, embedding, bodyCount + cadanganIndeks, { Model: model, Kategori: 'PARTS CATALOG' }, 0.28),
     hybrid(queryText, embedding, cpmCount, { Model: model, Kategori: 'CPM' }, 0.30),
     hybrid(queryText, embedding, promoCount, { Model: model, Kategori: PROMO_KATEGORI }, 0.25),
     hybrid(queryText, embedding, mintaOh ? 2 : 1, { Model: model, Kategori: 'OH PACKAGE' }, mintaOh ? 0.2 : 0.4),
@@ -216,18 +285,18 @@ export async function searchPartsCatalog(
     ...(hasEngineCatalog ? [hybrid(queryText, embedding, engineCount, { Model: model, Kategori: 'ENGINE PARTS CATALOG' }, 0.28)] : []),
   ];
 
-  const sectionPromise = engineSectionRows(`${query}\n${sectionHint}`, model);
+  const sectionPromise = Promise.all([motorRows(query, model), banRows(`${query}\n${sectionHint.split('\n')[0]}`, model), engineSectionRows(`${query}\n${sectionHint}`, model)]);
   const settled = await Promise.allSettled(queries);
-  const sectionRows = await sectionPromise;
+  const sectionRows = (await sectionPromise).flat();
   const getData = (idx: number): HybridResult[] =>
     idx >= 0 && settled[idx]?.status === 'fulfilled' && Array.isArray(settled[idx].value.data)
       ? settled[idx].value.data
       : [];
 
-  const bodyData: HybridResult[]   = getData(PARTS_IDX);
+  const bodyData: HybridResult[]   = getData(PARTS_IDX).filter(d => !INDEKS_RE.test(d.content)).slice(0, bodyCount);
   const cpmData: HybridResult[]    = getData(CPM_IDX);
   const promoData: HybridResult[]  = getData(PROMO_IDX);
-  const engineData: HybridResult[] = ENGINE_IDX >= 0 ? getData(ENGINE_IDX) : [];
+  const engineData: HybridResult[] = ENGINE_IDX >= 0 ? getData(ENGINE_IDX).filter(d => !INDEKS_RE.test(d.content)) : [];
   const newsData: HybridResult[]   = getData(NEWS_IDX);
   const isOh = (d: HybridResult) => /^Section: OH PACKAGE/m.test(d.content);
   let ohData: HybridResult[] = getData(OH_IDX).filter(isOh);
@@ -256,7 +325,7 @@ export async function searchPartsCatalog(
       .filter(d => d.similarity >= 0.30)
       .sort((a, b) => b.similarity - a.similarity)
       .slice(0, 5);
-    if (allFallback.length === 0) return { content: '', hasResults: false };
+    if (allFallback.length === 0) return { content: '', hasResults: false, ...lookupError([...settled, ...fallbackResults]) };
     registerEvidence(allFallback);
     return {
       content: allFallback.map(d => d.content).join('\n\n---\n\n'),

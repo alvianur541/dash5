@@ -36,9 +36,9 @@ from aliases import aliases_for, norm  # noqa: E402
 KATEGORI = "Circuit Diagram"
 CAUTION = ("Part number di gambar ini hanya referensi (catatan pabrik pada lembar diagram). "
            "Untuk order part, cek Parts Catalog.")
-TARGET_FONT_PX = 17.0          # tinggi huruf di resolusi asli: terbaca di HP + ruang zoom ~1,5× tanpa pecah
-MAX_LONG_EDGE = 3200           # batas sisi panjang aset
-MAX_BYTES = 900 * 1024         # batas ukuran file (line-art lossless biasanya 40–300 KB)
+TARGET_FONT_PX = 17.0
+MAX_LONG_EDGE = 3200
+MAX_BYTES = 900 * 1024
 PN_RE = re.compile(r"^#\s?(\d{7})$")
 HOUSING_PN_RE = re.compile(r"^(?:\d{4}-\d{4}(?:-\d{2})?|\d{6}-\d|\d{4}-\d{4}|[A-Z]{2}\d{5}[A-Z0-9]{1,4}|\d{6}-\d{4}(?:_\w+)?|[0-9A-Z]{4,6}-\d{4,5}[A-Z]?)$")
 LABEL_RE = re.compile(r"[A-Z][A-Z0-9_./ ()-]{2,}")
@@ -55,12 +55,12 @@ class Span:
 @dataclass
 class Figure:
     page: int
-    kind: str                     # sheet | component | connector | tile
+    kind: str
     title: str
     clip: pymupdf.Rect
     zoom: float
     anchors: list[pymupdf.Rect] = field(default_factory=list)
-    labels: list[str] = field(default_factory=list)       # label komponen utama (judul)
+    labels: list[str] = field(default_factory=list)
     part_numbers: list[str] = field(default_factory=list)
     fig_code: str | None = None
     extra_caption: str = ""
@@ -122,7 +122,6 @@ def pretty(label: str) -> str:
     return re.sub(r"\s+", " ", label.replace("_", " ")).strip()
 
 
-# ---------- penemu figure per jenis halaman ----------
 
 WEAK_NAMES = {"STOP", "CUT", "SEC", "LINK", "NORMAL", "ON", "OFF", "ALARM", "SIGNAL", "LAMP"}
 
@@ -140,10 +139,9 @@ def components_electrical(pno: int, spans: list[Span], prect: pymupdf.Rect, zoom
                  and not PN_RE.match(o.text)]
         cands.sort(key=lambda o: (abs(o.rect.y1 - s.rect.y0) + abs(o.rect.x0 - s.rect.x0) * 0.3))
         if not cands:
-            continue   # PN tanpa nama komponen yang jelas → lewati (lebih baik tidak ada daripada salah judul)
+            continue
         top = cands[0]
         name, rect = top.text, top.rect | s.rect
-        # nama dua baris (mis. SWING / ALARM, STARTER / CUT): gabungkan span tepat di atasnya
         above = [o for o in spans if o is not top and LABEL_RE.fullmatch(o.text) and re.search(r"[A-Z]{3}", o.text)
                  and 0 <= top.rect.y0 - o.rect.y1 < 4 and abs(o.rect.x0 - top.rect.x0) < 12]
         if above and (len(name) <= 5 or name in WEAK_NAMES):
@@ -151,7 +149,6 @@ def components_electrical(pno: int, spans: list[Span], prect: pymupdf.Rect, zoom
             name, rect = f"{o.text} {name}", rect | o.rect
         if name in WEAK_NAMES:
             continue
-        # nomor relay di atas nama (mis. "R4 / STARTER CUT") → label tambahan supaya "relay starter cut" cocok
         rlab = [o for o in spans if re.fullmatch(r"R\d{1,2}", o.text) and 0 <= rect.y0 - o.rect.y1 < 6
                 and abs((o.rect.x0 + o.rect.x1) / 2 - (rect.x0 + rect.x1) / 2) < 25]
         if rlab:
@@ -164,12 +161,11 @@ def components_electrical(pno: int, spans: list[Span], prect: pymupdf.Rect, zoom
     have = {a[0] for a in anchors}
     blocks = []
     for s in spans:
-        # hanya label horizontal: teks tegak di dalam fuse box (GLOW PLUG RELAY, ECF, EC_MOTOR) adalah nama sirkuit fuse, bukan komponennya
         if s.text in block_names and s.text not in have and s.size >= 4.5 and s.horizontal:
             blocks.append((s.text, None, s.rect))
             have.add(s.text)
     blocks.sort(key=lambda b: block_names.index(b[0]))
-    anchors = blocks + anchors     # blok besar (MC, fuse box, controller) dapat figure sendiri lebih dulu
+    anchors = blocks + anchors
 
     figs: list[Figure] = []
     W, H = 620, 440
@@ -218,7 +214,6 @@ HYD_TITLES = {
 }
 
 
-# geser jendela crop agar blok komponen utuh (label PUMP PQ/FL ada di bawah simbol pompa)
 HYD_OFFSETS = {"PUMP PQ": (-30, -150), "PUMP FL": (-30, -170)}
 
 
@@ -272,7 +267,6 @@ def connector_cells(pno: int, page: pymupdf.Page, spans: list[Span], zoom: float
         if key in seen:
             continue
         seen.add(key)
-        # sel terkecil: lewati kotak yang memuat kotak lain bernama (mis. bingkai grup)
         inside = [o for o in spans if cell.contains(o.rect)]
         names = [o for o in inside if o.size >= 8 and o.rect.y0 - cell.y0 < 22 and re.search(r"[A-Z]{2}", o.text)
                  and not HOUSING_PN_RE.fullmatch(o.text) and not re.fullmatch(r"[A-Z]{1,3}\d{2}[A-Z]{1,4}", o.text)]
@@ -288,7 +282,6 @@ def connector_cells(pno: int, page: pymupdf.Page, spans: list[Span], zoom: float
                            + (f"Housing: {', '.join(housing)}. " if housing else "")
                            + (f"Part no. konektor: {', '.join(pns)}." if pns else ""))
         figs.append(f)
-    # buang sel duplikat bernama sama yang bertumpuk (garis ganda)
     out: list[Figure] = []
     for f in figs:
         if any(g.title == f.title and (g.clip & f.clip).get_area() > 0.6 * f.clip.get_area() for g in out):
@@ -314,7 +307,6 @@ def tiles(pno: int, spans: list[Span], prect: pymupdf.Rect, zoom: float, title: 
     return figs
 
 
-# ---------- render & manifest ----------
 
 def render(page: pymupdf.Page, f: Figure) -> tuple[bytes, int, int]:
     zoom = f.zoom
@@ -369,7 +361,6 @@ def main() -> int:
         zoom = page_zoom(spans)
         title = sheet_title(spans) if any(s.size >= 20 for s in spans) else None
         if title is None:
-            # halaman tanpa judul besar (mis. harness kamera): ambil dari nama harness/komponen terbesar
             title = "Camera Harness" if any("CAMERA" in s.text for s in spans) else f"Halaman {pno}"
         figs: list[Figure] = [Figure(pno, "sheet", f"{title} (lembar penuh)", prect, zoom)]
         is_a1 = max(prect.width, prect.height) > 2000
@@ -395,7 +386,6 @@ def main() -> int:
             with open(os.path.join(a.out, "assets", name), "wb") as fh:
                 fh.write(data)
             inside = labels_in(spans, f.clip, 60 if f.kind != "sheet" else 40)
-            # tile: kata kunci hanya dari nama lembar (label acak di dalam tile tidak boleh jadi alias)
             kw = aliases_for(title, f.title) if f.kind in ("tile", "sheet") else aliases_for(*(f.labels + [title, f.title]))
             if f.kind == "connector":
                 kw = aliases_for("CONNECTOR") + [w_ for w_ in kw if w_ not in aliases_for("CONNECTOR")]

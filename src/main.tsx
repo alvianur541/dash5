@@ -8,7 +8,8 @@ import { LazyMotion, MotionConfig, domAnimation } from 'motion/react';
 import './index.css';
 
 import { registerSW } from 'virtual:pwa-register';
-registerSW({ immediate: true });
+import { reloadWhenIdle } from './lib/appUpdate';
+registerSW({ immediate: true, onNeedReload: () => reloadWhenIdle() });
 
 import { purgeStaleAnswerCaches } from './services/cacheGen';
 purgeStaleAnswerCaches();
