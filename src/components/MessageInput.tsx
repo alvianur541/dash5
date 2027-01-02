@@ -219,7 +219,7 @@ export const MessageInput = memo(function MessageInput({
             if (streamingRef.current) {
               setInput(combined);
               setInputSource('voice');
-              flash('Jawaban masih berjalan — pesan suaramu disimpan di kotak ketik.');
+              flash('Jawaban belum selesai. Pesan suaramu tersimpan di kotak ketik.');
               return;
             }
             const onSendMessage = sendRef.current;
@@ -227,14 +227,14 @@ export const MessageInput = memo(function MessageInput({
             if (!accepted) {
               setInput(combined);
               setInputSource('voice');
-              flash('Pesan belum terkirim — tersimpan di kotak ketik. Kirim lagi saat siap.');
+              flash('Pesan belum terkirim. Kamu bisa mengirimnya lagi dari kotak ketik.');
               return;
             }
             resetBox();
             buzz();
             setPendingImage(null);
           } else {
-            flash('Suara tidak tertangkap — coba bicara lebih dekat ke mikrofon.');
+            flash('Suara tidak tertangkap. Coba bicara lebih dekat ke mikrofon.');
           }
         } catch {
           flash(navigator.onLine ? 'Suara gagal diproses. Coba ulangi.' : 'Sinyal hilang, suara belum bisa diproses. Ulangi saat sinyal kembali.');
@@ -428,7 +428,7 @@ export const MessageInput = memo(function MessageInput({
         </AnimatePresence>
 
         <div className="hidden md:flex items-center justify-center mt-2 text-[13px] leading-5 text-center text-[var(--text-muted)]">
-          <span>Hexindo Technical Assistant dapat keliru — verifikasi info penting.</span>
+          <span>Hexindo Technical Assistant bisa keliru. Periksa kembali informasi penting.</span>
         </div>
 
       </div>

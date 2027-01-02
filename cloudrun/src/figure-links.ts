@@ -3,15 +3,15 @@ import type { FigurePurpose } from './intent';
 import type { ManualFigureRef } from './types';
 import { evidenceDocuments } from './evidence';
 import {
-  type FigureCandidate, GENERIK, ada, bobotSumber, chipKey, cocokUnit, kata, norm, subjekJudul, toRef,
+  type FigureCandidate, GENERIK, SIFAT_SISTEM, ada, bobotSumber, chipKey, cocokUnit, kata, norm, subjekJudul, toRef,
 } from './figures';
 import { SYMPTOM_RE, manualAssemblies, singleManualAssembly, translateWorkshopQuery } from './rag/terms';
 
-export interface BarisKatalog extends Omit<FigureCandidate, 'caption' | 'pn_hit' | 'lex_rank' | 'trgm_sim' | 'cos_sim'> {
+interface BarisKatalog extends Omit<FigureCandidate, 'caption' | 'pn_hit' | 'lex_rank' | 'trgm_sim' | 'cos_sim'> {
   label?: string | null;
   tautan?: Array<[number, number]> | null;
 }
-export interface EntriGambar {
+interface EntriGambar {
   c: FigureCandidate; pokok: string[]; inti: string[]; gerak: string[]; kodeSalah: string[]; frasa: string[]; kode: string; tautan: Map<number, number>;
   letak: boolean; assembly: ReturnType<typeof manualAssemblies>;
 }
@@ -22,7 +22,9 @@ const PASANG_RE = /\b(?:pasang\w*|rakit\w*|install\w*|reassembl\w*|assembling)\b
 const CEK_RE = /\b(?:cara|prosedur|procedure|how)\b.*\b(?:cek|periksa|ukur|ngukur|mengukur|mengecek|test|tes|setel|setting|adjust\w*|kalibrasi|check|measure)\w*\b/i;
 const KERJA_RE = /\b(?:cara\s+kerja|fungsi|kerjanya|prinsip|belajar|jelaskan|how\s+(?:does|do)|function|apa\s+itu|operation)\b/i;
 const SPEK_RE = /\b(?:dimensi\w*|ukuran|berat|bobot|torsi|torque|spesifikasi|spek|kapasitas|panjang|lebar|tinggi|weight|dimension\w*)\b/i;
-const JUDUL_LEPAS_RE = /\b(?:disassembly|removal|remove)\b/i;
+const JUDUL_LEPAS_RE = /\b(?:disassembly|removal|remove|loosen\w*)\b/i;
+const KENCANG_RE = /\b(?:torsi|torque|kencang\w*|pengencangan|mengencangkan|tighten\w*)\b/i;
+const JUDUL_KENCANG_RE = /\btighten\w*\b/i;
 const JUDUL_PASANG_RE = /\b(?:assembly|installation|install|reassembly)\b/i;
 const AMAN_RE = /\b(?:keselamatan|bahaya|safety)\b/i;
 const AC_RE = /\b(?:air\s*con\w*|heater)\b/i;
@@ -33,7 +35,7 @@ const PEMBUKA_RE = /^(?:langkah|step)\s+\d+\s*[.:—-]?\s*|\b(?:cek|periksa|ukur
 const memuat = (hay: string, frasa: string) => hay.includes(` ${frasa} `) || hay.includes(` ${frasa}s `);
 const semua = (hay: string, w: string[]) => w.length > 0 && w.every(x => ada(x, hay));
 const khas = (frasa: string) => frasa.split(' ').some(w => !GENERIK.has(w));
-const BIASA = new Set(['monitor', 'monitor unit', 'measurement', 'preparation', 'summary', 'inspection', 'troubleshooting', 'test', 'evaluation', 'remedy', 'precautions', 'specifications', 'langkah', 'component', 'components', 'monitoring', 'operation', 'outline', 'electrical', 'ground', 'power', 'main']);
+const BIASA = new Set(['monitor', 'monitor unit', 'measurement', 'preparation', 'summary', 'inspection', 'troubleshooting', 'test', 'evaluation', 'remedy', 'precautions', 'specifications', 'langkah', 'component', 'components', 'monitoring', 'operation', 'outline', 'electrical', 'ground', 'power', 'main', 'repair standards', 'general rules', 'parts name', 'engine assembly', 'engine assembly i', 'engine assembly ii', 'engine assembly iii']);
 
 function frasaGambar(c: FigureCandidate, label: string): string[] {
   const potong = [...(c.legend ?? '').split(/;\s*/), ...label.split(/,\s*/)]
@@ -56,11 +58,15 @@ const TOPIK: Array<[RegExp, string]> = [
   [/\b(?:lampu|work\s+light)\b/i, 'work light'],
   [/\b(?:dimensi\w*\s+(?:unit|excavator|alat)\w*|jangkauan|working\s+ranges?)\b/i, 'working ranges'],
   [/\b(?:dimensi\w*|ukuran|lebar|panjang)\b(?!.*\b(?:cyl\w*|silinder|kunci|baut|head)).*\b(?:bucket|arm|boom)\w*|\b(?:bucket|arm)\w*\b.*\bdimensi/i, 'standard dimensions arm bucket connection'],
+  [/\b(?:torsi|torque|kencang\w*|pengencangan|tighten\w*)\b.*\b(?:baut|bolts?|mur|nuts?)\b|\b(?:baut|bolts?|mur|nuts?)\b.*\b(?:torsi|torque|kencang\w*|pengencangan)\b/i, 'bolt tightening sequence'],
+  [/\bsproket\w*/i, 'sprocket'],
+  [/\bidler\s+depan\b/i, 'front idler'],
 ];
 const SETARA: Record<string, string[]> = {
   starting: ['starter', 'start', 'cranking'], hard: ['susah', 'sulit', 'starter', 'start'], stop: ['mati', 'shut', 'stopper'], charging: ['alternator', 'pengisian', 'charge'],
   overheating: ['overheat', 'panas', 'kepanasan'], cooling: ['radiator', 'coolant', 'pendingin'], ranges: ['jangkauan', 'digging', 'range'],
   dimensions: ['dimensi', 'ukuran', 'lebar', 'panjang'], connection: ['bucket', 'pin'], conditioner: ['ac'], air: ['ac', 'udara'], learning: ['dilearning'],
+  upper: ['atas'], lower: ['bawah'], front: ['depan'], sprocket: ['sproket'], tightening: ['torsi', 'torque', 'pengencangan', 'kencangkan', 'dikencangkan', 'mengencangkan'], bolt: ['baut'],
 };
 const cocokKata = (w: string, hay: string) => ada(w, hay) || (SETARA[w] ?? []).some(x => hay.includes(` ${x} `));
 const LEMAH = new Set(['power', 'mode', 'speed', 'standard', 'operation', 'working', 'low', 'high', 'check', 'flow', 'rate', 'port', 'set', 'air', 'hard', 'dial', 'lever', 'connection']);
@@ -74,7 +80,7 @@ function intiJudul(title: string): string[] {
     .filter((w, i) => w.length > 0 && (i === 0 || w.length <= 4));
   return [...new Set(bagian.map(w => w.join(' ')).flatMap(t => {
     const pendek = t.replace(/\s+circuit$/, '');
-    return pendek !== t && !GERAK.includes(pendek) ? [t, pendek] : [t];
+    return pendek !== t && !GERAK.includes(pendek) && !SIFAT_SISTEM.has(pendek) ? [t, pendek] : [t];
   }).filter(t => khas(t) && !BIASA.has(t)))];
 }
 
@@ -167,12 +173,13 @@ function nilaiGambar(e: EntriGambar, b: Bacaan): { skor: number; judul: number; 
   if (b.assembly && e.assembly.length && !(e.assembly as string[]).includes(b.assembly)) return nol;
   if (e.kodeSalah.length && !e.kodeSalah.some(k => b.teks.includes(` ${k} `) || b.soal.includes(` ${k} `))) return nol;
   if (c.kategori === 'OPERATOR MANUAL' && BUKAN_OPERATOR.has(b.tujuan)) return nol;
+  if (KENCANG_RE.test(b.tanya) && !LEPAS_RE.test(b.tanya) && JUDUL_LEPAS_RE.test(c.title)) return nol;
   let taut = 0;
   for (const [d, s] of e.tautan) if (b.ids.has(d) && s > taut) taut = s;
   const jelas = inti.length > 0;
   const diJudul = jelas ? b.judul.findIndex(j => inti.some(t => memuat(j, t)) || (pokok.length >= 2 && semua(j, pokok))) : -1;
   if (e.gerak.length && b.gerak.length && !e.gerak.some(g => b.gerak.includes(g)) && !(diJudul >= 0 && e.gerak.some(g => b.judul[diJudul].includes(` ${g} `)))) return nol;
-  const diSoal = jelas && inti.some(t => memuat(b.soal, t));
+  const diSoal = (jelas && inti.some(t => memuat(b.soal, t))) || (pokok.length >= 3 && semua(b.soal, pokok));
   const diTeks = jelas && inti.some(t => memuat(b.teks, t));
   const legendaJudul = e.letak ? b.judul.findIndex(j => e.frasa.some(f => {
     const words = f.split(' ');
@@ -181,6 +188,7 @@ function nilaiGambar(e: EntriGambar, b: Bacaan): { skor: number; judul: number; 
   const cakup = pokok.length ? pokok.filter(w => cocokKata(w, b.teks)).length / pokok.length : diTeks ? 1 : 0;
   const tanya = pokok.length ? pokok.filter(w => ada(w, b.soal)).length / pokok.length : diSoal ? 1 : 0;
   const frasa = e.frasa.filter(f => memuat(b.teks, f)).length;
+  if (b.tujuan === 'spesifikasi' && !tanya && !diSoal) return nol;
   const sistem = (/operational principle|troubleshooting/i.test(c.kategori) || (c.kategori === 'ENGINE MANUAL' && /troubleshooting/i.test(c.title))) && (b.tujuan === 'troubleshooting' || b.tujuan === 'cara_kerja' || b.tujuan === 'tes');
   const lewatTautan = taut >= 0.5 && cakup >= 0.75 && (frasa >= 1 || tanya >= 0.5 || diTeks);
   const lewatJudul = (diJudul >= 0 || diSoal) && cakup >= 0.75;
@@ -192,6 +200,7 @@ function nilaiGambar(e: EntriGambar, b: Bacaan): { skor: number; judul: number; 
   if (e.kodeSalah.length) skor += 1.5;
   else if (tanya === 0 && diJudul < 0 && legendaJudul < 0) skor -= 0.8;
   if (TABEL_RE.test(c.title)) skor -= 1.5;
+  if (KENCANG_RE.test(b.tanya) && JUDUL_KENCANG_RE.test(c.title) && tanya >= 0.75) skor += 2;
   if (LEPAS_RE.test(b.tanya) && !PASANG_RE.test(b.tanya) && JUDUL_PASANG_RE.test(c.title) && !JUDUL_LEPAS_RE.test(c.title)) skor -= 2;
   if (PASANG_RE.test(b.tanya) && !LEPAS_RE.test(b.tanya) && JUDUL_LEPAS_RE.test(c.title) && !JUDUL_PASANG_RE.test(c.title)) skor -= 2;
   return { skor, judul: diJudul >= 0 ? diJudul : legendaJudul };

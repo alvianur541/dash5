@@ -22,13 +22,15 @@ function useFigureUrl(path: string): Load {
   return { url: state.path === path ? state.url : null, error: state.path === path && state.error, retry: () => setAttempt(a => a + 1) };
 }
 
+import { plainCopy } from '../../cloudrun/src/plainCopy';
+
 const isSchematic = (f: ManualFigureRef) => /circuit|diagram/i.test(f.kategori);
 
 const thumbRatio = (f: ManualFigureRef) =>
   f.width > 0 && f.height > 0 ? Math.min(1.9, Math.max(0.8, f.width / f.height)) : 4 / 3;
 
 function FigureCaption({ label }: { label: string }) {
-  const [name, ...rest] = label.split(' · ');
+  const [name, ...rest] = plainCopy(label).split(' · ');
   const meta = rest.join(' · ');
   const caps = /[A-Z]/.test(name) && name === name.toUpperCase();
   return (
@@ -43,7 +45,7 @@ function FigureCard({ figure, onOpen }: { figure: ManualFigureRef; onOpen: () =>
   const { url, error } = useFigureUrl(figure.storagePath);
   return (
     <button type="button" className="figure-card" onClick={onOpen}
-      aria-label={`Buka gambar: ${figure.title}`} aria-haspopup="dialog">
+      aria-label={`Buka gambar: ${plainCopy(figure.title)}`} aria-haspopup="dialog">
       <span className={figure.kind === 'photo' ? 'figure-thumb' : 'figure-thumb is-diagram'} style={{ aspectRatio: thumbRatio(figure) }}>
         {url && <img src={url} alt="" decoding="async" draggable={false} />}
         {!url && !error && <span className="figure-loading" aria-hidden="true" />}
@@ -107,7 +109,7 @@ export function FigureLightbox({ figure, figures, onSelect, onClose }: { figure:
   return (
     <AnimatePresence>
       {figure && (
-        <m.div ref={dialogRef} key="figure-lightbox" className="table-modal figure-lightbox" role="dialog" aria-modal="true" aria-label={`Gambar: ${figure.title}`}
+        <m.div ref={dialogRef} key="figure-lightbox" className="table-modal figure-lightbox" role="dialog" aria-modal="true" aria-label={`Gambar: ${plainCopy(figure.title)}`}
           initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.15 }}>
           <LightboxBody figure={figure} galleryCount={list.length} galleryIndex={pos} onPrev={pos >= 0 && list.length > 1 && onSelect ? () => go(-1) : undefined} onNext={pos >= 0 && list.length > 1 && onSelect ? () => go(1) : undefined} onClose={onClose} />
         </m.div>
@@ -256,7 +258,7 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
     <>
       <div className="table-modal-bar">
         <div className="figure-lightbox-head">
-          <span className="table-modal-title figure-lightbox-title">{figure.title}</span>
+          <span className="table-modal-title figure-lightbox-title">{plainCopy(figure.title)}</span>
           {galleryCount > 1 && galleryIndex >= 0 && (
             <span className="figure-gallery-count">{galleryIndex + 1}/{galleryCount}</span>
           )}
@@ -291,7 +293,7 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
           <div className="figure-stage" ref={stageRef}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onWheel={onWheel}>
             <div className="figure-canvas" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
-              <img src={url} alt={figure.title} draggable={false} />
+              <img src={url} alt={plainCopy(figure.title)} draggable={false} />
               {showFocus && figure.focus?.map((b, i) => (
                 <i key={i} className="figure-focus" style={{ left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%` }} />
               ))}
@@ -319,7 +321,7 @@ function LightboxBody({ figure, galleryCount = 0, galleryIndex = -1, onPrev, onN
             <p>{figure.legend.replace(/;\s+(?=\d{1,3}\s*[-:.])/g, '\n')}</p>
           </details>
         )}
-        {isSchematic(figure) && <span className="figure-note">Skema rangkaian — bukan letak fisik. PN di gambar hanya referensi.</span>}
+        {isSchematic(figure) && <span className="figure-note">Skema ini menunjukkan rangkaian, bukan letak fisik komponen. PN di gambar hanya referensi.</span>}
       </div>
     </>
   );

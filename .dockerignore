@@ -6,8 +6,8 @@ dist
 !.env.example
 secrets
 cloudrun
-supabase
-tools/figures
+database
+docs
 node-portable
 out
 *.md

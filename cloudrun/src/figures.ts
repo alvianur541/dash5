@@ -1,4 +1,4 @@
-import { deps } from './deps';
+import { deps, unitVariant } from './deps';
 import type { ManualFigureRef } from './types';
 import type { FigureIntent, FigurePurpose } from './intent';
 import { extractCatalogCode, manualAssemblies, manualTestPoints, singleManualAssembly } from './rag/terms';
@@ -72,7 +72,8 @@ function unitLain(title: string, model?: string): boolean {
     .map(m => m[1].toUpperCase().replace('ZAXIS', 'ZX') + m[2]);
   const asal = families(model ?? '')[0];
   const disebut = families(title);
-  return !!asal && disebut.length > 0 && !disebut.includes(asal);
+  const sekeluarga = unitVariant()?.targets.flatMap(families) ?? [];
+  return !!asal && disebut.length > 0 && !disebut.some(u => u === asal || sekeluarga.includes(u));
 }
 
 const JUDUL_PROSEDUR: Partial<Record<FigurePurpose, string[]>> = {
@@ -791,14 +792,17 @@ export function intentDariRag(rag: string, it: FigureIntent): FigureIntent | nul
 const BUKAN_SUBJEK = new Set(['mesin', 'engine', 'troubleshooting', 'disassembly', 'assembly', 'removal', 'installation', 'outline',
   'operation', 'summary', 'measurement', 'preparation', 'inspection', 'test', 'component', 'components', 'machine', 'performance',
   'operational', 'standard', 'optional', 'hal', 'not', 'does', 'but', 'over', 'when', 'while', 'into', 'from', 'with', 'used', 'langkah',
-  'halaman', 'brosur', 'specification', 'specifications', 'gambar', 'urai', 'konektor']);
+  'halaman', 'brosur', 'specification', 'specifications', 'gambar', 'urai', 'konektor', 'iii', 'sequence']);
+
+export const SIFAT_SISTEM = new Set(['hydraulic', 'electric', 'electrical', 'pilot']);
 
 export function subjekJudul(title: string): string[] {
   let inti = judulRingkas(title).replace(/^(?:Mesin\s+[^:]{1,40}|Halaman brosur|Foto):\s*/i, '').replace(/\s+—\s+gambar urai.*$/i, '');
   for (let lama = ''; lama !== inti;) { lama = inti; inti = inti.replace(/\([^()]*\)/g, ' '); }
   const bagian = inti.split(/\s+—\s+/);
   const pilih = bagian.find(b => kata(b).some(w => w.length >= 3 && !GENERIK.has(w) && !BUKAN_SUBJEK.has(w))) ?? bagian[0];
-  return [...new Set(kata(pilih).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !GENERIK.has(w) && !BUKAN_SUBJEK.has(w)))];
+  const subjek = [...new Set(kata(pilih).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !GENERIK.has(w) && !BUKAN_SUBJEK.has(w)))];
+  return subjek.every(w => SIFAT_SISTEM.has(w)) ? [] : subjek;
 }
 
 const adaDiJawaban = (w: string, teks: string) => ada(w, teks) || (w.length > 4 && w.endsWith('s') && ada(w.slice(0, -1), teks));
@@ -854,7 +858,7 @@ export function figurePromptNote(r: FigureResult | null): string {
   }
   if (!asked || r.reason === 'timeout' || r.reason === 'error') return '';
   if (r.reason === 'pn_ambiguous') return `\n\n[GAMBAR TIDAK DITAMPILKAN: part number ini muncul di ${r.pnAmbiguousCount} gambar berbeda. Minta teknisi menyebut nama komponen/assembly-nya supaya gambar yang tepat bisa ditampilkan.]`;
-  return '\n\n[GAMBAR TIDAK TERSEDIA DI INDEKS GAMBAR untuk permintaan ini. Jawab dengan teks saja dan katakan terus terang pencarian ini belum menemukan gambar yang cocok. JANGAN mendeskripsikan gambar seolah-olah terlampir.]';
+  return '\n\n[GAMBAR TIDAK TERSEDIA DI INDEKS GAMBAR untuk permintaan ini. Jawab dengan teks saja dan katakan singkat bahwa gambar yang cocok untuk bagian itu belum ada. JANGAN mendeskripsikan gambar seolah-olah terlampir.]';
 }
 
 export const CATATAN_GAMBAR_MENYUSUL = '\n\n[Gambar manual dicari terpisah oleh aplikasi dan, bila ada, tampil sendiri di dalam jawaban. JANGAN membahas status gambar sama sekali: jangan bilang gambar sedang diproses, menyusul, akan dilampirkan, terlampir, tidak tersedia, atau bahwa format chat ini berbasis teks / tidak bisa mengirim gambar, dan JANGAN menggambarkan isi gambar/bagan seolah kamu melihatnya ("bagan menunjukkan…", "perhatikan posisi … pada gambar"). Langsung jawab isi teknisnya dari data, dan JANGAN menulis link/URL.]';

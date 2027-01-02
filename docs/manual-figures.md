@@ -4,7 +4,7 @@ Menampilkan potongan gambar **resmi** dari manual (PDF asli, dirender ulang tanp
 Gambar tidak pernah dibuat model generatif, dan LLM tidak pernah menulis URL/markdown gambar. Backend memilih
 gambar secara deterministik. Kalau tidak yakin, tidak ada gambar yang ditampilkan.
 
-Pilot: `ZX200-5G` Circuit Diagram (TTDCD-EN-01, 11 halaman). Hasilnya 161 gambar (8,3 MB):
+**ZX200-5G**, Circuit Diagram (TTDCD-EN-01, 11 halaman). Hasilnya 161 gambar (8,3 MB):
 
 | Jenis | Jumlah | Isi |
 |---|---|---|
@@ -19,7 +19,7 @@ TODAGF0-EN-01 252, Troubleshooting TTDAGF0-EN-01 (rev. 20260803) 242, Brosur Ind
 Equipment Components PDAGF0-E1-3 57 gambar urai (grup khusus ZX130/130_WW dilewati), Workshop Manual WDAGF0-EN-00
 (rev. 20260722) 700 (gambar khusus ZX130-5G dilewati), Engine Manual Isuzu 4BG1 Tier 2 EDAG-EN-00 283 (bab
 troubleshooting/flowchart dilewati), Operator's Manual ENMDAZ-ID1-1 429 (17 Des; teks 148 chunk documents
-id 11699–11846). Total 2.269. Extractor: `tools/figures/zx138mf/`.
+id 11699–11846). Total 2.269.
 Model ini masuk default `MANUAL_FIGURES_MODELS`.
 
 **ZX65USB-5A (18–19 Des 2026):** 1.740 gambar, prefix storage `zx65usb-5a/`, sumber OneDrive Manual Files › ZX-5G (and -3)
@@ -31,13 +31,12 @@ teks PDF berupa outline, label diambil dengan OCR tesseract lalu disaring kosaka
 PRINCIPLE, 4–5 = TROUBLESHOOTING), Workshop Manual WAFA-EN-00 403, Engine Manual Yanmar TNV DI EWADB-EN-02 287 (salinan
 gambar ZX48U-5A — manual yang sama untuk seri 3TNV/4TNV; ZX65USB-5A memakai 4TNV94L; embedding ikut disalin). Teks baru di
 `documents`: Operator's Manual 159, Parts Catalog E1 66, Engine Parts Catalog 18 (id 11847–12089) + Parts Catalog PAFA-1-1
-180 grup. Extractor: `tools/figures/zx65usb/`. Model ini masuk default `MANUAL_FIGURES_MODELS`.
+180 grup. Model ini masuk default `MANUAL_FIGURES_MODELS`.
 
 ## Alur
 
 ```
-PDF ──extract_circuit.py──▶ assets/*.webp + manifest.json + review.html (QA manusia)
-     ──kirim.py──▶ bucket Google tertutup + public.manual_figures
+PDF ──halaman unggah Mission Control──▶ bucket Google tertutup + public.manual_figures
 /v1/ask ──analyzeFigureIntent (flash-lite)──▶ RPC match_manual_figures (paralel dengan RAG) ──selectFigures──▶ SSE ev:figures
 frontend ──/api/google/storage──▶ Cache Storage ──▶ FigureStrip / lightbox zoom
 ```
@@ -47,7 +46,7 @@ frontend ──/api/google/storage──▶ Cache Storage ──▶ FigureStrip 
 - **Akses:** RLS `manual_figures` memakai syarat yang sama dengan `documents`. Berkas gambar hanya keluar lewat
   backend, sesudah database memastikan akun itu boleh membaca barisnya.
 - **Index vektor:** tidak ada index ANN. Cara ini sama dengan `documents`, yang HNSW-nya sudah di-rollback
-  10 Agustus 2026. Kolom `embedding` boleh kosong, dan pilot memakai pencocokan judul/kata kunci/PN.
+  10 Agustus 2026. Kolom `embedding` boleh kosong; tanpa itu dipakai pencocokan judul/kata kunci/PN.
 - **Sorotan komponen** (`focus`) adalah overlay CSS di lightbox, dan gambar aslinya tidak diubah.
 
 ## Aturan pemilihan (`cloudrun/src/intent.ts` + `cloudrun/src/figures.ts`)
@@ -94,7 +93,7 @@ frontend ──/api/google/storage──▶ Cache Storage ──▶ FigureStrip 
      di jawaban (`saringDenganJawaban`).
    - Diminta tapi gambar belum siap saat model mulai menulis → model diberi tahu gambar akan menyusul.
 7. TTFT tidak tertahan: prompt hanya menunggu `MANUAL_FIGURES_GRACE_MS` (250 ms) sesudah RAG siap. Timeout lookup
-   `MANUAL_FIGURES_TIMEOUT_MS` (1500 ms). Log: `[figures] explicit/letak komponen="starter relay" …`.
+   `MANUAL_FIGURES_TIMEOUT_MS` (3000 ms). Log: `[figures] explicit/letak komponen="starter relay" …`.
    Telemetri: `figureTrigger` = `show:purpose:jumlah[:katalogN]`.
    RPC dipanggil paralel tanpa embedding: kata + tag tujuan, kata tanpa tag, dan frasa saja ("cab glass") — tag
    "gambar urai" & kata umum ("cab") memenuhi 30 slot kalau dikirim sendirian. Embedding (0,7 dtk hangat, 2,9 dtk
@@ -113,21 +112,11 @@ frontend ──/api/google/storage──▶ Cache Storage ──▶ FigureStrip 
 
 ## Menjalankan
 
+Manual baru dan gambarnya dimasukkan lewat halaman unggah Mission Control.
+
 ```bash
-# 1. Ekstraksi + QA (buka review.html, cek 100% sebelum unggah)
-pip install pymupdf pillow
-python3 -I tools/figures/extract_circuit.py --pdf ZX200-5G_Circuit_Diagram.pdf --model ZX200-5G \
-  --doc-code TTDCD-EN-01 --out out/zx200-5g-circuit
-
-# 2. Unggah: --coba memeriksa semuanya tanpa menyimpan. --gantikan menonaktifkan gambar lama dokumen yang sama
-bash database/sambung.sh python tools/figures/kirim.py gambar --coba out/zx200-5g-circuit
-bash database/sambung.sh python tools/figures/kirim.py gambar out/zx200-5g-circuit
-
-# Teks manual: JSON berisi [{"content", "model", "kategori"}]
-bash database/sambung.sh python tools/figures/kirim.py teks out/teks.json
-
-# 3. Cloud Run env (canary)
-ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS=ZX200-5G,ZX48U-5A,ZX138MF-5G,ZX65USB-5A  MANUAL_FIGURES_AUTO_ON_PN=false
+# Env Cloud Run
+ENABLE_MANUAL_FIGURES=true  MANUAL_FIGURES_MODELS="ZX200-5G,ZX48U-5A,ZX138MF-5G,ZX65USB-5A,ZW140,KCM 60ZV"  MANUAL_FIGURES_AUTO_ON_PN=false
 ```
 
 Rollback: `ENABLE_MANUAL_FIGURES=false`. Untuk satu gambar yang salah: `update manual_figures set enabled=false
@@ -147,10 +136,9 @@ Baris log `[ask] … figs=explicit:1` dan `[figures] trigger=… kandidat=… ta
 `tools_used` berisi `figures:<trigger>:<jumlah>`, dan nilainya berakhiran `:late` kalau gambar datang setelah
 prompt. Feedback 👎 bisa dikaitkan ke gambar lewat `chat_sessions.messages[].figures[].id`.
 
-## Batasan pilot
+## Batasan
 
 - Bookmark remote (`bookmarks`) belum menyimpan `figures`. Gambar bookmark disimpan lokal (localStorage +
   Cache Storage) dan dipertahankan saat sinkron. Perangkat lain hanya menerima teksnya.
 - Logout menghapus cache gambar. Setelah login lagi, gambar bookmark diunduh ulang saat online.
 - Tombol simpan/share gambar sengaja tidak dibuat (risiko gambar manual keluar dari aplikasi).
-- Parts Catalog: `tools/figures/extract_parts.py`, jalankan per katalog. Tabel parts belum masuk teks `documents`.

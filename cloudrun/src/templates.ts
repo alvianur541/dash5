@@ -1,5 +1,6 @@
 import { UNIT_MODELS } from './types';
 import { outOfScope } from './scope';
+import { homeUnit } from './variant';
 
 export type Lang = 'id' | 'en';
 
@@ -36,8 +37,8 @@ function pick<T>(lang: Lang, opts: { id: T; en: T }): T {
 
 export function langDirective(lang: Lang): string {
   return pick(lang, {
-    id: '[BAHASA: Teknisi menulis dalam bahasa Indonesia. Narasi, kata kerja, dan penjelasan dalam bahasa Indonesia. Pertahankan technical terms dan nama component dalam English sesuai manual di semua bagian, termasuk heading, tabel, penyebab, langkah, hasil dan kesimpulan. Contoh: swing motor, swing bearing, pilot pressure, case drain, internal leakage, fatigue crack. Pertahankan istilah itu sampai kalimat terakhir, termasuk saat menjelaskan alasan: pump, valve, parking brake, hydraulic circuit. Jangan terjemahkan nama atau membuat padanan ganda. Salin part number, kode, angka, dan satuan persis.]',
-    en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English — headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly. Fixed labels from the instructions MUST be in English too: price table `| Part Number | Part Name | Qty | Price | Remarks |`; price status cells `Not available` / `Check failed, please resend` / `Type the PN to check`; note line `Price source: Hexindoparts.com`; promo dates in English (e.g. 5 November 2026 – 31 December 2026); check-step labels **Before you start**, **Standard**, **If normal**, **If out of standard**, heading `### Next: check …`; fault code labels **Description** · **Condition** · **Symptom on unit** · **Manual action**, headings `## Code X` and `### Check steps`.]',
+    id: '[BAHASA: Teknisi menulis dalam bahasa Indonesia. Narasi, kata kerja, dan penjelasan dalam bahasa Indonesia. SEMUA heading ditulis sebagai judul teknis English (Possible Causes, Preparation, Inspection Procedure), kecuali `Langkah n. Cek …` dan `Kode X`. Pertahankan nama component, parameter, failure mode dan istilah engineering dalam English sesuai manual di semua bagian, termasuk tabel, penyebab, langkah, hasil dan kesimpulan. Contoh: swing motor, swing bearing, pilot pressure, valve clearance, compression pressure, engine speed, tightening torque, case drain, internal leakage, fatigue crack. Pertahankan istilah itu sampai kalimat terakhir, termasuk saat menjelaskan alasan: pump, valve, parking brake, hydraulic circuit. Jangan terjemahkan nama atau membuat padanan ganda. Salin part number, kode, angka, dan satuan persis. Pakai titik atau koma, tanpa em dash dan emoji hiasan.]',
+    en: '[LANGUAGE: The technician wrote in English. Write the ENTIRE answer in English: headings, explanations, steps, and closing. The instructions and manual data above are internal and may be in Indonesian; do not copy their language. Copy part numbers, codes, numbers, and units exactly. Fixed labels from the instructions MUST be in English too: price table `| Part Number | Part Name | Qty | Price | Remarks |`; price status cells `Not available` / `Check failed, please resend` / `Type the PN to check`; note line `Price source: Hexindoparts.com`; promo dates in English (e.g. 5 November 2026 – 31 December 2026); check-step labels **Before you start**, **Standard**, **If normal**, **If out of standard**, heading `### Next: check …`; fault code labels **Description** · **Condition** · **Symptom on unit** · **Manual action**, headings `## Code X` and `### Check steps`. Avoid em dashes and decorative emoji.]',
   });
 }
 
@@ -66,18 +67,18 @@ export function faultCodeNotFoundTemplate(faultQuery: string, model: string, lan
     return `Code \`${faultQuery}\` was not found in the **${model}** manual.
 
 Two things usually cause this:
-1. **Code reading** — make sure the digits and suffix match the monitor exactly (valid formats: \`11006-2\`, \`ENG:00436-04\`). If you're unsure, send a photo of the monitor screen and I'll read it directly.
-2. **Unit model** — this chat is set to **${model}**. Codes from other units won't be found here.
+1. **Code reading**: make sure the digits and suffix match the monitor exactly (valid formats: \`11006-2\`, \`ENG:00436-04\`). If you're unsure, send a photo of the monitor screen and I'll read it directly.
+2. **Unit model**: this chat is set to **${model}**. Codes from other units won't be found here.
 
-If both are correct and the code still isn't there, it's likely outside the available manual coverage — escalate to the Technical Support Department with the code and the unit serial number.`;
+If both are correct and the code still isn't there, it's likely outside the available manual coverage. Escalate to the Technical Support Department with the code and the unit serial number.`;
   }
   return `Kode \`${faultQuery}\` tidak ditemukan di manual **${model}**.
 
 Dua hal yang paling sering jadi penyebabnya:
-1. **Pembacaan kode** — pastikan digit dan suffix persis seperti di monitor (format valid: \`11006-2\`, \`ENG:00436-04\`). Kalau ragu, kirim foto layar monitor — saya baca langsung dari situ.
-2. **Model unit** — chat ini di-set ke **${model}**. Kode dari unit lain tidak akan ketemu di sini.
+1. **Pembacaan kode**: pastikan digit dan suffix persis seperti di monitor (format valid: \`11006-2\`, \`ENG:00436-04\`). Kalau ragu, kirim foto layar monitor. Saya baca langsung dari situ.
+2. **Model unit**: chat ini menggunakan **${model}**. Kode dari unit lain tidak akan ketemu di sini.
 
-Kalau keduanya sudah benar dan kode tetap tidak ada, kemungkinan di luar cakupan manual yang tersedia — eskalasi ke Technical Support Department dengan menyebut kode + serial number unit.`;
+Kalau keduanya sudah benar dan kode tetap tidak ada, kemungkinan di luar cakupan manual yang tersedia. Eskalasi ke Technical Support Department dengan menyebut kode + serial number unit.`;
 }
 
 export const CUSTOMER_DIRECTIVE =
@@ -120,8 +121,8 @@ export function partsNotFoundTemplate(query: string, model: string, lang: Lang =
     return `I couldn't find parts for **${query}** in the **${model}** catalog I have access to.
 
 To make the search hit:
-1. Use the component name as written in the catalog (English) — e.g. \`seal kit; swing motor\`, \`bucket tooth\`.
-2. If you have the part number, send the PN directly — PN search is the most accurate.
+1. Use the component name as written in the catalog (English), e.g. \`seal kit; swing motor\`, \`bucket tooth\`.
+2. If you have the part number, send the PN directly. PN search is the most accurate.
 3. Mention the component area (engine / hydraulic / undercarriage / attachment) to narrow the section.
 
 Alternative: check the unit's physical Parts Catalog, or confirm with the Parts Counter giving the model and component name.`;
@@ -129,8 +130,8 @@ Alternative: check the unit's physical Parts Catalog, or confirm with the Parts 
   return `Parts untuk **${query}** tidak ketemu di katalog **${model}** yang saya akses.
 
 Supaya pencariannya kena:
-1. Pakai nama komponen sesuai istilah katalog (English) — mis. \`seal kit; swing motor\`, \`bucket tooth\`.
-2. Kalau pegang part number, kirim PN-nya langsung — pencarian PN paling akurat.
+1. Pakai nama komponen sesuai istilah katalog (English), misalnya \`seal kit; swing motor\`, \`bucket tooth\`.
+2. Kalau pegang part number, kirim PN-nya langsung. Pencarian PN paling akurat.
 3. Sebut area komponen (engine / hydraulic / undercarriage / attachment) untuk mempersempit section.
 
 Alternatif: cek Parts Catalog fisik unit, atau konfirmasi ke Parts Counter dengan menyebut model + nama komponen.`;
@@ -141,11 +142,17 @@ export const KIT_HINT =
   '[PETUNJUK KIT] Ada baris "KIT" ber-PN tunggal → sajikan. Tidak ada → kumpulkan SEMUA `svc:K` di section relevan (PN + nama + qty) dan catat tidak ada 1 PN kit-bundel; dilarang mengarang PN kit.';
 
 export function foreignModelTemplate(foreign: string, activeModel: string, lang: Lang = 'id'): string {
+  const home = homeUnit(foreign);
+  if (home) {
+    return lang === 'en'
+      ? `**${foreign}** uses the **${home}** manual, but this chat is set to **${activeModel}**.\n\nSwitch the unit to ${home} first, then I can answer for ${foreign}.`
+      : `**${foreign}** memakai manual **${home}**, tapi chat ini di-set ke **${activeModel}**.\n\nGanti dulu unitnya ke ${home}, nanti pertanyaan soal ${foreign} saya jawab dari sana.`;
+  }
   const supported = UNIT_MODELS.some(s => s.toUpperCase().replace(/[\s-]/g, '') === foreign.toUpperCase().replace(/[\s-]/g, ''));
   if (lang === 'en') {
     return supported
       ? `Your question is about **${foreign}**, but this chat is set to **${activeModel}**.\n\nSwitch the unit to ${foreign} first, then I can answer from that unit's manual.\n\nAnything you'd like to check on ${activeModel}?`
-      : `I don't have the **${foreign}** manual in my system yet. I only hold data for: ${UNIT_MODELS.join(', ')}.\n\nI can't help diagnose that unit — my answers have to come from the official manual, not guesswork.\n\nAnything you'd like to check on **${activeModel}**?`;
+      : `I don't have the **${foreign}** manual in my system yet. I only hold data for: ${UNIT_MODELS.join(', ')}.\n\nI can't help diagnose that unit. My answers have to come from the official manual, not guesswork.\n\nAnything you'd like to check on **${activeModel}**?`;
   }
   return supported
     ? `Pertanyaan kamu soal **${foreign}**, tapi chat ini di-set ke **${activeModel}**.\n\nGanti dulu unitnya ke ${foreign} supaya saya bisa menjawab dari manual unit itu.`

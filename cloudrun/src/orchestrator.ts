@@ -15,7 +15,8 @@ import { stage } from './telemetry';
 import { kcmDriveComplaint } from './rag/symptom';
 import { blokKasus, adalahLaporan, lanjutanDiagnosa, tanyaGejala } from './kasus';
 import { hargaPromo, hargaPromoSaja, promoAktif, tandaiPromo, tanpaHargaDb } from './promo';
-import { variantAnswer } from './variantAnswer';
+import { withFolderName } from './variant';
+import { adoptVariant, variantAnswer, variantNote, variantPrompt, withVariantData } from './variant/answer';
 import { Part, VContent, VRequest, ThinkingLevel, DIAGNOSIS_THINKING, MODEL, namaModel, resetUsage, toInlineData } from './vertex';
 import { callProxyStream, STREAM_CUT_NOTE, STREAM_HALT_NOTE, STREAM_LONG_NOTE, looksComplete } from './stream';
 import { resolveAffirmative, isMultiAspectQuery } from './intent';
@@ -24,6 +25,7 @@ import { lookupFigures, arahPemasangan, komponenGenerik, konteksGambar, sesuaika
 import { batasGambar as batasOtomatis, idBukti, katalogGambar, pilihOtomatis } from './figure-links';
 import { analyzeFigureIntent, analyzeIntent, mintaAlasan, tebakNeed, type FigureIntent, type Need } from './intent';
 import { getEmbedding } from './rag/embed';
+import { lengkapiPn } from './rag/potonganPn';
 import { adaAnalisaKerusakan, catatanKerusakan, catatanLanjutanKerusakan, resolveKerusakan } from './kerusakan';
 import { CATATAN_ANALISA_LAPORAN, CATATAN_TANPA_TABEL, CATATAN_ULANG, catatanAnalisaTambahan, catatanSesuaiNiat } from './analisa';
 import { bacaPertanyaan, bacaanSetia, denganMaksud } from './baca';
@@ -180,11 +182,19 @@ async function lengkapiHargaAman(text: string, data = '', history: Message[] = [
 const groundingMask = () => process.env.GROUNDING_MASK === 'on';
 const dariTeknisi = (history: Message[], pesan: string): string => [...technicianTurns(history), pesan].join('\n');
 
+const BAGIAN_PART_RE = /^(?:Catalog|Kategori|Category):[ \t]*(?:(?:ENGINE )?PARTS CATALOG|OH PACKAGE|CPM|PROMO|TECHNICAL NEWS)\b/im;
+const SERIAL_RE = /\b(?:S\/?N|serial(?:\s*(?:no|number))?)\b[\s.:#=]*[A-Z0-9][A-Z0-9~-]*/gi;
+
+const pnDariDataPart = (data: string): string[] =>
+  data.split(/\n(?=Section:)/).filter(bagian => BAGIAN_PART_RE.test(bagian))
+    .flatMap(bagian => bagian.replace(SERIAL_RE, ' ').match(/\b[A-Z0-9][A-Z0-9-]{4,24}\b/gi) ?? [])
+    .filter(pn => /\d{3}/.test(pn));
+
 export function answerGuard(evidence: Parameters<typeof guardMeasurements>[0] | null, model: string, input: string, lang: Lang, data: string, diagnostic: boolean) {
   const measure = evidence && groundingMask() ? guardMeasurements(evidence, model, input, lang) : null;
   const parts = /part number|parts? catalog|\bPN\b|P\/N|nomor part/i.test(data + ' ' + input);
   if (!measure && !parts && !diagnostic) return null;
-  const catalog = parts ? potonganKatalog(data).flatMap(c => c.pns) : [];
+  const catalog = parts ? pnDariDataPart(data) : [];
   const normalizePn = (pn: string) => pn.replace(/-/g, '').toUpperCase();
   const literal = parts ? data.split('\n').flatMap(line => {
     const explicit = [...line.matchAll(/\b(?:PN|P\/N|part number|nomor part|part no\.?)\s*[:=#*`\s]*([A-Z0-9][A-Z0-9-]{4,24})\b/gi)].map(m => m[1]);
@@ -249,16 +259,16 @@ function measurementOutput(guard: ReturnType<typeof answerGuard>, send: (text: s
 const GAMBAR_HARGA_MS = 900;
 const GAMBAR_OTOMATIS_MS = 1_500;
 const CATATAN_KELUHAN = `
-[Gerak tanpa perintah bukan lambat atau macet. Hanya jika gejalanya benar-benar cocok, tulis SEMUA langkah pemeriksaan dari nomor pertama sampai terakhir sesuai urutan manual dengan rujukan. Sebut penyebab tertulis tanpa menambah rincian sendiri. ### Persiapan memuat pengamanan, alat, kondisi bersama. Tiap ### Langkah 1. Cek … memakai nama item, alasan relevan, aksi bernomor, standar lengkap dengan syaratnya dan cabang hasil sesuai data. Nilai tanda kerusakan masuk cabang abnormal; bila nilai normal tidak tertulis HILANGKAN baris Standar. Baris tanpa pemeriksaan BUKAN langkah. ### Kalau semua langkah normal berisi hanya kesimpulan yang tertulis di tabel. Jika aman minta teknisi mengirim nomor langkah dan hasilnya. Data hanya berisi penyebab dan tindakan tanpa cara cek → jangan dibuat menjadi "Langkah"; sajikan SEMUA barisnya sekali dalam tabel penyebab dan tindakan.]`;
+[Gerak tanpa perintah bukan lambat atau macet. Hanya jika gejalanya benar-benar cocok, tulis SEMUA langkah pemeriksaan dari nomor pertama sampai terakhir sesuai urutan manual dengan rujukan. Sebut penyebab tertulis tanpa menambah rincian sendiri. ### Preparation memuat pengamanan, alat, kondisi bersama. Tiap ### Langkah 1. Cek … memakai nama item, alasan relevan, aksi bernomor, standar lengkap dengan syaratnya dan cabang hasil sesuai data. Nilai tanda kerusakan masuk cabang abnormal; bila nilai normal tidak tertulis HILANGKAN baris Standar. Baris tanpa pemeriksaan BUKAN langkah. ### If All Checks Are Normal berisi hanya kesimpulan yang tertulis di tabel. Jika aman minta teknisi mengirim nomor langkah dan hasilnya. Data hanya berisi penyebab dan tindakan tanpa cara cek → jangan dibuat menjadi "Langkah"; sajikan SEMUA barisnya sekali dalam tabel penyebab dan tindakan.]`;
 
 const catatanKeluhan = (data: string): string =>
   data.includes('[SIMTOM MANUAL') ? CATATAN_KELUHAN : CATATAN_TANPA_TABEL;
 
-const KCM_DRIVE_NOTE = '\n[Keluhan gerak 60ZV. Tulis SEMUA pemeriksaan di bawah sekaligus, dari Langkah 1 sampai selesai, baru minta hasilnya. Susunan: (1) satu sampai dua kalimat pendek, langsung menyebut bagian yang paling dicurigai untuk arah yang gagal (bukan "Keluhan … mengarah ke …"), tidak mengulang keluhan dan tidak membahas isi atau keterbatasan manual; satu arah berfungsi hanya pembanding, bukan bukti komponen bersama sehat (pegang sendiri, jangan ditulis). Nadanya seperti: "Kita curigai jalur (arah yang gagal) dulu, dari shift lever sampai spool-nya. Kalau itu beres, baru oli dan tekanan clutch." (2) "### Kemungkinan penyebab": jalur arah yang gagal dulu (shift lever, control cable, spool F/R, clutch arah itu), lalu penyebab di baris "Engine is running but machine does not move"; tiap butir = komponen + apa yang terjadi, satu komponen cukup satu butir. Transmission controller tidak disebut. (3) "### Persiapan": tempat rata, attachment diturunkan, parking brake aktif, roda diganjal, tag larangan mengoperasikan di setir, tidak ada orang di sekitar articulation. (4) Langkah, tiap langkah = heading "### Langkah n. Cek [komponen]", satu kalimat alasan berupa akibatnya di unit bila bagian itu bermasalah (susunannya beda tiap langkah, bukan "Kita cek ini untuk …" atau "Langkah ini memastikan …"), aksi bernomor satu aksi per nomor, lalu **Standar:** (hanya bila nilainya ada di data), **Kalau normal:** dan **Kalau di luar standar:** masing-masing satu paragraf. Urutannya: Langkah 1 shift lever dan control cable, mesin mati dan kunci dicabut, hanya DILIHAT: sambungan, pin, selubung kabel, ujung kabel di control valve; tuas tidak digerakkan oleh siapa pun, jadi hasil normalnya hanya "sambungan terlihat utuh". Langkah 2 transmission oil level, ikuti prosedur "Check Transmission Oil Level" (articulation stopper LOCKED, engine low idle, sisi COLD atau HOT pada dipstick), sekalian pastikan jenis olinya sesuai. Langkah 3 clutch oil pressure, hanya bila langkah 1 dan 2 normal, dengan pengamanan WARNING di tabel "Clutch Oil Pressure"; sebut ukuran port untuk main dan clutch arah yang gagal; **Standar:** wajib menulis kedua putaran: 800 rpm dan 2.300 rpm, dengan nilai persis di tabel. Tulis bahwa letak port dilihat di gambar Shop Manual halaman 33-2. (5) "### Kalau semua langkah normal": penyebab yang tersisa di tabel (suction strainer, clutch transmisi) dan hubungi Technical Support Department dengan hasil semua langkah. (6) Tutup satu kalimat pendek seperti ke rekan kerja: minta nomor langkah dan hasilnya. Langkah, tindakan perbaikan, alat, atau nilai yang tidak tertulis di data tidak ditulis.]';
+const KCM_DRIVE_NOTE = '\n[Keluhan gerak 60ZV. Tulis SEMUA pemeriksaan di bawah sekaligus, dari Langkah 1 sampai selesai, baru minta hasilnya. Susunan: (1) satu sampai dua kalimat pendek, langsung menyebut bagian yang paling dicurigai untuk arah yang gagal (bukan "Keluhan … mengarah ke …"), tidak mengulang keluhan dan tidak membahas isi atau keterbatasan manual; satu arah berfungsi hanya pembanding, bukan bukti komponen bersama sehat (pegang sendiri, jangan ditulis). Nadanya seperti: "Kita curigai jalur (arah yang gagal) dulu, dari shift lever sampai spool-nya. Kalau itu beres, baru oli dan tekanan clutch." (2) "### Possible Causes": jalur arah yang gagal dulu (shift lever, control cable, spool F/R, clutch arah itu), lalu penyebab di baris "Engine is running but machine does not move"; tiap butir = komponen + apa yang terjadi, satu komponen cukup satu butir. Transmission controller tidak disebut. (3) "### Preparation": tempat rata, attachment diturunkan, parking brake aktif, roda diganjal, tag larangan mengoperasikan di setir, tidak ada orang di sekitar articulation. (4) Langkah, tiap langkah = heading "### Langkah n. Cek [komponen]", satu kalimat alasan berupa akibatnya di unit bila bagian itu bermasalah (susunannya beda tiap langkah, bukan "Kita cek ini untuk …" atau "Langkah ini memastikan …"), aksi bernomor satu aksi per nomor, lalu **Standar:** (hanya bila nilainya ada di data), **Kalau normal:** dan **Kalau di luar standar:** masing-masing satu paragraf. Urutannya: Langkah 1 shift lever dan control cable, mesin mati dan kunci dicabut, hanya DILIHAT: sambungan, pin, selubung kabel, ujung kabel di control valve; tuas tidak digerakkan oleh siapa pun, jadi hasil normalnya hanya "sambungan terlihat utuh". Langkah 2 transmission oil level, ikuti prosedur "Check Transmission Oil Level" (articulation stopper LOCKED, engine low idle, sisi COLD atau HOT pada dipstick), sekalian pastikan jenis olinya sesuai. Langkah 3 clutch oil pressure, hanya bila langkah 1 dan 2 normal, dengan pengamanan WARNING di tabel "Clutch Oil Pressure"; sebut ukuran port untuk main dan clutch arah yang gagal; **Standar:** wajib menulis kedua putaran: 800 rpm dan 2.300 rpm, dengan nilai persis di tabel. Tulis bahwa letak port dilihat di gambar Shop Manual halaman 33-2. (5) "### If All Checks Are Normal": penyebab yang tersisa di tabel (suction strainer, clutch transmisi) dan hubungi Technical Support Department dengan hasil semua langkah. (6) Tutup satu kalimat pendek seperti ke rekan kerja: minta nomor langkah dan hasilnya. Langkah, tindakan perbaikan, alat, atau nilai yang tidak tertulis di data tidak ditulis.]';
 
 function systemFor(unit: UnitModel, casual: boolean, need?: PromptNeed, drive = false): Pick<VRequest, 'systemInstruction'> {
   const safety = drive ? `\nPrioritas khusus keluhan gerak 60ZV: bahasa sehari-hari. Penyebab disebut sebagai kemungkinan, bukan kesimpulan. Jika belum ada hasil ukur, tekanan belum diketahui; jangan menyatakan komponen lain normal. Pemeriksaan shift lever, control cable dan spool hanya dilihat dengan mesin mati, tanpa menggerakkan tuas (juga tidak lewat rekan kerja) dan tanpa masuk kolong. Jangan menyuruh uji jalan dan jangan mengarang titik ukur atau nilai. Bila teknisi mengoreksi, tarik asumsi lama.` : '';
-  return { systemInstruction: { parts: [{ text: casual ? SYSTEM_PROMPT_CASUAL(unit) : SYSTEM_PROMPT(unit, undefined, need) + clarifyPolicy + safety }] } };
+  return { systemInstruction: { parts: [{ text: casual ? SYSTEM_PROMPT_CASUAL(unit) : SYSTEM_PROMPT(unit, undefined, need) + clarifyPolicy + safety + variantPrompt() }] } };
 }
 
 const PARTS_DATA_RE = /PARTS CATALOG|ENGINE PARTS|HARGA HEXINDOPARTS|PROMO|DAFTAR PARTS|\bCPM\b|svc:/i;
@@ -358,6 +368,20 @@ function figureFeedback(q: string, history: Message[]): string | null {
   return `Maaf kalau gambarnya membingungkan. ${note} ${prior ? `Fokus pertanyaan tadi: “${plain(prior)}”. ` : ''}Saya belum bisa memastikan kaitannya. Abaikan gambar itu sebagai dasar diagnosis.`;
 }
 
+async function tutupVarian(model: UnitModel, teks: string, history: Message[], userInput: string, onChunk: (text: string) => void, jawab: () => Promise<string>, foto: InlineImage[] = []): Promise<string> {
+  const khusus = await variantAnswer(model, teks, history, foto);
+  if (khusus !== null) return streamCanned(scrubLeaks(khusus), onChunk);
+  const jawaban = await jawab();
+  if (!deps().variant) return jawaban;
+  deps().meta.cacheable = false;
+  const catatan = variantNote(jawaban, history, sessionLang(userInput, history, deps().langHint));
+  if (catatan) onChunk(catatan);
+  return jawaban + catatan;
+}
+
+const samakanRiwayat = (model: UnitModel, history: Message[]): Message[] => deps().variant
+  ? history.map(m => ({ ...m, content: withFolderName(model, m.content ?? '') })) : history;
+
 export async function generateResponseStream(
   model: UnitModel,
   userName: string,
@@ -367,12 +391,26 @@ export async function generateResponseStream(
   onAgentEvent?: AgentEventEmit,
 ): Promise<string> {
   resetUsage();
-  history = lengkapiRiwayatFoto(currentCase(history, userInput));
-  const variant = await variantAnswer(model, sanitize(userInput), history);
-  if (variant !== null) return streamCanned(scrubLeaks(variant), onChunk);
-  const emit: AgentEventEmit = onAgentEvent ?? (() => {});
+  const percakapan = lengkapiRiwayatFoto(currentCase(history, userInput));
+  return tutupVarian(model, sanitize(userInput), percakapan, userInput, onChunk,
+    () => jawabTeks(model, userName, percakapan, userInput, onChunk, onAgentEvent));
+}
 
-  const asli = rapikanEjaan(sanitize(selectedRequest(userInput.trim(), history)));
+async function jawabTeks(
+  model: UnitModel,
+  userName: string,
+  percakapan: Message[],
+  userInput: string,
+  onChunk: (text: string) => void,
+  onAgentEvent?: AgentEventEmit,
+): Promise<string> {
+  const emit: AgentEventEmit = onAgentEvent ?? (() => {});
+  let history = samakanRiwayat(model, percakapan);
+
+  const pesan = sanitize(selectedRequest(userInput.trim(), percakapan));
+  const diulang = deps().variant?.restate;
+  const ditulis = rapikanEjaan(diulang ? `${sanitize(diulang)}\n${pesan}` : pesan);
+  const asli = lengkapiPn(adoptVariant(model, ditulis), history);
 
   emit({ type: 'thinking', message: 'Menganalisa query…' });
 
@@ -397,18 +435,24 @@ export async function generateResponseStream(
   const previous = detail && history.at(-1)?.role === 'assistant' ? [...history].reverse().find(m => m.role === 'user')?.content : '';
   const operationQuery = sanitize(previous || asli).replace(/\b((?:cara kerja|prinsip kerja|fungsi)\s+)combiner valve\b/i, '$1flow combiner valve');
   const operation = operationQuery !== asli && resolveQuestion(operationQuery, [], model).manualTopic?.purpose === 'cara_kerja';
-  const baca = operation || tanyaHargaUnit(asli) ? null : await bacaPertanyaan(asli, history, model);
+  const baca = operation || tanyaHargaUnit(asli) || (asli !== ditulis && deps().variant?.compare) ? null : await bacaPertanyaan(asli, history, model);
+  const maksud = baca && { ...baca };
+  if (baca) {
+    baca.question = adoptVariant(model, baca.question);
+    baca.optimizedQuery = adoptVariant(model, baca.optimizedQuery);
+    baca.asks = baca.asks.map(cari => adoptVariant(model, cari));
+  }
   const trimmed = operation ? operationQuery : baca ? sanitize(baca.question) : asli;
   const offer = baca ? null : resolveAffirmative(trimmed, history);
   const riwayatRujukan = baca ? [] : history;
   const resolved = await stage('resolve', async () => resolveQuestion(trimmed, riwayatRujukan, model, offer));
   deps().resolvedQuestion = resolved;
-  const q = resolved.text;
+  const q = adoptVariant(model, resolved.text);
 
   const lang = sessionLang(asli, history, deps().langHint);
   const tag = userTag(userName, history, asli);
   if (resolved.changedOperation) history = [];
-  const contents = historyToContents(history, 20);
+  const contents = historyToContents(resolved.changedOperation ? [] : percakapan, 20);
 
   const foreignModel = detectForeignModel(q, model);
   if (foreignModel) {
@@ -435,15 +479,15 @@ export async function generateResponseStream(
   if (paketTanpaJenis(trimmed, q, resolved.component)) {
     deps().meta.route = 'paket_tanya';
     return streamCanned(lang === 'en'
-      ? 'Which package do you mean? The data has two kinds:\n- **Periodic Maintenance** by interval — type e.g. "package 500 hours" or "ps 2000".\n- **OH / reseal package** per component — type e.g. "OH package main pump" or "reseal package boom cylinder".\n\nName the package and I will list its parts with prices.'
-      : 'Paket yang mana? Di data ada dua jenis:\n- **Periodic Maintenance** per interval — ketik mis. "paket 500 jam" atau "ps 2000".\n- **Paket OH / reseal** per komponen — ketik mis. "paket OH main pump" atau "paket reseal boom cylinder".\n\nSebut paketnya, nanti saya tampilkan daftar part beserta harganya.', onChunk);
+      ? 'Which package do you mean? The data has two kinds:\n- **Periodic Maintenance** by interval. Example: "package 500 hours" or "ps 2000".\n- **OH / reseal package** per component. Example: "OH package main pump" or "reseal package boom cylinder".\n\nName the package and I will list its parts with prices.'
+      : 'Paket yang mana? Di data ada dua jenis:\n- **Periodic Maintenance** per interval. Contoh: "paket 500 jam" atau "ps 2000".\n- **Paket OH / reseal** per komponen. Contoh: "paket OH main pump" atau "paket reseal boom cylinder".\n\nSebut paketnya, nanti saya tampilkan daftar part beserta harganya.', onChunk);
   }
 
   if (tanyaHargaUnit(trimmed)) {
     deps().meta.route = 'harga_unit';
     return streamCanned(lang === 'en'
-      ? `New unit prices are not in my data — I hold the ${model} manuals, parts catalog, Periodic Maintenance and spare part prices. For a new unit quotation, contact the Hexindo Sales team at your branch.\n\nIf you meant a specific part (e.g. a control unit), type the part name.`
-      : `Harga unit baru tidak ada di data saya — yang saya pegang manual ${model}, katalog part, Periodic Maintenance, dan harga spare part. Untuk penawaran unit baru, hubungi tim Sales Hexindo di cabang.\n\nKalau maksudnya harga part tertentu (mis. control unit), sebut nama part-nya.`, onChunk);
+      ? `New unit prices are not in my data. I hold the ${model} manuals, parts catalog, Periodic Maintenance and spare part prices. For a new unit quotation, contact the Hexindo Sales team at your branch.\n\nIf you meant a specific part (e.g. a control unit), type the part name.`
+      : `Harga unit baru tidak ada di data saya. Saya punya manual ${model}, katalog part, Periodic Maintenance, dan harga spare part. Untuk penawaran unit baru, hubungi tim Sales Hexindo di cabang.\n\nKalau maksudnya harga part tertentu (mis. control unit), sebut nama part-nya.`, onChunk);
   }
 
   const casualExact = isCasualExact(q);
@@ -611,7 +655,9 @@ export async function generateResponseStream(
         .replace(/Hitachi\s+Astrea\s*/gi, '')
         .replace(/\{?(mm|cm|m)\}?\^([23])\b/g, (_, u: string, d: string) => u + (d === '2' ? '²' : '³'))
     : '';
-  const ragContent       = repairWeightRows(promoOn ? ragRaw : tanpaHargaDb(ragRaw));
+  const dataPolos        = repairWeightRows(promoOn ? ragRaw : tanpaHargaDb(ragRaw));
+  const varian           = withVariantData(dataPolos, `${ditulis}\n${maksud?.question ?? ''}`, `${baca?.optimizedQuery ?? ''} ${q}`);
+  const ragContent       = varian.content + (varian.own && `\n\n${varian.own}`);
   const dataLabel        = routeResult.type === 'rag_found' ? routeResult.dataLabel : '';
   const ragConfidence    = routeResult.type === 'rag_found' ? routeResult.confidence : undefined;
   const lemah            = ragConfidence === 'low';
@@ -672,7 +718,7 @@ export async function generateResponseStream(
   const priorSubject = drawingOnly ? [...resolved.userContext].reverse().find(s => !drawingOnlyRequest(s)) : undefined;
   const shownQuery = offer ? `${trimmed}\n[User menerima tawaranmu di jawaban sebelumnya → yang diminta: ${offer}. Jawab langsung permintaan itu, jangan minta klarifikasi.]`
     : operation && detail ? `${operationQuery}\nLanjutan teknisi: ${asli}`
-    : priorSubject ? `${sanitize(priorSubject).slice(0, 350)}\nLanjutan teknisi: ${trimmed}` : denganMaksud(asli, baca);
+    : priorSubject ? `${sanitize(priorSubject).slice(0, 350)}\nLanjutan teknisi: ${trimmed}` : denganMaksud(ditulis, maksud);
   const kasus = !hypothetical && dataLabel === RAG_LABEL.manual && (diagnostic || laporan) ? blokKasus(history, asli) : '';
   const bolehGambar = (r: { intent: FigureIntent } | null) => !!r && (!isCasual || r.intent.purpose === 'foto_unit'
     || (drawingOnly && r.intent.show === 'explicit' && resolved.userContext.length > 0));
@@ -712,7 +758,7 @@ export async function generateResponseStream(
     ? CATATAN_GAMBAR_MENYUSUL + '\nSebut part number yang cocok dari katalog unit agar aplikasi dapat memasangkan foto produknya.'
     : '';
   const notaGambar = cadanganAwal && !figCadanganCepat ? CATATAN_GAMBAR_MENYUSUL
-    : figRes ? (figRes.intent.show === 'explicit' ? figurePromptNote(figRes) : '')
+    : figRes ? (figRes.intent.show !== 'explicit' ? '' : pakaiKatalog && !explicitFigure && !figRes.figures.length ? CATATAN_GAMBAR_MENYUSUL : figurePromptNote(figRes))
     : figPromise && explicitFigure ? CATATAN_GAMBAR_MENYUSUL : '';
   const figNote = figCfg?.enabled
     ? notaKatalog && !figRes?.figures.length
@@ -742,7 +788,8 @@ export async function generateResponseStream(
   const userTextFig = `${userText}${notaTerjemah}${notaFoto || figNote}${drawingNote}${photoFollowUp}${missingNote}${customer ? CUSTOMER_DIRECTIVE : ''}`;
   contents.push({ role: 'user', parts: [...(fotoLalu ? [fotoLalu] : []), { text: `${tag}\n${userTextFig}${bahasa ? `\n\n${bahasa}` : ''}` }] });
 
-  const evidence = routeResult.type === 'rag_found' ? routeResult.evidence ?? evidenceBlocks(ragContent) : [];
+  const evidence = routeResult.type === 'rag_found'
+    ? routeResult.evidence ? [...routeResult.evidence, ...evidenceBlocks(varian.own)] : evidenceBlocks(ragContent) : [];
   const manualResponse = dataLabel === RAG_LABEL.manual || gsTechnical;
   const discount = /\b(?:diskon|discount|promo)(?:nya|ny)?\b/i.test(asli);
   const output = measurementOutput(answerGuard(manualResponse ? evidence : null, model, asli, lang, ragContent, diagnostic || laporan), discount ? () => {} : onChunk);
@@ -857,17 +904,29 @@ export async function generateResponse(
   onAgentEvent?: AgentEventEmit,
 ): Promise<string> {
   resetUsage();
-  history = lengkapiRiwayatFoto(currentCase(history, rawInput));
-  const variant = await variantAnswer(model, sanitize(rawInput), history, attachments);
-  if (variant !== null) return streamCanned(scrubLeaks(variant), onChunk);
+  const percakapan = lengkapiRiwayatFoto(currentCase(history, rawInput));
+  return tutupVarian(model, sanitize(rawInput), percakapan, rawInput, onChunk,
+    () => jawabFoto(model, userName, percakapan, rawInput, attachments, onChunk, onAgentEvent), attachments);
+}
+
+async function jawabFoto(
+  model: UnitModel,
+  userName: string,
+  percakapan: Message[],
+  rawInput: string,
+  attachments: InlineImage[],
+  onChunk: (text: string) => void,
+  onAgentEvent?: AgentEventEmit,
+): Promise<string> {
   hangatkanDb(model);
   const emit: AgentEventEmit = onAgentEvent ?? (() => {});
-  const userInput = sanitize(rawInput);
+  const history = samakanRiwayat(model, percakapan);
+  const userInput = adoptVariant(model, sanitize(rawInput));
   deps().resolvedQuestion = resolveQuestion(userInput, history, model);
   let fotoParts = isPartsQuery(userInput);
   const captionFaults = detectFaultCodeInQuery(userInput).codes;
   let fotoFault = captionFaults.length > 0;
-  const contents: VContent[] = historyToContents(history);
+  const contents: VContent[] = historyToContents(percakapan);
   const currentParts: Part[] = [];
   const lang = sessionLang(userInput, history, deps().langHint);
   const foreignModel = detectForeignModel(userInput, model);
@@ -1052,6 +1111,8 @@ export async function generateResponse(
     },
   };
 
+  const { variant } = deps();
+  if (variant) variant.unsourced = !dataFoto && !photoEvidence;
   if (photoNotice) onChunk(photoNotice);
   const output = measurementOutput(answerGuard(photoEvidence ?? (fotoFault ? [] : null), model, userInput, lang, dataFoto, true), onChunk);
   const pembuka = saringPembuka(output.chunk);

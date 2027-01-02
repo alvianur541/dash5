@@ -1,7 +1,10 @@
 export function symptomLabel(doc: string): string {
   const title = doc.split('\n', 1)[0];
   const symptom = doc.match(/^Symptom:\s*([^.]{1,300})/im)?.[1];
-  return symptom ? `${title} ${symptom.replace(/\s+/g, ' ')}` : title;
+  if (symptom) return `${title} ${symptom.replace(/\s+/g, ' ')}`;
+  const headings = /^Kategori: ENGINE MANUAL\b/m.test(doc)
+    ? [...new Set([...doc.matchAll(/^# ([A-Z][A-Z ]{6,40})\s*$/gm)].map(m => m[1].trim()))].filter(h => !title.includes(h)) : [];
+  return headings.length ? `${title} / ${headings.join(' / ')}` : title;
 }
 
 const systems = [/\bswing(?:ny|nya)?\b/i, /\b(?:travel|tracks?|crawler)(?:ny|nya)?\b/i, /\b(?:boom|arm|bucket|cylinders?|front attachment)(?:ny|nya)?\b/i];

@@ -72,14 +72,21 @@ CREATE FUNCTION public.akun_google_hapus(p_sub text, p_buatan uuid) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare baris public.akun_google;
+declare
+  baris public.akun_google;
+  h text;
+  id_buatan uuid;
 begin
   select * into baris from public.akun_google a where a.google_sub = p_sub for update;
   if not found then return 'tidak_ada'; end if;
   if baris.status <> 'ditolak' then return 'belum_dicabut'; end if;
-  if baris.user_id <> p_buatan then return 'akun_lama'; end if;
+  if baris.user_id is not null and baris.user_id is distinct from p_buatan then return 'akun_lama'; end if;
   if baris.user_id is not null then
-    update public.chat_sessions c set deleted_at = now() where c.user_id = baris.user_id and c.deleted_at is null;
+    h := encode(sha256(convert_to('dash5-gmail:' || p_sub, 'UTF8')), 'hex');
+    id_buatan := overlay(overlay(left(h, 32) placing '8' from 13) placing 'a' from 17)::uuid;
+    if baris.user_id is distinct from id_buatan then return 'akun_lama'; end if;
+    delete from public.bookmarks b where b.user_id = baris.user_id;
+    delete from public.chat_sessions c where c.user_id = baris.user_id;
     delete from public.user_niks n using auth.users u where u.id = baris.user_id and lower(n.auth_email) = lower(u.email);
     delete from auth.users u where u.id = baris.user_id;
   end if;
@@ -713,116 +720,17 @@ CREATE TABLE dash_private.legacy_staff (
     user_id uuid NOT NULL
 );
 
-CREATE TABLE public.akun_google (
-    google_sub text NOT NULL,
-    email text NOT NULL,
-    nama text,
-    nik text,
-    status text DEFAULT 'menunggu'::text NOT NULL,
-    user_id uuid,
-    dibuat timestamp with time zone DEFAULT now() NOT NULL,
-    diputuskan timestamp with time zone,
-    diputuskan_oleh uuid,
-    jabatan text,
-    CONSTRAINT akun_google_check CHECK (((status <> 'disetujui'::text) OR (user_id IS NOT NULL))),
-    CONSTRAINT akun_google_check1 CHECK (((status <> 'menunggu'::text) OR ((nama IS NOT NULL) AND (nik IS NOT NULL)))),
-    CONSTRAINT akun_google_email_check CHECK (((length(email) >= 3) AND (length(email) <= 254))),
-    CONSTRAINT akun_google_google_sub_check CHECK ((google_sub ~ '^[0-9]{1,255}$'::text)),
-    CONSTRAINT akun_google_jabatan_check CHECK ((jabatan = ANY (ARRAY['Teknisi'::text, 'Section Head'::text, 'Unit Head'::text, 'Manager'::text]))),
-    CONSTRAINT akun_google_nama_check CHECK (((length(nama) >= 2) AND (length(nama) <= 60))),
-    CONSTRAINT akun_google_nik_check CHECK ((nik ~ '^H[0-9]{7}$'::text)),
-    CONSTRAINT akun_google_status_check CHECK ((status = ANY (ARRAY['menunggu'::text, 'disetujui'::text, 'ditolak'::text])))
-);
-
-CREATE TABLE public.bookmarks (
+CREATE TABLE public.message_feedback (
+    id bigint NOT NULL,
     user_id uuid NOT NULL,
     message_id text NOT NULL,
-    model text DEFAULT ''::text NOT NULL,
-    question text DEFAULT ''::text NOT NULL,
-    answer text NOT NULL,
-    saved_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT bookmarks_size_check CHECK (((char_length(message_id) <= 100) AND (COALESCE(char_length(model), 0) <= 50) AND (COALESCE(char_length(question), 0) <= 10000) AND (COALESCE(char_length(answer), 0) <= 100000)))
-);
-
-CREATE TABLE public.chat_sessions (
-    id text NOT NULL,
-    user_name text NOT NULL,
-    model text NOT NULL,
-    title text,
-    messages jsonb DEFAULT '[]'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    user_id uuid,
-    deleted_at timestamp with time zone,
-    CONSTRAINT chat_sessions_size_check CHECK (((pg_column_size(messages) <= 2000000) AND (char_length(id) <= 100) AND (COALESCE(char_length(title), 0) <= 300) AND (COALESCE(char_length(model), 0) <= 50) AND (COALESCE(char_length(user_name), 0) <= 120)))
-);
-
-CREATE TABLE public.documents (
-    id bigint NOT NULL,
-    content text,
-    metadata jsonb,
-    embedding public.vector(3072),
-    embedding_768 public.halfvec(768)
-);
-ALTER TABLE ONLY public.documents ALTER COLUMN embedding_768 SET STORAGE PLAIN;
-
-CREATE SEQUENCE public.documents_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE public.documents_id_seq OWNED BY public.documents.id;
-
-CREATE TABLE public.korpus_siap (
-    sumber text NOT NULL,
-    model text NOT NULL,
-    bagian integer DEFAULT 0 NOT NULL,
-    jumlah integer DEFAULT 1 NOT NULL,
-    versi text NOT NULL,
-    isi json,
-    dibuat timestamp with time zone DEFAULT now() NOT NULL
-);
-
-CREATE TABLE public.live_sessions (
-    id bigint NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    session_id uuid NOT NULL,
-    user_nik text NOT NULL,
+    rating text NOT NULL,
+    question text,
+    answer text,
     model text,
-    unit text,
-    duration_ms integer,
-    ready boolean,
-    tools integer,
-    reason text,
-    billed_turns integer,
-    prompt_tokens integer,
-    response_tokens integer,
-    thoughts_tokens integer,
-    input_tokens jsonb,
-    output_tokens jsonb,
-    cost_idr numeric(14,4),
-    cost_complete boolean,
-    CONSTRAINT live_sessions_duration_ms_check CHECK ((duration_ms >= 0)),
-    CONSTRAINT live_sessions_range_check CHECK (((COALESCE(cost_idr, (0)::numeric) >= (0)::numeric) AND (COALESCE(cost_idr, (0)::numeric) <= (1000000)::numeric) AND (COALESCE(duration_ms, 0) <= 3600000) AND (COALESCE(tools, 0) <= 100) AND ((COALESCE(billed_turns, 0) >= 0) AND (COALESCE(billed_turns, 0) <= 10000)) AND (COALESCE(char_length(user_nik), 0) <= 100))),
-    CONSTRAINT live_sessions_tools_check CHECK ((tools >= 0))
-);
-
-ALTER TABLE public.live_sessions ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME public.live_sessions_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-CREATE TABLE public.manual_figure_links (
-    figure_id uuid NOT NULL,
-    document_id bigint NOT NULL,
-    score real NOT NULL,
-    CONSTRAINT manual_figure_links_score_check CHECK (((score > (0)::double precision) AND (score <= (1)::double precision)))
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT message_feedback_rating_check CHECK ((rating = ANY (ARRAY['up'::text, 'down'::text]))),
+    CONSTRAINT message_feedback_size_check CHECK (((char_length(message_id) <= 100) AND (COALESCE(char_length(model), 0) <= 50) AND (COALESCE(char_length(question), 0) <= 10000) AND (COALESCE(char_length(answer), 0) <= 100000)))
 );
 
 CREATE TABLE public.manual_figures (
@@ -868,27 +776,21 @@ CREATE TABLE public.manual_figures (
 );
 ALTER TABLE ONLY public.manual_figures ALTER COLUMN embedding_768 SET STORAGE PLAIN;
 
-CREATE TABLE public.message_feedback (
-    id bigint NOT NULL,
-    user_id uuid NOT NULL,
-    message_id text NOT NULL,
-    rating text NOT NULL,
-    question text,
-    answer text,
-    model text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT message_feedback_rating_check CHECK ((rating = ANY (ARRAY['up'::text, 'down'::text]))),
-    CONSTRAINT message_feedback_size_check CHECK (((char_length(message_id) <= 100) AND (COALESCE(char_length(model), 0) <= 50) AND (COALESCE(char_length(question), 0) <= 10000) AND (COALESCE(char_length(answer), 0) <= 100000)))
+CREATE TABLE public.manual_figure_links (
+    figure_id uuid NOT NULL,
+    document_id bigint NOT NULL,
+    score real NOT NULL,
+    CONSTRAINT manual_figure_links_score_check CHECK (((score > (0)::double precision) AND (score <= (1)::double precision)))
 );
 
-ALTER TABLE public.message_feedback ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME public.message_feedback_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
+CREATE TABLE public.documents (
+    id bigint NOT NULL,
+    content text,
+    metadata jsonb,
+    embedding public.vector(3072),
+    embedding_768 public.halfvec(768)
 );
+ALTER TABLE ONLY public.documents ALTER COLUMN embedding_768 SET STORAGE PLAIN;
 
 CREATE TABLE public.usage_logs (
     id bigint NOT NULL,
@@ -915,6 +817,111 @@ CREATE TABLE public.usage_logs (
     request_id text,
     CONSTRAINT usage_logs_range_check CHECK (((COALESCE(cost_idr, (0)::numeric) >= (0)::numeric) AND (COALESCE(cost_idr, (0)::numeric) <= (1000000)::numeric) AND ((COALESCE(cost_usd, (0)::numeric) >= (0)::numeric) AND (COALESCE(cost_usd, (0)::numeric) <= (100)::numeric)) AND ((COALESCE(input_tokens, 0) >= 0) AND (COALESCE(input_tokens, 0) <= 2000000)) AND ((COALESCE(output_tokens, 0) >= 0) AND (COALESCE(output_tokens, 0) <= 200000)) AND ((COALESCE(total_tokens, 0) >= 0) AND (COALESCE(total_tokens, 0) <= 2200000)) AND ((COALESCE(llm_calls, 0) >= 0) AND (COALESCE(llm_calls, 0) <= 100)) AND ((COALESCE(ttft_ms, 0) >= 0) AND (COALESCE(ttft_ms, 0) <= 600000)) AND ((COALESCE(total_ms, 0) >= 0) AND (COALESCE(total_ms, 0) <= 600000)))),
     CONSTRAINT usage_logs_size_check CHECK (((COALESCE(char_length(user_name), 0) <= 80) AND (COALESCE(char_length(user_nik), 0) <= 100) AND (COALESCE(char_length(session_id), 0) <= 100) AND (COALESCE(char_length(request_id), 0) <= 100) AND (COALESCE(char_length(model), 0) <= 50) AND (COALESCE(char_length(route), 0) <= 50) AND (COALESCE(char_length(model_ai), 0) <= 80) AND (COALESCE(char_length(confidence), 0) <= 20) AND (COALESCE(char_length(fallback_to), 0) <= 80) AND (COALESCE(char_length(fallback_sebab), 0) <= 40) AND (COALESCE(cardinality(tools_used), 0) <= 40)))
+);
+
+CREATE TABLE public.chat_sessions (
+    id text NOT NULL,
+    user_name text NOT NULL,
+    model text NOT NULL,
+    title text,
+    messages jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    user_id uuid,
+    deleted_at timestamp with time zone,
+    CONSTRAINT chat_sessions_size_check CHECK (((pg_column_size(messages) <= 2000000) AND (char_length(id) <= 100) AND (COALESCE(char_length(title), 0) <= 300) AND (COALESCE(char_length(model), 0) <= 50) AND (COALESCE(char_length(user_name), 0) <= 120)))
+);
+
+CREATE TABLE public.live_sessions (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    session_id uuid NOT NULL,
+    user_nik text NOT NULL,
+    model text,
+    unit text,
+    duration_ms integer,
+    ready boolean,
+    tools integer,
+    reason text,
+    billed_turns integer,
+    prompt_tokens integer,
+    response_tokens integer,
+    thoughts_tokens integer,
+    input_tokens jsonb,
+    output_tokens jsonb,
+    cost_idr numeric(14,4),
+    cost_complete boolean,
+    CONSTRAINT live_sessions_duration_ms_check CHECK ((duration_ms >= 0)),
+    CONSTRAINT live_sessions_range_check CHECK (((COALESCE(cost_idr, (0)::numeric) >= (0)::numeric) AND (COALESCE(cost_idr, (0)::numeric) <= (1000000)::numeric) AND (COALESCE(duration_ms, 0) <= 3600000) AND (COALESCE(tools, 0) <= 100) AND ((COALESCE(billed_turns, 0) >= 0) AND (COALESCE(billed_turns, 0) <= 10000)) AND (COALESCE(char_length(user_nik), 0) <= 100))),
+    CONSTRAINT live_sessions_tools_check CHECK ((tools >= 0))
+);
+
+CREATE TABLE public.akun_google (
+    google_sub text NOT NULL,
+    email text NOT NULL,
+    nama text,
+    nik text,
+    status text DEFAULT 'menunggu'::text NOT NULL,
+    user_id uuid,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    diputuskan timestamp with time zone,
+    diputuskan_oleh uuid,
+    jabatan text,
+    CONSTRAINT akun_google_check CHECK (((status <> 'disetujui'::text) OR (user_id IS NOT NULL))),
+    CONSTRAINT akun_google_check1 CHECK (((status <> 'menunggu'::text) OR ((nama IS NOT NULL) AND (nik IS NOT NULL)))),
+    CONSTRAINT akun_google_email_check CHECK (((length(email) >= 3) AND (length(email) <= 254))),
+    CONSTRAINT akun_google_google_sub_check CHECK ((google_sub ~ '^[0-9]{1,255}$'::text)),
+    CONSTRAINT akun_google_jabatan_check CHECK ((jabatan = ANY (ARRAY['Teknisi'::text, 'Section Head'::text, 'Unit Head'::text, 'Manager'::text]))),
+    CONSTRAINT akun_google_nama_check CHECK (((length(nama) >= 2) AND (length(nama) <= 60))),
+    CONSTRAINT akun_google_nik_check CHECK ((nik ~ '^H[0-9]{7}$'::text)),
+    CONSTRAINT akun_google_status_check CHECK ((status = ANY (ARRAY['menunggu'::text, 'disetujui'::text, 'ditolak'::text])))
+);
+
+CREATE TABLE public.bookmarks (
+    user_id uuid NOT NULL,
+    message_id text NOT NULL,
+    model text DEFAULT ''::text NOT NULL,
+    question text DEFAULT ''::text NOT NULL,
+    answer text NOT NULL,
+    saved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT bookmarks_size_check CHECK (((char_length(message_id) <= 100) AND (COALESCE(char_length(model), 0) <= 50) AND (COALESCE(char_length(question), 0) <= 10000) AND (COALESCE(char_length(answer), 0) <= 100000)))
+);
+
+CREATE SEQUENCE public.documents_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.documents_id_seq OWNED BY public.documents.id;
+
+CREATE TABLE public.korpus_siap (
+    sumber text NOT NULL,
+    model text NOT NULL,
+    bagian integer DEFAULT 0 NOT NULL,
+    jumlah integer DEFAULT 1 NOT NULL,
+    versi text NOT NULL,
+    isi json,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE public.live_sessions ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.live_sessions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+ALTER TABLE public.message_feedback ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.message_feedback_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 ALTER TABLE public.usage_logs ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
@@ -1278,14 +1285,29 @@ GRANT ALL ON FUNCTION public.versi_manual() TO authenticated;
 REVOKE ALL ON FUNCTION public.warm_search_cache() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.warm_search_cache() TO service_role;
 
-GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.bookmarks TO authenticated;
-GRANT ALL ON TABLE public.bookmarks TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.message_feedback TO authenticated;
+GRANT ALL ON TABLE public.message_feedback TO service_role;
+
+GRANT ALL ON TABLE public.manual_figures TO service_role;
+GRANT SELECT ON TABLE public.manual_figures TO authenticated;
+
+GRANT ALL ON TABLE public.manual_figure_links TO service_role;
+GRANT SELECT ON TABLE public.manual_figure_links TO authenticated;
+
+GRANT SELECT,MAINTAIN ON TABLE public.documents TO authenticated;
+GRANT ALL ON TABLE public.documents TO service_role;
+
+GRANT SELECT,INSERT,MAINTAIN ON TABLE public.usage_logs TO authenticated;
+GRANT ALL ON TABLE public.usage_logs TO service_role;
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.chat_sessions TO authenticated;
 GRANT ALL ON TABLE public.chat_sessions TO service_role;
 
-GRANT SELECT,MAINTAIN ON TABLE public.documents TO authenticated;
-GRANT ALL ON TABLE public.documents TO service_role;
+GRANT ALL ON TABLE public.live_sessions TO service_role;
+GRANT INSERT ON TABLE public.live_sessions TO authenticated;
+
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.bookmarks TO authenticated;
+GRANT ALL ON TABLE public.bookmarks TO service_role;
 
 GRANT ALL ON SEQUENCE public.documents_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.documents_id_seq TO service_role;
@@ -1293,26 +1315,11 @@ GRANT ALL ON SEQUENCE public.documents_id_seq TO service_role;
 GRANT ALL ON TABLE public.korpus_siap TO service_role;
 GRANT SELECT ON TABLE public.korpus_siap TO authenticated;
 
-GRANT ALL ON TABLE public.live_sessions TO service_role;
-GRANT INSERT ON TABLE public.live_sessions TO authenticated;
-
 GRANT ALL ON SEQUENCE public.live_sessions_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.live_sessions_id_seq TO service_role;
 
-GRANT ALL ON TABLE public.manual_figure_links TO service_role;
-GRANT SELECT ON TABLE public.manual_figure_links TO authenticated;
-
-GRANT ALL ON TABLE public.manual_figures TO service_role;
-GRANT SELECT ON TABLE public.manual_figures TO authenticated;
-
-GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.message_feedback TO authenticated;
-GRANT ALL ON TABLE public.message_feedback TO service_role;
-
 GRANT ALL ON SEQUENCE public.message_feedback_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.message_feedback_id_seq TO service_role;
-
-GRANT SELECT,INSERT,MAINTAIN ON TABLE public.usage_logs TO authenticated;
-GRANT ALL ON TABLE public.usage_logs TO service_role;
 
 GRANT ALL ON SEQUENCE public.usage_logs_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.usage_logs_id_seq TO service_role;

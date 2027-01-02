@@ -9,7 +9,7 @@ export interface TandaGmail {
   nama: string;
 }
 
-export type HasilGmail = TandaGmail | 'batal' | 'gagal' | null;
+type HasilGmail = TandaGmail | 'batal' | 'gagal' | null;
 
 function acak(): string {
   const isi = crypto.getRandomValues(new Uint8Array(32));

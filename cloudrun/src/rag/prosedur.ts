@@ -1,4 +1,5 @@
 import { type SearchResult, sb } from './retrieve';
+import { unitVariant } from '../deps';
 
 const KATA_KERJA = '(?:Removal and Installation|Removal|Installation|Disassembly and Assembly|Disassembly|Assembly)';
 const PROSEDUR_HEAD = new RegExp(`^#{2,5}\\s+(${KATA_KERJA})\\s+of\\s+(.+?)\\s*$`, 'i');
@@ -48,7 +49,7 @@ type Prosedur = { jenis: string; nama: string; bagian: string; row: SearchResult
 
 export const rapatkanSpasi = (isi: string): string => isi.replace(/[ \t]{2,}/g, ' ').replace(/(?:\n ?){3,}/g, '\n\n').trim();
 
-const ringkasTabel = (isi: string): string => isi
+export const ringkasTabel = (isi: string): string => isi
   .replace(/ソ+/g, '')
   .replace(/<\/t[dh]>\s*<t[dh][^>]*>/gi, ' | ')
   .replace(/<\/?(?:table|thead|tbody|tr|td|th|br|b)\b[^>]*>/gi, ' ')
@@ -122,7 +123,9 @@ export async function findGroupProcedures(model: string, targets: string[], unit
   const { data: rows } = await sb().from('documents').select('id, content, metadata')
     .contains('metadata', { Model: model, Kategori: 'WORKSHOP MANUAL' })
     .in('id', [...ids]).order('id').limit(60);
-  const dipilih = pilihProsedur(potongProsedur(rows ?? [], model), targets, unitUtuh);
+  const untuk = (unit: string) => pilihProsedur(potongProsedur(rows ?? [], unit), targets, unitUtuh);
+  const khusus = unitVariant()?.targets.flatMap(untuk) ?? [];
+  const dipilih = khusus.length ? khusus : untuk(model);
   const keluar: SearchResult[] = [];
   let total = 0;
   const belum: string[] = [];
@@ -136,7 +139,7 @@ export async function findGroupProcedures(model: string, targets: string[], unit
   return keluar;
 }
 
-export type JadwalServis = { utama: string[]; ikut: Array<{ jam: number; kerja: string[] }>; lengkapnya: SearchResult[] };
+type JadwalServis = { utama: string[]; ikut: Array<{ jam: number; kerja: string[] }>; lengkapnya: SearchResult[] };
 
 export function susunJadwal(rows: SearchResult[], jam: number): JadwalServis {
   const peta = new Map<number, Set<string>>();

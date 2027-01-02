@@ -2,5 +2,5 @@ database/       export-ignore
 .gitattributes  export-ignore
 
 *.sh text eol=lf
-cloudrun/test/*.txt text eol=lf
-cloudrun/test/**/*.pcm binary
+cloudrun/test/fixtures/*.txt text eol=lf
+cloudrun/test/fixtures/*.pcm binary

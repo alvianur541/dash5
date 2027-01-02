@@ -13,7 +13,7 @@ const HEAD_BG = '#F4F4F4';
 const ACCENT = '#FF6600';
 const PAPER = '#FFFFFF';
 
-const SANS = '"Open Sans", "Helvetica Neue", Arial, sans-serif';
+const SANS = '"Google Sans Flex", "Helvetica Neue", Arial, sans-serif';
 const MONO = '"Geist Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace';
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9./-]{4,}$/i;

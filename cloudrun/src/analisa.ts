@@ -8,7 +8,7 @@ export const catatanAnalisaTambahan = (kode: boolean): string => `
 
 export const CATATAN_TANPA_TABEL = `
 [TABEL GEJALA UNTUK KELUHAN INI BELUM DIPASTIKAN. Periksa jenis gejala, bukan hanya nama komponen. Gerak tanpa perintah, bunyi, getar, panas, bocor, bau, asap atau turun sendiri BUKAN lambat, lemah atau tidak bergerak.
-Hanya bila data benar-benar mencakup gejala ini, ikuti seluruh tabel yang cocok sesuai aturan manual. Jika tidak, JANGAN menyalin langkah, standar atau daftar penyebab dari tabel gejala lain. Jelaskan singkat pembeda dan bahwa tabel yang cocok belum ditemukan dalam pencarian ini. Jangan buat prosedur, tes atau vonis. Bila perlu, tanyakan satu detail dari kejadian yang sudah berlangsung.]`;
+Hanya bila data benar-benar mencakup gejala ini, ikuti seluruh tabel yang cocok sesuai aturan manual. Jika tidak, JANGAN menyalin langkah, standar atau daftar penyebab dari tabel gejala lain. Jelaskan singkat pembeda dan bahwa tabel khusus gejala ini belum ada di manual yang dicek. Jangan buat prosedur, tes atau vonis. Bila perlu, tanyakan satu detail dari kejadian yang sudah berlangsung.]`;
 
 export const CATATAN_ANALISA_LAPORAN = `
 [ANALISA. ${PENALARAN} Nyatakan apa yang menguat atau melemah karena hasil baru dan alasannya. Koreksi dugaan lama bila terbantah. Jangan mengulang daftar atau cek sebelumnya. Tanpa kondisi uji dan standar yang cocok, bandingkan secara bersyarat saja; minta detail yang menentukan bila perlu.]`;

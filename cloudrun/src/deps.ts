@@ -6,6 +6,7 @@ import type { ManualFigureRef } from './figures';
 import type { InlineImage } from './types';
 import type { Need } from './intent';
 import type { BarisManual } from './rag/petikan';
+import type { UnitVariant } from './variant';
 
 export type RerankSource = 'google';
 
@@ -27,7 +28,7 @@ export interface Deps {
   usage: Usage;
   meta: {
     stages?: StageEvent[];
-    hedgesStarted?: number; modelUsed?: string; cacheable?: boolean; route?: string; niat?: string; baca?: string; confidence?: string; degraded?: boolean;
+    hedgesStarted?: number; modelUsed?: string; cacheable?: boolean; route?: string; variant?: string; niat?: string; baca?: string; confidence?: string; degraded?: boolean;
     groundingUnknown?: number; webSources?: Array<{ title?: string; uri?: string }>; msRag?: number; msRerank?: number; fallbackTo?: string; fallbackSebab?: string;
     figures?: ManualFigureRef[]; figureSuggestions?: ManualFigureRef[]; figureTrigger?: string;
     partPhotos?: Array<{ pn: string; nama: string; foto: string; link?: string }>;
@@ -38,6 +39,7 @@ export interface Deps {
   langHint?: 'id' | 'en';
   fotoLalu?: InlineImage | null;
   niat?: { need: Need; photo: boolean };
+  variant?: UnitVariant | null;
   gejalaAwal?: Promise<string[]>;
   figures?: { enabled: boolean; photoFault?: boolean; unavailable?: boolean; autoOnPn?: boolean; auto?: boolean };
   audience?: 'customer' | 'technician';
@@ -62,6 +64,10 @@ export function deps(): Deps {
   const d = store.getStore();
   if (!d) throw new Error('Deps tidak tersedia — orkestrasi harus jalan di dalam runWithDeps().');
   return d;
+}
+
+export function unitVariant(): UnitVariant | null {
+  return store.getStore()?.variant ?? null;
 }
 
 export function isCustomer(): boolean {

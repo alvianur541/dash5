@@ -421,7 +421,7 @@ export const Sidebar = memo(function Sidebar({
                     {pengelola && (
                       <button role="menuitem" onClick={() => { setShowUserMenu(false); setShowAccounts(true); }} className="sb-row">
                         <UserCheck size={18} />
-                        <span>Akun Teknisi</span>
+                        <span>Daftar Account</span>
                         {akunGmail.menunggu > 0 && <span className="sb-count" aria-label={`${akunGmail.menunggu} menunggu`}>{akunGmail.menunggu}</span>}
                       </button>
                     )}

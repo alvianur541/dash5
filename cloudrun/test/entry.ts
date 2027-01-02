@@ -48,3 +48,6 @@ export { adaAnalisaKerusakan, tetapTeknis, resolveKerusakan, catatanKerusakan, p
 export { liveAmbiguous } from '../src/liveContext';
 export { entriGambar, pilihOtomatis, katalogGambar, kosongkanKatalogGambar, batasGambar, tujuanJawaban } from '../src/figure-links';
 export { luruskanArah, bacaPertanyaan, bacaanSetia, pesanTerbawa, perluDibaca, denganMaksud } from '../src/baca';
+export { isFaultCode } from '../src/rag/terms';
+export { barisKitSeal, pilihKitSeal, cariKitSeal } from '../src/rag/kitSeal';
+export { lengkapiPn, pnTanpaAkhiran } from '../src/rag/potonganPn';

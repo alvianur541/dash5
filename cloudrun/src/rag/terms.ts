@@ -3,9 +3,12 @@ import { UNIT_MODELS } from '../types';
 const FAULT_CODE_RE = /^(?:[A-Z]{1,3}\s*:?\s*(?:(?=[0-9A-F]*\d)[0-9A-F]{4,6}-[0-9A-F]{1,4}|\d{2,6}-[0-9A-F]{1,4}|\d{4,6})|\d{3,6}(?:-[0-9A-F]{1,4})?)$/i;
 const NOT_CODE_PREFIX_RE = /^(?:rp|pm|pkt|jam|hm|hr|pn|no|kg|mm|cm|km|hp|kw|rpm)\s|^(?:ps|pms|zx|zw|kcm)\s*-?\s*\d/i;
 
+const AWALAN_KODE_RE = /^(?:[A-Z]|MC|AC|ENG|SPN|FMI|DTC|EC[UMF]|ICF|CA|HST|TCU)$/i;
+
 export function isFaultCode(query: string): boolean {
   const q = query.trim();
-  return FAULT_CODE_RE.test(q) && !NOT_CODE_PREFIX_RE.test(q);
+  const kata = /^([A-Z]{1,3})\s+\d+$/i.exec(q)?.[1];
+  return FAULT_CODE_RE.test(q) && !NOT_CODE_PREFIX_RE.test(q) && (!kata || AWALAN_KODE_RE.test(kata));
 }
 
 export function isFrontAttachmentPinSpec(query: string): boolean {
@@ -67,7 +70,7 @@ export function extractPartNumber(query: string): string | null {
 const CATALOG_CODE_RE = /^(?:(?:HTC|HAP|MOHD)[A-Z0-9]{2,12}(?:-[A-Z]{1,3})?|SOS-IR|4S\d{5}[A-Z]{0,4}|(?:[A-Z]{1,3}\d{6,12}|\d{6,10})(?:-?[A-Z]{1,6}){1,2})$/;
 
 export function extractCatalogCode(token: string): string | null {
-  const t = token.toUpperCase().replace(/\s+/g, '').replace(/[.;:]+$/, '');
+  const t = token.toUpperCase().replace(/\s+/g, '').replace(/^["'`*([]+|["'`*)\].,;:?!]+$/g, '');
   return CATALOG_CODE_RE.test(t) ? t : extractPartNumber(t);
 }
 

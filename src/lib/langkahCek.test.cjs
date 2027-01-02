@@ -6,7 +6,7 @@ const { transformSync } = require('esbuild');
 const vm = require('node:vm');
 const context = { module: { exports: {} } };
 vm.runInNewContext(transformSync(readFileSync(path.join(__dirname, 'langkahCek.ts'), 'utf8'), { loader: 'ts', format: 'cjs' }).code, context);
-const { hasilCek, judulKode, judulLangkah, rapikanHasilCek } = context.module.exports;
+const { hasilCek, judulData, judulKode, judulLangkah, rapikanHasilCek } = context.module.exports;
 
 test('label hasil cek dikenali dalam Indonesia dan Inggris', () => {
   for (const [teks, jenis] of [
@@ -42,7 +42,7 @@ test('jawaban tanpa langkah cek dan isi blok kode tidak disentuh', () => {
 test('nomor dan judul langkah memakai ukuran huruf yang sama', () => {
   const css = readFileSync(path.join(__dirname, '../index.css'), 'utf8');
   const nomor = css.match(/\.markdown-body \.md-step-no \{[^}]*\}/)[0];
-  assert.match(css, /h3\.md-step \{[^}]*font-size: var\(--chat-h2\)/);
+  assert.match(css, /h3\.md-step \{[^}]*font-size: 16px/);
   assert.match(nomor, /background: var\(--accent-main\)/);
   assert.doesNotMatch(nomor, /font-size/);
 });
@@ -98,6 +98,11 @@ test('judul fault code dikenali, judul biasa tidak', () => {
   for (const teks of ['Code Correlation & Root Cause Analysis', 'Analisa Hubungan Kode', 'Kode error di monitor', 'Hubungan Kedua Kode', 'Langkah 2. Cek kode 11004-2', 'Dugaan penyebab']) assert.equal(judulKode(teks), null, teks);
   assert.deepEqual({ ...judulKode('Dugaan 2. Lelah logam dari lubang pin') }, { nomor: 'Dugaan 2', judul: 'Lelah logam dari lubang pin' });
   assert.deepEqual({ ...judulKode('Cause 1: Shock load') }, { nomor: 'Cause 1', judul: 'Shock load' });
+});
+
+test('bubble oranye hanya untuk judul spesifikasi dan harga, bukan judul penjelasan', () => {
+  for (const teks of ['Engine Specifications', 'Engine Settings & Performance Standards', 'Electrical & Auxiliary Settings', 'Harga part', 'Swing motor price', 'Berat Swing Motor', 'Dimensi Utama Unit (Std. Specification)', 'Data Teknis Pengikat Cylinder Head', 'Engine Compression Pressure Standard']) assert.equal(judulData(teks), true, teks);
+  for (const teks of ['Possible Causes', 'Kemungkinan penyebab dan urutan pemeriksaan hydraulic system', 'Preparation', 'Persiapan', 'If All Checks Are Normal', 'Inspection Procedure', 'Standar dan Prosedur Pengukuran Sinyal CAN', 'Operation', 'Component Construction', 'Prinsip dasarnya']) assert.equal(judulData(teks), false, teks);
 });
 
 test('judul fault code berlabel oranye seperti langkah', () => {

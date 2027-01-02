@@ -1,4 +1,5 @@
 export { runWithDeps, newUsage } from './deps';
+export { plainCopy } from './plainCopy';
 export { siapkanUnit } from './siap';
 export { stage, instrumentDeps, ringkasTahap } from './telemetry';
 export type { Deps, Usage } from './deps';

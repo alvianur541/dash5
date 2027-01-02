@@ -14,6 +14,7 @@ export interface AkunGmail {
   status: StatusAkun;
   nik_dipakai: string | null;
   bisa_dihapus?: boolean;
+  hapus_permanen?: boolean;
 }
 
 export class GalatAkun extends Error {
@@ -59,5 +60,25 @@ export const daftarGmail = (isi: { id_token: string; nonce: string; nama: string
 
 export const daftarAkun = async () => minta<AkunGmail[]>('/kelola/akun', undefined, await getAuthToken());
 
-export const putuskanAkun = async (id: string, tindakan: TindakanAkun) =>
-  minta<{ status: StatusAkun | 'dihapus'; surat?: 'terkirim' | 'gagal' | 'mati' }>('/kelola/akun', { id, tindakan: tindakan === 'cabut' ? 'tolak' : tindakan }, await getAuthToken());
+type HasilAkun = { status: StatusAkun | 'dihapus'; surat?: 'terkirim' | 'gagal' | 'mati' };
+
+const kirim = async (id: string, tindakan: Exclude<TindakanAkun, 'cabut'>) =>
+  minta<HasilAkun>('/kelola/akun', { id, tindakan }, await getAuthToken());
+
+export async function putuskanAkun(id: string, tindakan: TindakanAkun): Promise<HasilAkun> {
+  if (tindakan !== 'cabut') return kirim(id, tindakan);
+  const hasil = await kirim(id, 'tolak');
+  if (hasil.status !== 'ditolak') throw new GalatAkun('status_berubah');
+  try {
+    const akun = (await daftarAkun()).find(a => a.id === id);
+    if (!akun) return { status: 'dihapus' };
+    if (akun.status !== 'ditolak') throw new GalatAkun('status_berubah');
+    if (akun.bisa_dihapus !== true) return hasil;
+    const hapus = await kirim(id, 'hapus');
+    if (hapus.status !== 'dihapus') throw new GalatAkun('belum_terhapus');
+    return hapus;
+  } catch (err) {
+    if (err instanceof GalatAkun && ['status_berubah', 'belum_dicabut'].includes(err.kode)) throw new GalatAkun('status_berubah');
+    throw new GalatAkun('belum_terhapus');
+  }
+}

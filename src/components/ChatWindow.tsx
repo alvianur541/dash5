@@ -21,8 +21,10 @@ import type { AgentEvent } from '../types';
 import { tidyStreamingTail } from '../lib/streamPacer';
 import { citedFigure, placeFigures, uniqueFigures } from '../lib/figurePlacement';
 import { messageTime } from '../lib/messageTime';
-import { hasilCek, judulKode, judulLangkah, rapikanHasilCek } from '../lib/langkahCek';
+import { hasilCek, judulData, judulKode, judulLangkah, rapikanHasilCek } from '../lib/langkahCek';
 import { labelHarga, tanpaSitusWeb, PRICE_HEAD_RE, PRICE_SRC_RE } from '../lib/labelHarga';
+
+import { plainCopy } from '../../cloudrun/src/plainCopy';
 
 const Markdown = lazy(() => import('./Markdown'));
 const FigureStrip = lazy(() => import('./FigureStrip'));
@@ -34,7 +36,7 @@ export function stripLatex(text: string, mengalir = false): string {
      .replace(/\^\{([^}]+)\}/g, '^$1')
      .replace(/\\[a-zA-Z]+\s?/g, '')
      .trim();
-  return labelHarga(rapikanHasilCek(tanpaSitusWeb(text)), mengalir)
+  return labelHarga(rapikanHasilCek(tanpaSitusWeb(plainCopy(text))), mengalir)
     .replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => clean(inner))
     .replace(/\$([^$\n]+?)\$/g,     (_, inner) => '`' + clean(inner) + '`')
     .replace(/\{?(mm|cm|m)\}?\^([23])\b/g, (_, u: string, d: string) => u + (d === '2' ? '²' : '³'));
@@ -136,7 +138,7 @@ function TableBlock({ children, sticky }: { children?: ReactNode; sticky?: strin
   );
 }
 
-const CITE_RE = /\b(manual|catalog|katalog|bulletin|brosur|diagram|principle)\b[^()`]*[—–-]/i;
+const CITE_RE = /\b(manual|catalog|katalog|bulletin|brosur|diagram|principle)\b[^()`]*[:—–-]/i;
 const LONG_CODE = 28;
 const VALUE_RE = /^(?:approx\.?\s?)?[±~≈<>≤≥]?\s?[\d∞][\d.,]*\s?(?:[±~–-]\s?[\d.,]+\s?)?(?:[a-zµ°·/³²⁻¹Ω%]{1,12}(?:\s\([^()]{1,24}\))?)?$/i;
 const TERM_RE = /^[A-Z][A-Za-z]+(?: [A-Za-z0-9&/().-]+){1,7}$/;
@@ -254,10 +256,12 @@ function JudulBagian({ tag: Tag, node, children }: { tag: 'h2' | 'h3'; node?: un
   const teks = nodeText(node as HNode);
   const langkah = Tag === 'h3' ? judulLangkah(teks) : null;
   const bagian = langkah ?? judulKode(teks);
-  if (!bagian) return <Tag>{children}</Tag>;
+  if (!bagian) return <Tag className={judulData(teks) ? 'md-data' : undefined}>{children}</Tag>;
   return (
     <Tag className={langkah ? 'md-step' : 'md-code'}>
-      <span className="md-step-no">{bagian.nomor}</span>
+      <span className="md-step-no">
+        {langkah ? <><span className="sr-only">{langkah.nomor.replace(/\d+$/, '')}</span>{langkah.nomor.match(/\d+$/)?.[0]}</> : bagian.nomor}
+      </span>
       {bagian.judul && <> <span className="md-step-title">{bagian.judul}</span></>}
     </Tag>
   );
@@ -300,7 +304,7 @@ export const MD_COMPONENTS: Components = {
 };
 
 export function PlainAnswer({ text }: { text: string }) {
-  return <div className="markdown-body whitespace-pre-wrap">{text}</div>;
+  return <div className="markdown-body whitespace-pre-wrap">{plainCopy(text)}</div>;
 }
 
 function SessionSkeleton() {

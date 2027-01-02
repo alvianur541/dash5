@@ -1,4 +1,4 @@
-const VIDEO_URL = 'https://youtu.be/kCfeckcNkO4';
+const VIDEO_URL = 'https://youtu.be/wvkIZDnBvyI';
 
 export function VideoDemoLink({ children }: { children?: React.ReactNode }) {
   return (
@@ -7,7 +7,7 @@ export function VideoDemoLink({ children }: { children?: React.ReactNode }) {
       target="_blank"
       rel="noopener noreferrer"
       className={children ? 'login-video-link' : 'video-demo'}
-      aria-label={children ? `${typeof children === 'string' ? children : 'LANDCROS'} — Tonton video demo` : 'Tonton video demo di YouTube'}
+      aria-label={children ? `${typeof children === 'string' ? children : 'LANDCROS'}: Tonton video demo` : 'Tonton video demo di YouTube'}
       title="Video demo"
     >
       {children ?? <svg viewBox="0 0 28 20" width={34} height={24} aria-hidden="true">

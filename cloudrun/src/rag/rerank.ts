@@ -45,7 +45,6 @@ function scoringText(doc: string, terms: Set<string>): string {
     windows.push({ start, words });
     for (const w of words) frequency.set(w, (frequency.get(w) ?? 0) + 1);
   }
-  // Utamakan kata pembeda, bukan banyaknya pengulangan istilah umum.
   const seen = new Set<string>();
   const selected: number[] = [];
   while (selected.length < 3) {
@@ -90,6 +89,7 @@ export async function rerankDocs(query: string, docs: string[], topN: number): P
     const ranked = out.results
       .map(r => ({ content: input[r.index], score: r.score }))
       .filter((d): d is RerankedDoc => typeof d.content === 'string');
+    if (!ranked.length && topN > 0) throw new Error('Empty ranking');
     return { docs: ranked, source: out.source ?? 'google' };
   } catch (err) {
     const msg = (err as Error)?.message ?? 'Unknown error';
@@ -122,14 +122,15 @@ function mmrJaccard(a: Set<string>, b: Set<string>): number {
   return inter / (a.size + b.size - inter);
 }
 
-export function mmrSelect(docs: RerankedDoc[], finalN: number, lambda = 0.7): RerankedDoc[] {
-  if (docs.length <= finalN) return docs;
+export function mmrSelect(docs: RerankedDoc[], finalN: number, lambda = 0.7, preferred?: RerankedDoc): RerankedDoc[] {
+  if (docs.length <= finalN) return preferred ? [preferred, ...docs.filter(d => d !== preferred)] : docs;
   const positive = docs.filter(d => d.score > 0);
   const candidates = positive.length >= finalN ? positive : docs;
   const pool = candidates.map(d => ({ d, tok: mmrTokens(d.content) }));
   pool.sort((a, b) => b.d.score - a.d.score);
   const puncak = pool[0].d.score > 0 ? pool[0].d.score : 1;
-  const selected = [pool.shift()!];
+  const seed = preferred ? pool.findIndex(p => p.d === preferred) : 0;
+  const selected = [pool.splice(Math.max(0, seed), 1)[0]];
   while (selected.length < finalN && pool.length > 0) {
     let bestIdx = 0, best = -Infinity;
     for (let i = 0; i < pool.length; i++) {

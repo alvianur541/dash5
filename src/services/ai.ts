@@ -201,7 +201,7 @@ function fileToInline(file: File): Promise<{ mimeType: string; data: string }> {
       const result = reader.result;
       if (typeof result !== 'string') { reject(new Error('FileReader result bukan string')); return; }
       const [, base64] = result.split(',');
-      if (!base64) { reject(new Error('Invalid data URL — missing base64 payload')); return; }
+      if (!base64) { reject(new Error('Invalid data URL: missing base64 payload')); return; }
       resolve({ mimeType: file.type, data: base64 });
     };
     reader.onerror = reject;

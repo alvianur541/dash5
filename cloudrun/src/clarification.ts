@@ -51,7 +51,7 @@ export function componentQuestion(text: string, model: UnitModel, lang: Lang, hi
     if (/\b(?:pin|bucket|buket)\b/i.test(lastUser) && /\b(?:arm|link|kuku|tooth|gigi|teeth|joint|lock)\b/i.test(lastUser)) return null;
     const pivot = model.startsWith('ZX') ? 'arm' : 'lift arm';
     return en ? ask('Which bucket pin do you need?', [`${pivot} to bucket pin`, 'link to bucket pin', 'bucket tooth locking pin'])
-      : ask('Pin bucket di posisi mana yang Anda perlukan?', [`pin sambungan ${pivot} ke bucket`, 'pin sambungan link ke bucket', 'pin pengunci kuku bucket']);
+      : ask('Pin bucket di posisi mana yang kamu perlukan?', [`pin sambungan ${pivot} ke bucket`, 'pin sambungan link ke bucket', 'pin pengunci kuku bucket']);
   }
   if (/^(?:filter|saringan)$/.test(item) && !/filter|saringan/i.test(lastUser)) {
     return en ? ask('Which filter do you need?', ['engine oil filter', 'fuel filter', 'air filter', 'hydraulic filter'])

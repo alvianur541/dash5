@@ -15,7 +15,7 @@ export const adaAnalisaKerusakan = (history: readonly Message[]): boolean =>
 const SOAL_APLIKASI_RE = /\b(?:jawab\w*|web|aplikasi\w*|app|chat|hexindo\s*parts?|sinyal|jaringan|login|akun)\b/i;
 export const tetapTeknis = (teks: string): boolean => isSymptomQuery(teks) && !SOAL_APLIKASI_RE.test(teks);
 
-export type BagianRusak = Pick<IntentAnalysis, 'component' | 'assembly' | 'optimizedQuery'>;
+type BagianRusak = Pick<IntentAnalysis, 'component' | 'assembly' | 'optimizedQuery'>;
 
 const KOSONG: RAGResult = { content: '', hasResults: false };
 
@@ -103,7 +103,7 @@ export async function resolveKerusakan(
 
 export const catatanKerusakan = (foto: boolean): string => `
 [ANALISA KERUSAKAN. ${PENALARAN} ${foto ? 'Foto part terlampir: bedakan bekas yang terlihat dari bagian tersembunyi. Jangan tebak kondisi dalam.' : 'Patahannya belum dilihat; jelaskan bekas apa yang membedakan dugaan.'}
-Timbang cerita teknisi dan bukti fisik. Jelaskan jalur gaya sesuai susunan manual dengan rujukan. Jangan pastikan jenis patahan atau urutan kerusakan tanpa bukti. Bila perlu bagian tersendiri, gunakan judul sesuai part seperti "### Dugaan kerusakan carrier" (English: "### Possible failure of the carrier"), lalu bedakan tanda yang diharapkan dari temuan nyata. Jangan memaksakan alternatif.
+Timbang cerita teknisi dan bukti fisik. Jelaskan jalur gaya sesuai susunan manual dengan rujukan. Jangan pastikan jenis patahan atau urutan kerusakan tanpa bukti. Bila perlu bagian tersendiri, gunakan judul sesuai part seperti "### Possible Failure of the Carrier", lalu bedakan tanda yang diharapkan dari temuan nyata. Jangan memaksakan alternatif.
 Untuk pemasangan atau pencegahan, pakai hanya petunjuk yang jelas dan relevan dari manual, termasuk IMPORTANT/CAUTION, arah pasang dan larangan pakai ulang. Bila perlu minta bukti penentu yang belum dilaporkan.]`;
 
 export const catatanLanjutanKerusakan = (foto: boolean): string => `

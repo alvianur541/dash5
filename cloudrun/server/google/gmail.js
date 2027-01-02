@@ -66,7 +66,10 @@ async function daftarGmail(req, res) {
 
 const daftarAkun = async (req, res) => {
   const semua = await fungsiAkun('akun_google_daftar_semua');
-  res.json(semua.filter(a => a.user_id !== req.klaim.sub).map(a => ({ ...a, bisa_dihapus: a.status === 'ditolak' && (!a.user_id || a.user_id === idDari(a.id)) })));
+  res.json(semua.filter(a => a.user_id !== req.klaim.sub).map(a => {
+    const hapus_permanen = !a.user_id || a.user_id === idDari(a.id);
+    return { ...a, hapus_permanen, bisa_dihapus: a.status === 'ditolak' && hapus_permanen };
+  }));
 };
 
 async function siapkanAkun(akun, id) {

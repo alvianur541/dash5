@@ -3,6 +3,7 @@ import type { Lang } from '../templates';
 import type { Message, UnitModel } from '../types';
 import { evidenceDocument, registerEvidence } from '../evidence';
 import { PROMO_KATEGORI, promoAktif, tandaiPromo, tanpaHargaDb } from '../promo';
+import { pnTanpaAkhiran } from './potonganPn';
 import { sb } from './retrieve';
 import { KATA_HARGA_RE } from './terms';
 
@@ -24,7 +25,7 @@ const items: [RegExp, string][] = [
   [/^radiator$/, 'RADIATOR'],
   ...['BOOM', 'ARM', 'BUCKET'].map((part): [RegExp, string] => [
     new RegExp(`^(?:(?:cylinder|silinder) ${part}|${part} (?:cylinder|silinder))$`, 'i'),
-    `CYL[.]?(?:INDER)?[- ;]${part}|${part}[- ;]CYL(?:INDER)?`,
+    `CYL\\.?(?:INDER)?[- ;]${part}|${part}[- ;]CYL(?:INDER)?`,
   ]),
 ];
 
@@ -68,7 +69,7 @@ export function assemblyRequest(query: string, history: Message[], model: UnitMo
 
 type Row = { id: number; content: string; metadata: { Model: string; Kategori: string } };
 type Request = NonNullable<ReturnType<typeof assemblyRequest>>;
-type Item = { pairedMotor?: string; pn: string; label: string; catalog: boolean; promoCylinder?: boolean; normal?: string; family?: string; promo?: string; condition?: string };
+type Item = { pairedMotor?: string; pn: string; label: string; catalog: boolean; promoCylinder?: boolean; listed?: boolean; normal?: string; family?: string; promo?: string; condition?: string };
 
 function matchesMotor(drive: string, name: string, section: string): boolean {
   const normalized = name.replace(/\s*\((?:for assembly of machine|for transportation|\d+\/\d+)\)$/i, '')
@@ -78,6 +79,9 @@ function matchesMotor(drive: string, name: string, section: string): boolean {
   const title = section.split(' + ')[0].replace(/\s*\(\d+\/\d+\)$/, '');
   return title === `${drive} DEVICE` || title === `MOTOR;OIL (${drive})` || title === `${drive} MOTOR`;
 }
+
+const catalogName = (item: string) => item.toUpperCase().replace(/\s*\[[^\]]*\]\s*$/, '').replace(/\*+/g, ' ')
+  .replace(/\bASS'Y\b/g, 'ASSY').replace(/\s*\([^)]*\bSEE FIG\b[^)]*\)/, '').replace(/\s+/g, ' ').trim();
 
 const rapi = (label: string) => label.replace(/(\d)M3\b/g, '$1 m³').replace(/[|\x60*<>[\]\\]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -91,17 +95,24 @@ function labelFor(req: Request, name: string, section: string) {
 }
 
 export async function findAssembly(req: Request, model: UnitModel) {
-  const categories = ['PARTS CATALOG', 'ENGINE PARTS CATALOG'];
   const active = promoAktif();
-  if (active || req.oil) categories.push(PROMO_KATEGORI);
+  const categories = ['PARTS CATALOG', 'ENGINE PARTS CATALOG', ...(active || req.oil ? [PROMO_KATEGORI] : [])];
+  const found = await assemblyRows(req, model, categories, active);
+  return found.pns.length || active || req.oil ? found : assemblyRows(req, model, [PROMO_KATEGORI], active);
+}
+
+async function assemblyRows(req: Request, model: UnitModel, categories: string[], active: boolean) {
+  const listOnly = categories.length === 1;
   const { data, error } = await sb().from('documents').select('id, content, metadata')
     .contains('metadata', { Model: model }).in('metadata->>Kategori', categories)
-    .filter('content', 'imatch', `[|][[:blank:]]*(${req.pattern})[[:blank:]|(]`).order('id').limit(50);
+    .filter('content', 'imatch', `[|][[:blank:]*]*(${req.pattern})[[:blank:]|(]`).order('id').limit(50);
   if (error || !data) throw new Error('assembly lookup failed');
-  const exact = new RegExp(`^(?:${req.pattern})(?:\\s+(?:ASSY|ASM|ASSEMBLY|LH|RH))?(?:\\s*\\(for assembly of machine\\))?$`, 'i');
+  const exact = new RegExp(`^(?:${req.pattern})(?:\\s+(?:ASSY|ASM|ASSEMBLY|LH|RH))?(?:\\s*\\(for (?:assembly of machine|transportation)\\))?$`, 'i');
   const pump = req.combined && new RegExp(`^(?:${mainPump[1]})(?: (?:ASSY|ASM|ASSEMBLY))?$`);
   const docs: Row[] = [];
+  const nestedDocs: Row[] = [];
   const matches = new Map<string, Item>();
+  const nested = new Map<string, Item>();
   const rows = (data as Row[]).filter(row => row.metadata?.Model === model && categories.includes(row.metadata.Kategori));
   rows.sort((a, b) => Number(a.metadata.Kategori === PROMO_KATEGORI) - Number(b.metadata.Kategori === PROMO_KATEGORI));
   for (const row of rows) {
@@ -110,6 +121,7 @@ export async function findAssembly(req: Request, model: UnitModel) {
     const section = lines[0].replace(/^Section:\s*/i, '').trim().toUpperCase();
     const header = lines.filter(l => /^(?:Section:|Model:|Kategori:|Document:|Parts List:|Periode Promo\s*:)/.test(l));
     const kept: string[] = [];
+    const children: string[] = [];
     for (const line of lines) {
       const [pn, item] = line.split('|').slice(promo ? 0 : 1).map(c => c.trim());
       if (!item || !/^(?=.*\d)[A-Z0-9-]{4,}$/i.test(pn)) continue;
@@ -118,7 +130,8 @@ export async function findAssembly(req: Request, model: UnitModel) {
       const universalOil = req.oil && !units && /\b(?:SEMUA MODEL|ALL MODELS?|LUBRICANT & OIL ANALYSIS)\b/.test(section);
       const familyOnly = promo && !universalOil && !units?.includes(model);
       if (familyOnly && !(req.price && req.pattern === 'BUCKET' && units?.includes(family))) continue;
-      const name = item.toUpperCase().replace(model, '').trim();
+      const child = /^\*/.test(item);
+      const name = catalogName(item).replace(model, '').trim();
       const known = matches.get(pn);
       const cylinder = promo && req.pattern.startsWith('CYL');
       const offer = promo ? line.match(/\|\s*(Rp\s?[\d.]+)\s*\|\s*\d{1,2}\s*%\s*\|\s*(Rp\s?[\d.]+)/i) : null;
@@ -133,6 +146,11 @@ export async function findAssembly(req: Request, model: UnitModel) {
       const reman = /(?:PI|-R)$/i.test(pn) || /\bREMAN\b/i.test(section);
       const size = (promo ? name : section).match(capacity)?.[1].replace(',', '.');
       if (req.size && size !== req.size && !(promo && known?.catalog)) continue;
+      if (child && !promo) {
+        if (!nested.has(pn)) nested.set(pn, { pn, label: labelFor(req, name, section), catalog: true });
+        children.push(line);
+        continue;
+      }
       const hit: Item = known ?? { pn, label: isPump ? name : labelFor(req, name, section), catalog: !promo,
         pairedMotor: req.combined ? `${req.drive} MOTOR` : undefined };
       if (promo && !req.oil) hit.normal = offer?.[1] ?? line.match(/\|\s*(Rp\s?[\d.]+)\s*\|/i)?.[1];
@@ -140,6 +158,7 @@ export async function findAssembly(req: Request, model: UnitModel) {
         if (!hit.catalog) { hit.label = name; hit.promoCylinder = true; }
       }
       if (familyOnly && !hit.catalog) hit.family = family;
+      if (listOnly && units?.includes(model)) hit.listed = true;
       if (reman) hit.condition = 'Reman';
       else if (/svc:D\b/.test(line)) hit.condition = /Dealer-only/i.test(line) ? 'Dealer-only' : 'svc:D';
       if (promo) hit.promo = line.match(/\|\s*\d{1,2}\s*%\s*\|\s*(Rp\s?[\d.]+)/i)?.[1];
@@ -147,19 +166,34 @@ export async function findAssembly(req: Request, model: UnitModel) {
       kept.push(line);
     }
     if (kept.length) docs.push({ ...row, content: [...header, ...kept].join('\n') });
+    else if (children.length) nestedDocs.push({ ...row, content: [...header, ...children].join('\n') });
+  }
+  if (!matches.size && nested.size) {
+    nested.forEach((item, pn) => matches.set(pn, item));
+    docs.push(...nestedDocs);
   }
   registerEvidence(docs);
   return { evidence: docs.map(row => evidenceDocument(row)), pns: [...matches.keys()], items: [...matches.values()] };
 }
 
-export function tambahReman(items: Item[], web: HasilWeb): Item[] {
+export const pnDicek = (items: Item[]): string[] =>
+  [...new Set(items.flatMap(item => [item.pn.toUpperCase(), pnTanpaAkhiran(item.pn) ?? []].flat()))];
+
+const kataNama = (nama: string): string[] => nama.toUpperCase().match(/[A-Z]{4,}/g) ?? [];
+const barangSama = (toko: string, label: string): boolean => kataNama(label).some(w => kataNama(toko).includes(w));
+
+export function tambahVarian(items: Item[], web: HasilWeb): Item[] {
   const out: Item[] = [];
+  const tercatat = new Set(items.map(item => item.pn.toUpperCase()));
   for (const item of items) {
     out.push(item);
-    for (const found of web.get(item.pn.toUpperCase()) ?? []) {
+    const asal = item.pn.toUpperCase();
+    for (const found of [...web.get(asal) ?? [], ...web.get(pnTanpaAkhiran(asal) ?? '') ?? []]) {
       const pn = found.pn.toUpperCase();
-      if (!/\d-?(?:PI|RMI)$/.test(pn) || pn === item.pn.toUpperCase() || items.some(i => i.pn.toUpperCase() === pn) || out.some(i => i.pn === pn)) continue;
-      out.push({ pn, pairedMotor: item.pairedMotor, label: item.label, catalog: item.catalog, family: item.family, condition: 'Reman' });
+      if (tercatat.has(pn) || pn.replace(/-/g, '') === asal.replace(/-/g, '') || !(pnTanpaAkhiran(pn) || barangSama(found.nama, item.label))) continue;
+      tercatat.add(pn);
+      out.push({ pn, pairedMotor: item.pairedMotor, label: item.label, catalog: item.catalog, listed: item.listed, family: item.family,
+        condition: /\d-?(?:PI|RMI)$/.test(pn) ? 'Reman' : undefined });
       web.set(pn, [found]);
     }
   }
@@ -194,7 +228,7 @@ export function assemblyPriceTable(items: Item[], web: HasilWeb, lang: Lang, sho
       : found === undefined ? (en ? 'Not checked' : 'Belum dicek')
       : (en ? 'Not available' : 'Belum tersedia'));
     const label = rapi(item.label);
-    const note = [item.condition, item.family, item.promoCylinder ? (en ? 'Confirm serial number' : 'Cek S/N unit') : !item.catalog && (en ? 'Fit unverified' : 'Kecocokan belum terverifikasi')].filter(Boolean).join(', ');
+    const note = [item.condition, item.family, item.promoCylinder || item.listed ? (en ? 'Confirm serial number' : 'Cek S/N unit') : !item.catalog && (en ? 'Fit unverified' : 'Kecocokan belum terverifikasi')].filter(Boolean).join(', ');
     const cells = ['`' + item.pn + '`', label + (note ? ' · ' + note : ''), price];
     if (hasPromo) cells.push(item.promo ?? '—');
     lines.push(row(cells));

@@ -2,7 +2,7 @@ import { STOP_WORDS, batangKata } from './terms';
 
 export interface BarisManual { id: number | string; content: string; metadata?: any }
 export interface Petikan { baris: BarisManual; urut: number; judul: string; kolom: string; teks: string }
-export interface PetikanNilai extends Petikan { skor: number }
+interface PetikanNilai extends Petikan { skor: number }
 
 const UKURAN = 900;
 const UKURAN_MAKS = 1300;

@@ -8,7 +8,7 @@ import { SYMPTOM_RE, isPartsQuery, translateWorkshopQuery } from './terms';
 import { registerEvidence } from '../evidence';
 
 
-const SYMPTOM_SECTION_RE = '^Section: (TROUBLESHOOT|ENGINE TROUBLESHOOT|TURBOCHARGER - TROUBLESHOOT|AIR CONDITIONER - (TROUBLESHOOT|OTHER SYMPTOM|FAULTY (COOLING|HEATING)|NOT OPERATED|COMPRESSOR CLUTCH NOT|BLOWER MOTOR (DOES )?NOT|AIR FLOW VOLUME NOT|AIR VENT (CANNOT|TEMPERATURE CONTROL IMPOSSIBLE))|SECTION 5 TROUBLESHOOT|MAINTENANCE - TROUBLESHOOT)';
+const SYMPTOM_SECTION_RE = '^Section: (TROUBLESHOOT|ENGINE TROUBLESHOOT|TURBOCHARGER - TROUBLESHOOT|AIR CONDITIONER - (TROUBLESHOOT|OTHER SYMPTOM|FAULTY (COOLING|HEATING)|NOT OPERATED|COMPRESSOR CLUTCH NOT|BLOWER MOTOR (DOES )?NOT|AIR FLOW VOLUME NOT|AIR VENT (CANNOT|TEMPERATURE CONTROL IMPOSSIBLE))|SECTION 5 TROUBLESHOOT|MAINTENANCE - TROUBLESHOOT|FAILURE DIAGNOSIS › Quick Reference Table for Troubleshooting ›|HARD STARTING|UNSTABLE LOW IDLING|INSUFFICIENT POWER|EXCESSIVE (FUEL|OIL) CONSUMPTION|(WHITE|DARK) EXHAUST SMOKE|OIL PRESSURE DOES NOT RISE|ABNORMAL ENGINE NOISE)';
 const SKIP_TITLE_RE = /CORRELATION TABLE|RELATIONSHIP TABLE|FAULT CODE|INTRODUCTION|CONTENTS|SYMPTOM INDEX|Daftar Gejala|PROCEDURE \(Yes/i;
 const INDEX_TTL_MS = 2 * 60 * 60_000;
 const MAX_RECORDS = 200;
@@ -80,7 +80,7 @@ export function symptomSnippet(content: string, queries: string[]): string {
   return `${symptomLabel(content).slice(0, 420)}\n${body.slice(at, at + SNIPPET_CHARS)}`;
 }
 
-const VERIFY_SYS = `Match a technician's complaint to troubleshooting sections of one manual. Output ONLY a JSON array of candidate numbers, best first, max ${MAX_PICK} (or []). Pick only same symptom or broader symptom clearly covering it (e.g. "some cylinders are not operated or speeds are slow" covers one boom/arm/bucket not moving; "swing is slow or unmoving" covers swing not turning; "all actuator speeds are slow and power is weak" covers engine rpm dropping under hydraulic load, because its first check is engine speed); prefer a section about the same actuator not moving over sections about drift, combined-operation timing, or jack-up; an engine that runs but whose rpm drops is never a starting problem (starter does not rotate / engine does not start / hard to start); jerky or intermittent motion alone is not slow or stopped; combined-operation charts require combined operation in the complaint; the kind of symptom must match too: noise, vibration, heat, leak, smell, smoke or drift is NOT slow, weak or not moving, even on the same component, so return [] when only another kind of symptom is listed; reject different systems, fault lists, layouts, or unrelated tests. Judge meaning across Indonesian/English.`;
+const VERIFY_SYS = `Match a technician's complaint to troubleshooting sections of one manual. Output ONLY a JSON array of candidate numbers, best first, max ${MAX_PICK} (or []). Pick only same symptom or broader symptom clearly covering it (e.g. "some cylinders are not operated or speeds are slow" covers one boom/arm/bucket not moving; "swing is slow or unmoving" covers swing not turning; "all actuator speeds are slow and power is weak" covers engine rpm dropping under hydraulic load, because its first check is engine speed); prefer a section about the same actuator not moving over sections about drift, combined-operation timing, or jack-up; an engine that runs but whose rpm drops is never a starting problem (starter does not rotate / engine does not start / hard to start); blue exhaust smoke means engine oil is burning, so an excessive oil consumption section covers it; jerky or intermittent motion alone is not slow or stopped; combined-operation charts require combined operation in the complaint; the kind of symptom must match too: noise, vibration, heat, leak, smell, smoke or drift is NOT slow, weak or not moving, even on the same component, so return [] when only another kind of symptom is listed; reject different systems, fault lists, layouts, or unrelated tests. Judge meaning across Indonesian/English.`;
 
 const RPM_DROP_RE = /\b(?:rpm|putaran|engine|mesin|speed)\b[^.?!]{0,40}\b(?:n?gedrop|drop(?:s|ped|ping)?|anjlok|turun|ngempos|lugs?|lugging)\b|\b(?:n?gedrop|drop(?:s|ped)?|anjlok|turun)\b[^.?!]{0,20}\b(?:rpm|putaran)\b/i;
 const START_COMPLAINT_RE = /\b(?:start\w*|stater|distarter|starter|hidup(?:in)?|nyala\w*|mogok|cranking|susah\s+hidup)\b/i;
@@ -114,7 +114,7 @@ const KATA_GEJALA: Readonly<Record<string, string>> = {
   lemah: 'weak', loyo: 'weak', ngempos: 'weak', bunyi: 'abnormal noise', suara: 'noise', berisik: 'noise', panas: 'overheat hot', bocor: 'leak', rembes: 'leak',
   mati: 'not operated', macet: 'not operated', tidak: 'not', tdk: 'not', ga: 'not', gak: 'not', ngga: 'not', nggak: 'not', gerak: 'move', bergerak: 'move', digerakkan: 'operating',
   mutar: 'rotate', putar: 'rotate', berputar: 'rotate', maju: 'forward', mundur: 'reverse', naik: 'raise', ngangkat: 'raise', turun: 'lower', hidup: 'start', nyala: 'start',
-  dingin: 'cooling', ac: 'air conditioner', getar: 'vibration', bergetar: 'vibration', asap: 'smoke', berat: 'heavy', semua: 'all', gerakan: 'actuators', tenaga: 'power',
+  dingin: 'cooling', ac: 'air conditioner', getar: 'vibration', bergetar: 'vibration', asap: 'smoke', biru: 'blue oil consumption', putih: 'white', hitam: 'dark black', berat: 'heavy', semua: 'all', gerakan: 'actuators', tenaga: 'power',
   berfungsi: 'operated', fungsi: 'operated', menggeloyor: 'drift', melorot: 'drift', kombinasi: 'combined operation',
 };
 
@@ -128,14 +128,22 @@ const JENIS_GEJALA = [
   /\b(?:getar\w*|bergetar|vibrat\w*|judder\w*)\b/i,
   /\b(?:panas|kepanasan|overheat\w*|hot|temperature|temperatur|suhu)\b/i,
   /\b(?:bocor\w*|rembes\w*|merembes|leak\w*)\b/i,
-  /\b(?:asap|berasap|ngebul|smok\w*|exhaust|bau|smell\w*|odou?r)\b/i,
+  /\b(?:asap|berasap|ngebul|smok\w*|exhaust|bau|smell\w*|odou?r|oil\s+consumption|boros\s+oli|blow-?\s?by)\b/i,
   /\b(?:turun\s+sendiri|melorot|amblas|drift\w*)\b/i,
 ];
 const GEJALA_GERAK_RE = /\b(?:lambat|lemot|lelet|pelan|lemah|loyo|ngempos|slow\w*|weak\w*|macet|mati|(?:tidak|tdk|ga|gak|nggak|ngga|tak)\s+(?:bisa|mau|kuat|jalan|gerak|berputar|hidup|nyala)|(?:not|won'?t|can'?t|cannot|doesn'?t)\s+\w+)\b/i;
 
+const ASAP_BIRU_RE = /\b(?:asap\w*|n?gebul|berasap|smok\w*)\b[^.?!]{0,30}\b(?:biru|kebiruan|blue|bluish)\b|\b(?:biru|kebiruan|blue|bluish)\b[^.?!]{0,20}\b(?:asap\w*|smok\w*)\b/i;
+const OLI_TERBAKAR = 'excessive engine oil consumption, oil burning in combustion chamber';
+const OLI_RE = /oil\s+consumption|boros\s+oli/i;
+const ASAP_WARNA_RE = /\b(?:white|dark|black|hitam|putih)\b/i;
+
+const warnaAsapBeda = (keluhan: string, judul: string): boolean =>
+  ASAP_BIRU_RE.test(keluhan) && ASAP_WARNA_RE.test(judul) && !OLI_RE.test(judul);
+
 export function sejenisGejala(keluhan: string, judul: string): boolean {
   if (crossTravel(keluhan)) return travelEvidence(judul) === 'match';
-  if (motionConflict(keluhan, judul)) return false;
+  if (motionConflict(keluhan, judul) || warnaAsapBeda(keluhan, judul)) return false;
   if (GEJALA_GERAK_RE.test(keluhan)) return true;
   const jenis = JENIS_GEJALA.filter(re => re.test(keluhan));
   return !jenis.length || jenis.some(re => re.test(judul));
@@ -200,12 +208,12 @@ export async function findSymptomSections(model: string, rankQueries: string[], 
     const direct = directSymptom(indexed, complaint);
     if (direct) return [direct];
     const seenQ = new Set<string>();
-    const queries = rankQueries.map(q => q.trim()).filter(q => {
+    const queries = [...rankQueries, ...(ASAP_BIRU_RE.test(complaint) ? [OLI_TERBAKAR] : [])].map(q => q.trim()).filter(q => {
       if (!q) return false;
       const k = q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       return !!k && !seenQ.has(k) && !!seenQ.add(k);
     });
-    const entries = indexed.filter(c => !motionConflict(complaint, c)).map(content => ({ content, snippet: symptomSnippet(content, queries) }));
+    const entries = indexed.filter(c => !motionConflict(complaint, c) && !warnaAsapBeda(complaint, symptomLabel(c))).map(content => ({ content, snippet: symptomSnippet(content, queries) }));
     if (!entries.length) return [];
     const snippets = entries.map(e => e.snippet);
     const settled = await Promise.allSettled(queries.map(q => deps().rerank(q, snippets, PER_QUERY)));
@@ -252,7 +260,7 @@ const TABEL_SEDIKIT = 16;
 
 async function pilihDariJudul(model: string, keluhan: string, kueri: string): Promise<string[]> {
   try {
-    const tabel = (await indexFor(model)).filter(c => !motionConflict(keluhan, c));
+    const tabel = (await indexFor(model)).filter(c => !motionConflict(keluhan, c) && !warnaAsapBeda(keluhan, symptomLabel(c)));
     const kandidat = tabel.map(content => ({ content, snippet: tabel.length <= TABEL_SEDIKIT ? symptomSnippet(content, [kueri]) : symptomLabel(content).slice(0, 240) }));
     return kandidat.length ? (await verify(`${keluhan} (${kueri})`, kandidat)).map(k => k.content).filter(c => sejenisGejala(keluhan, symptomLabel(c))) : [];
   } catch (err) {

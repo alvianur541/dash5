@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCekBerkala } from './useCekBerkala';
 import { daftarAkun, GalatAkun, putuskanAkun, type AkunGmail, type TindakanAkun } from '../services/akun';
 
@@ -8,6 +8,8 @@ const PESAN: Record<string, string> = {
   akun_sendiri: 'Akun Anda sendiri tidak bisa diubah di sini.',
   belum_dicabut: 'Cabut akses akun ini dulu.',
   akun_lama: 'Akun lama tidak bisa dihapus di sini.',
+  status_berubah: 'Status akun berubah. Periksa kembali daftar akun.',
+  belum_terhapus: 'Akses sudah dicabut, tetapi penghapusan belum terkonfirmasi. Periksa daftar akun.',
   koneksi: 'Gagal terhubung ke server.',
 };
 
@@ -21,18 +23,28 @@ export function useAkunGmail(aktif: boolean) {
   const [galat, setGalat] = useState<string | null>(null);
   const [kabar, setKabar] = useState<string | null>(null);
 
-  const muat = useCallback(async () => {
+  const versi = useRef(0);
+  const muat = useCallback(async (senyap = false) => {
     if (!aktif) return;
-    try { setAkun(await daftarAkun()); setGalat(null); } catch (err) { setGalat(pesanAkun(err)); }
+    const urutan = ++versi.current;
+    try {
+      const daftar = await daftarAkun();
+      if (urutan !== versi.current) return;
+      setAkun(daftar);
+      if (!senyap) setGalat(null);
+    } catch (err) {
+      if (!senyap && urutan === versi.current) setGalat(pesanAkun(err));
+    }
   }, [aktif]);
 
-  const segarkan = useCallback(async () => { setAkun(await daftarAkun()); }, []);
+  const segarkan = useCallback(() => muat(true), [muat]);
   useCekBerkala(aktif ? segarkan : null, JEDA_CEK_MS);
 
   const putuskan = useCallback(async ({ id, email }: AkunGmail, tindakan: TindakanAkun) => {
     setKabar(null);
     try {
-      const { surat } = await putuskanAkun(id, tindakan);
+      const { surat, status } = await putuskanAkun(id, tindakan);
+      if (status === 'dihapus') setAkun(list => list?.filter(a => a.id !== id) ?? null);
       await muat();
       if (surat === 'terkirim') setKabar(`Email pemberitahuan terkirim ke ${email}.`);
       if (surat === 'gagal') setGalat(`Akun sudah disetujui, tetapi email ke ${email} gagal terkirim.`);

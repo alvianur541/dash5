@@ -336,7 +336,7 @@ app.post('/v1/ask', verifyToken, rateLimit, bigJson, async (req, res) => {
       usage: deps.usage,
       model: deps.meta.modelUsed || orch.MODEL,
       cacheable: deps.meta.cacheable === true && !modelUji,
-      full: jawabanAkhir,
+      full: orch.plainCopy(jawabanAkhir),
       ...(fotoPart.length ? { partPhotos: fotoPart } : {}),
     });
   } catch (err) {

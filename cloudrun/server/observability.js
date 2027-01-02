@@ -138,7 +138,7 @@ function barisPemakaian(req, d, pakaiKolomBaru) {
     input_tokens: d.usage.input,
     output_tokens: d.usage.output,
     llm_calls: d.usage.calls,
-    tools_used: [d.meta.route, d.meta.niat && `niat:${d.meta.niat}`, d.meta.baca && `baca:${d.meta.baca}`, d.meta.confidence, d.meta.modelUsed, d.source === 'live' && 'live_tool',
+    tools_used: [d.meta.route, d.meta.variant && `varian:${d.meta.variant}`, d.meta.niat && `niat:${d.meta.niat}`, d.meta.baca && `baca:${d.meta.baca}`, d.meta.confidence, d.meta.modelUsed, d.source === 'live' && 'live_tool',
       d.meta.figureTrigger && `figures:${d.meta.figureTrigger}`, d.meta.hedgesStarted && `hedge_started:${d.meta.hedgesStarted}`,
       ...(Array.isArray(d.tahap) ? d.tahap.slice(0, 16) : [])].filter(Boolean),
     cost_usd: Number(d.biaya.toFixed(6)),

@@ -1,12 +1,12 @@
 # Database
 
-PostgreSQL 17 on Google Cloud SQL (`dash5-db`, database `dash5`). The app reaches it only through the
+PostgreSQL 18 on Google Cloud SQL (`dash5-db`, database `dash5`). The app reaches it only through the
 backend (`cloudrun/server/google/`), which runs PostgREST in front of it. Row-level security decides what
 each account can read.
 
 | Path | Contents |
 | --- | --- |
-| `skema.sql` | The current structure: tables, functions, policies, grants. Generated, never edited by hand |
+| `skema.sql` | The current structure: tables, functions, policies, grants. Generated, never edited by hand. The `mc_*` policies and grants used by the Mission Control upload page are left out |
 | `awal.sql` | Extensions and roles that must exist before `skema.sql` |
 | `jadwal.sql` | Scheduled jobs (pg_cron), run after `skema.sql` |
 | `migrations/` | Changes applied since 29 December 2026 |
@@ -29,7 +29,7 @@ Changing `match_documents_keyword_ranked` or `match_manual_figures` also needs t
 `cloudrun/server/korpus/`. New columns the backend reads from `documents` or `manual_figures` must be added
 to `segarkan_korpus` as well.
 
-`sambung.sh` needs `gcloud` (signed in), `cloud-sql-proxy` and the PostgreSQL 17 client tools on the PATH.
+`sambung.sh` needs `gcloud` (signed in), `cloud-sql-proxy` and the PostgreSQL 18 client tools on the PATH.
 
 ## Tests
 

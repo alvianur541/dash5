@@ -173,15 +173,14 @@ export async function gatherCandidates(
     for (const d of vectorSettled.value) if (d.content) { registerEvidence([d]); vecDocs.push(d.content); }
   }
 
-  const seen  = new Set<string>();
-  const allDocs: string[] = [];
-  const pushUnik = (c?: string) => {
-    if (c && !seen.has(c)) { seen.add(c); allDocs.push(c); }
-  };
-  for (let i = 0; i < Math.max(kwDocs.length, vecDocs.length); i++) {
-    pushUnik(kwDocs[i]);
-    pushUnik(vecDocs[i]);
+  const votes = new Map<string, number>();
+  for (const channel of [kwDocs, vecDocs]) {
+    let rank = 0;
+    for (const doc of new Set(channel)) {
+      if (doc) votes.set(doc, (votes.get(doc) ?? 0) + 1 / (60 + ++rank));
+    }
   }
+  const allDocs = [...votes.keys()].sort((a, b) => votes.get(b)! - votes.get(a)!);
 
   let usedLooseFallback = false;
   if (faultCode && allowLooseFault && strictFilter.Kategori && allDocs.length === 0 && !kwError) {
@@ -191,7 +190,7 @@ export async function gatherCandidates(
       if (DAFTAR_PART_RE.test(source) || DATA_JUAL_RE.test(source)) continue;
       if (!d?.content || !matchesFaultCode(d.content, primaryQuery)) continue;
       registerEvidence([d]);
-      pushUnik(d.content);
+      if (!allDocs.includes(d.content)) allDocs.push(d.content);
       usedLooseFallback = true;
     }
   }
@@ -224,6 +223,17 @@ function matchesFaultCode(text: string, query: string): boolean {
   const prefixPattern = prefix && number.length + (suffix ? suffix.length + 1 : 0) >= 4 ? `(?:${explicitPrefix})?` : explicitPrefix;
   const suffixPattern = suffix ? `-0*${suffix.replace(/^0+(?=.)/, '')}` : '(?:-[0-9A-F]{1,4})?';
   return new RegExp(`(?:^|[^A-Z0-9_-])${prefixPattern}${number}${suffixPattern}(?![A-Z0-9_]|-[A-Z0-9])`, 'i').test(text);
+}
+
+function exactTestTitle(query: string, content: string): boolean {
+  const title = /^Section:\s*(?:MACHINE|COMPONENT) TEST\s*-\s*([^\n\r]+)/i.exec(content)?.[1];
+  if (!title) return false;
+  const normalize = (s: string) => s.toLowerCase()
+    .replace(/\bbearing clearance\b/g, 'bearing play')
+    .replace(/\b(?:procedure|test|measurement|checking|check)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const name = normalize(query);
+  return name.includes(' ') && name === normalize(title);
 }
 
 export async function rankAndSelect(
@@ -263,7 +273,14 @@ export async function rankAndSelect(
     return !assemblies.length || assemblies.includes(assembly);
   };
   const pool = reranked.filter(r => inScope(r.content));
-  let top = await stage('selection', async () => mmrSelect(pool, topN, 0.7), { document_count: pool.length });
+  const first = pool[0];
+  const testRequest = /\b(?:test|procedure|check|checking|measurement)\b/i.test(primaryQuery);
+  const preferred = first && (!wantsNumericAnswer || testRequest) && !usedLooseFallback
+    && !['complaint', 'result'].includes(deps().niat?.need ?? '')
+    ? pool.find(r => first.score - r.score <= 0.02 && exactTestTitle(primaryQuery, r.content)
+      && (rerankErr || computeConfidence([r], rerankSource).confidence !== 'low'))
+    : undefined;
+  let top = await stage('selection', async () => mmrSelect(pool, topN, 0.7, preferred), { document_count: pool.length });
 
   const KW_DIJAMIN = 2;
   let hasUnscoredNumericPin = false;

@@ -1,6 +1,6 @@
 import type { SessionMeta } from '../types';
 
-export interface KelompokRiwayat { label: string; items: SessionMeta[] }
+interface KelompokRiwayat { label: string; items: SessionMeta[] }
 
 const HARI = 86_400_000;
 const BATAS: [number, string][] = [[0, 'Hari ini'], [1, 'Kemarin'], [7, '7 hari terakhir'], [30, '30 hari terakhir']];

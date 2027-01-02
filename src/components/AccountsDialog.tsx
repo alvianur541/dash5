@@ -20,9 +20,15 @@ const BAGIAN: { status: StatusAkun; judul: string }[] = [
 const TOMBOL: Record<TindakanAkun, { teks: string; yakin?: string; kelas: string }> = {
   tolak: { teks: 'Tolak', kelas: 'account-plain' },
   setujui: { teks: 'Setujui', kelas: 'account-main' },
-  cabut: { teks: 'Cabut akses', yakin: 'Ya, cabut', kelas: 'account-plain' },
+  cabut: { teks: 'Cabut akses', yakin: 'Ya, cabut', kelas: 'account-danger' },
   hapus: { teks: 'Hapus', yakin: 'Ya, hapus', kelas: 'account-plain' },
 };
+
+const PERINGATAN_HAPUS = 'Akun dan semua riwayat chatnya akan dihapus permanen.';
+const PERINGATAN_NONAKTIF = 'Akun tidak bisa dipakai lagi. Riwayat chatnya tetap tersimpan.';
+
+const peringatan = (akun: AkunGmail): string =>
+  akun.hapus_permanen === false ? PERINGATAN_NONAKTIF : PERINGATAN_HAPUS;
 
 const pilihan = (akun: AkunGmail): TindakanAkun[] => {
   if (akun.status === 'menunggu') return ['tolak', 'setujui'];
@@ -42,11 +48,12 @@ function BarisAkun({ akun, onPutus }: { akun: AkunGmail; onPutus: (akun: AkunGma
     else void putus(tindakan);
   };
   return (
-    <li className="account-row" data-status={akun.status}>
+    <li className="account-row" data-status={akun.status} data-yakin={yakin ?? undefined}>
       <div className="account-info">
         <strong>{akun.nama || akun.email}</strong>
         {akun.nama && <span>{akun.email}</span>}
         {akun.nik_dipakai && akun.status === 'menunggu' && <span className="account-warn">NIK ini milik akun lama {akun.nik_dipakai}</span>}
+        {yakin && <span role="alert" className="account-warn">{peringatan(akun)}</span>}
       </div>
       <div className="account-actions">
         {yakin && <button type="button" className="account-plain" disabled={!!jalan} onClick={() => setYakin(null)}>Batal</button>}
@@ -90,13 +97,13 @@ export function AccountsDialog({ open, onClose, data }: AccountsDialogProps) {
             transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
             role="dialog"
             aria-modal="true"
-            aria-label="Akun Teknisi"
+            aria-label="Daftar Account"
             className="help-dialog"
             onClick={e => e.stopPropagation()}
           >
             <div className="help-head">
-              <h2>Akun Teknisi</h2>
-              <button type="button" onClick={onClose} aria-label="Tutup Akun Teknisi"><X size={22} /></button>
+              <h2>Daftar Account</h2>
+              <button type="button" onClick={onClose} aria-label="Tutup Daftar Account"><X size={22} /></button>
             </div>
             <div className="help-body scrollbar-hide">
               {galat && <p role="alert" className="account-warn account-error">{galat}</p>}

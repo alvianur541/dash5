@@ -22,7 +22,7 @@ export function LiveBar({ phase, onStop, meterRef }: { meterRef: Ref<HTMLDivElem
           </button>
         </div>
         <div className="live-note hidden md:block mt-2 text-[13px] leading-5 text-center">
-          Hexindo Technical Assistant dapat keliru — verifikasi info penting.
+          Hexindo Technical Assistant bisa keliru. Periksa kembali informasi penting.
         </div>
       </div>
     </div>

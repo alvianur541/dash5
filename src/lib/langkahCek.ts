@@ -1,4 +1,4 @@
-export type HasilCek = 'standar' | 'normal' | 'luar';
+type HasilCek = 'standar' | 'normal' | 'luar';
 
 const LUAR = '(?:di luar|di bawah|di atas|kurang|lebih|tidak normal|tidak sesuai|ada yang tidak|abnormal|out(?:side)?|not|below|above)';
 const LABEL_RE = new RegExp(`^(?:(Standar|Standard)|((?:Kalau|If) normal)|(?:Kalau|If) ${LUAR})\\b[^:\\n]{0,60}:`, 'i');
@@ -8,6 +8,8 @@ const CABANG_RE = /:\s*\*\*\s*:?\s*$|\*\*\s*:\s*$/;
 const KODE = '(?:[A-Z]{1,3}:\\s*)?(?=[A-Z0-9-]*\\d)[A-Z0-9]+(?:-[A-Z0-9]+)*(?:/\\d+)?';
 const KODE_RE = new RegExp(`^((?:[Ff]ault )?(?:[Kk]ode|[Cc]ode) ${KODE}(?:\\s*/\\s*${KODE}|\\s*\\(${KODE}\\))*)(?:\\s*[:–—-]\\s+(\\S.*))?$`);
 const DUGAAN_RE = /^\s*((?:Dugaan|Cause)\s+\d+)\s*[.:–—-]\s*(\S.*)$/i;
+const DATA_RE = /\b(?:spec(?:s|ifications?)?|spesifikasi|data|standards?|standar|settings?|setelan|prices?|pricing|harga|dimensions?|dimensi|capacity|capacities|kapasitas|weights?|berat|part numbers?|tightening torques?)\b/i;
+const BUKAN_DATA_RE = /\b(?:procedures?|prosedur|steps?|langkah|cara|how|inspection|pemeriksaan|pengecekan|check(?:s|ing)?|cek|preparation|persiapan|causes?|penyebab|analysis|analisa)\b/i;
 const LANGKAH_RE = /^\s*((?:Langkah|Step)\s+\d+)\s*[.:–—-]\s*(\S.*)$/i;
 
 export function hasilCek(text: string): HasilCek | null {
@@ -24,6 +26,10 @@ export function judulLangkah(text: string): { nomor: string; judul: string } | n
 export function judulKode(text: string): { nomor: string; judul: string } | null {
   const cocok = KODE_RE.exec(text.trim()) ?? DUGAAN_RE.exec(text);
   return cocok ? { nomor: cocok[1], judul: (cocok[2] ?? '').trim() } : null;
+}
+
+export function judulData(text: string): boolean {
+  return DATA_RE.test(text) && !BUKAN_DATA_RE.test(text);
 }
 
 interface Induk { geser: number; cabang: boolean; anak: number | null }

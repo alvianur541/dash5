@@ -16,7 +16,8 @@ const COMPONENT = /\b(?:travel (?:device|motor)|swing (?:device|motor)|hst motor
 
 const MEASUREMENT = /(?<![\w.,+±/−-])([+−-]?(?:\d{1,3}(?: \d{3})+|\d+)(?:[.,]\d+)*)(?:\s*([–—~～±-]|to|sampai|hingga)\s*([+−-]?(?:\d{1,3}(?: \d{3})+|\d+)(?:[.,]\d+)*))?\s*(MPa|kPa|bar|psi|kgf\s*[·⋅.-]\s*m|lbf\s*[·⋅.-]\s*ft|kg|mm|L\/min|L|Ω|ohms?|N\s*[·⋅.-]?\s*m|rpm|min[⁻−-][¹1]|volts?|V|mV|mA|Ah|A|°C)(?![\w/²³])/gi;
 const html = (s: string) => s.replace(/<\/t[dh]>\s*<t[dh]\b[^>]*>/gi, '  ').replace(/<[^>]+>/g, ' ');
-const plainMeasurement = (s: string) => s.replace(/[*`_]/g, ' ').replace(/\.{3,}/g, ' ').replace(/[\u00a0\u202f]/g, ' ');
+const NOMOR_ITEM_RE = /\bitems?\s+(?:no\.?\s*)?\d+[A-Z]?(?:\s*(?:,|&|\/|dan|and)\s*\d+[A-Z])*(?![\w.])/gi;
+const plainMeasurement = (s: string) => s.replace(/[*`_]/g, ' ').replace(NOMOR_ITEM_RE, ' ').replace(/\.{3,}/g, ' ').replace(/[\u00a0\u202f]/g, ' ');
 const numberKey = (s: string) => s.replace(/ /g, '').replace('−', '-').replace(/^\+/, '').replace(/,(?!\d{3}$)/, '.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 const unitKey = (s: string) => s.toLowerCase().replace(/[\s·⋅.-]/g, '').replace(/^volts?$/, 'v').replace(/^ohms?$/, 'ω').replace(/^min[⁻−]?[¹1]$/, 'rpm').replace(/^[ºo]c$/, '°c');
 const measurementKey = (m: RegExpMatchArray) => [numberKey(m[1]), m[3] ? (m[2] === '±' ? '±' : '') + numberKey(m[3]) : '', unitKey(m[4])].join('|');
@@ -110,7 +111,6 @@ function dimensionCheck(docs: readonly EvidenceDocument[], model: string) {
     }
   }
 
-  // Keep Markdown column context only within this answer's contiguous table.
   let columns: string[][] = [];
   return (line: string) => {
     const cells = line.split('|');

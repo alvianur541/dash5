@@ -41,8 +41,8 @@ const EJAAN: ReadonlyArray<[RegExp, string]> = [
 ];
 export const rapikanEjaan = (teks: string): string => EJAAN.reduce((t, [pola, benar]) => t.replace(pola, benar), teks);
 
-export const FOTO_TEKNISI = '[Foto dari teknisi]';
-export const DIBACA_AI = '. Dibaca AI: ';
+const FOTO_TEKNISI = '[Foto dari teknisi]';
+const DIBACA_AI = '. Dibaca AI: ';
 export const technicianTurns = (history: readonly Message[]): string[] => history
   .filter(m => m.role === 'user' && m.content && !m.content.startsWith(FOTO_TEKNISI)).map(m => m.content);
 const SALAM_RE = /^(?:selamat\s+)?(?:pagi|siang|sore|malam|halo|hai|hi|hello|good\s+\w+)\b[^.!?]{0,40}[.!?]$/i;

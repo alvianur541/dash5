@@ -3,7 +3,7 @@ import { isUnitModel, normalizeMessages, normalizeModel } from '../lib/normalize
 
 const MAX_SESSIONS = 25;
 
-export const listKey    = (uid: string) => `dash-session-list-${uid}`;
+const listKey    = (uid: string) => `dash-session-list-${uid}`;
 const dataKey           = (uid: string, id: string) => `dash-session-${uid}-${id}`;
 const clearedKey        = (uid: string) => `dash-cleared-${uid}`;
 

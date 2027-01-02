@@ -25,6 +25,7 @@ export function fotoDiJawaban(fotos: FotoWeb[] | undefined, jawaban: string, mak
   return fotos.filter(f => kunciPn(f.pn).length >= 5 && teks.includes(kunciPn(f.pn))).slice(0, maks);
 }
 
+const MAKS_VARIAN = 8;
 const URL_CARI = 'https://hexindoparts.com/products?query=';
 const BATAS_MS = 2_800;
 const CADANGAN_MS = 1_200;
@@ -43,7 +44,7 @@ const rupiah = (n: number): string => `Rp ${Math.round(n).toLocaleString('id-ID'
 
 const cocok = (pn: string, nama: string): boolean => {
   const n = nama.toUpperCase().replace(/\s+/g, ' ').trim();
-  return n === pn || (n.startsWith(pn) && /^-?[A-Z]{1,4}$/.test(n.slice(pn.length)));
+  return n === pn || (n.startsWith(pn) && /^-?[A-Z]{1,5}$/.test(n.slice(pn.length)));
 };
 
 const tanpaStripKcm = (pn: string): string => (/^\d+(?:-\d+)+$/.test(pn) ? pn.replace(/-/g, '') : pn);
@@ -98,7 +99,7 @@ async function cariSatu(asli: string, kunci: string, signal?: AbortSignal): Prom
     const data = await ambilTokoBercadangan(kunci, ctrl.signal);
     return (data.products?.data ?? [])
       .filter(p => p.name && cocok(kunci, p.name) && Number(p.price?.amount) > 0)
-      .slice(0, 4)
+      .slice(0, MAKS_VARIAN)
       .map(p => {
         const foto = fotoAman(p.base_image?.path);
         const link = linkAman(p.slug);

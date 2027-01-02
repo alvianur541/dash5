@@ -1,4 +1,4 @@
-export type NoticeTone = 'error' | 'warn' | 'ok' | 'info';
+type NoticeTone = 'error' | 'warn' | 'ok' | 'info';
 
 export interface Notice {
   key: string;
